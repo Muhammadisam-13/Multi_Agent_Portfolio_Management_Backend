@@ -64,10 +64,10 @@ confirm or correct those lines before the report.
   appear); failure cases shown honestly (fetch refused or live fetching off -> cache fallback with a clear message, scanned PDF flagged
   for OCR, ticker with no data -> empty bundle); BM25 search with recall@k / MRR from the gold set if it exists (say so if it does not);
   Ollama serving Qwen3-8B (Q4_K_M) returning schema-valid JSON with VRAM and latency noted; `pytest` run live; an honest status
-  section. Details: `docs/mid-and-next-plan.md`.
+  section. Details: `docs/archive/mid-and-next-plan.md`.
 - **Reasoning:** as recorded in the plan; no further reasoning was written down. Faithfulness evaluation, agents and the auditor are
   therefore not part of the mid.
-- **Enforced by:** `CLAUDE.md` (scope), `docs/retrieval-plan.md`, `docs/status.md`.
+- **Enforced by:** `CLAUDE.md` (scope), `docs/archive/retrieval-plan.md`, `docs/status.md`.
 
 ## D7. Session-imitating fetcher for the PSX announcements list (team, 2026-10-15) - supersedes D2
 - **Decision:** the team will imitate a browser session to fetch the dps.psx.com.pk announcements list, behind the existing
@@ -136,14 +136,14 @@ confirm or correct those lines before the report.
 - **Decision:** the Flutter UI has to be connected to the backend for the mid, so a FastAPI backend (`api/`) is now **required** for the mid.
   PSX retrieval is reported done. SBP/macro data is deferred until after the mid. The model deployment stays in scope and is made visible
   through the API (`/model/health`).
-- **Reasoning (from `docs/api-plan.md`):** without the UI connection marks are lost. The plan's demo flow therefore runs through the UI
+- **Reasoning (from `docs/archive/api-plan.md`):** without the UI connection marks are lost. The plan's demo flow therefore runs through the UI
   (status from `/health`, pick a ticker and date, evidence list, move the date earlier, error cases, model status).
 - **Supersedes:** the parts of D6 that put the frontend-to-backend connection after the mid and listed no API among the mid deliverables.
 - **Consequences:** the terminal demo (`scripts/demo.ps1`, `docs/demo-script.md`) stays as a fallback. The real snapshot still has no MACRO
   items, which is now an announced deferral and not just a gap.
 - **Still open (marked [confirm] in the plan):** who owns the API, and the Flutter teammate's name.
 
-## D11. API design rules (team, 2026-10-15, from docs/api-plan.md)
+## D11. API design rules (team, 2026-10-15, from docs/archive/api-plan.md)
 - **Decision:**
   - `api/` contains no business logic: it calls functions in `mizan/` and returns the existing response types.
   - It serves from the snapshot and caches by default. **A request never triggers live PSX fetching** unless that is explicitly enabled in
@@ -152,11 +152,11 @@ confirm or correct those lines before the report.
     unavailable).
   - The hard rules hold through the API: no look-ahead (`as_of`) and ticker isolation.
   - FastAPI's generated `/docs` and `/openapi.json` are the shared contract with the Flutter side.
-- **Endpoints (api-plan.md):** 1 `GET /health`, 2 `GET /tickers`, 3 `GET /tickers/{ticker}/bundle?as_of=`, 4 `GET /evidence/{id}`,
+- **Endpoints (docs/archive/api-plan.md):** 1 `GET /health`, 2 `GET /tickers`, 3 `GET /tickers/{ticker}/bundle?as_of=`, 4 `GET /evidence/{id}`,
   5 `GET /tickers/{ticker}/prices`, 6 `GET /model/health`, 7 `POST /model/test` (optional). Build order is the numbering; 1-3 are the minimum.
 - **A wording correction:** the plan says the API returns "the existing Pydantic models". `mizan/schemas.py` defines frozen Python dataclasses,
   which FastAPI serializes directly; the contract (the six item fields, the three bundle fields) is unchanged.
-- **CORS:** not enabled; a Flutter desktop app is not subject to it. A Flutter web build would need it (api-plan.md).
+- **CORS:** not enabled; a Flutter desktop app is not subject to it. A Flutter web build would need it (docs/archive/api-plan.md).
   **Changed 2026-10-16:** enabled for `http://localhost` and `http://127.0.0.1` on any port plus `MIZAN_CORS_ORIGINS`, GET and POST
   only, for a Flutter web build served from localhost (at Shahzeb's request).
 - **Enforced by:** `api/`, `tests/test_api*.py` (TestClient, no network, no GPU), and the no-network test that fails if any endpoint opens a socket.
@@ -244,3 +244,14 @@ confirm or correct those lines before the report.
 
 ## D18. ENGRO dropped and OCR dropped (Isam, 2026-10-15)
 - Recorded as updates to D5 and as D9; listed here so the decision index is complete.
+
+## D19. Post-mid plan: RAG (Isam), chart view, model latency/benchmarking (2026-10-20)
+- **Decision:** after the FYP-1 Mid the work splits three ways: Isam builds retrieval-augmented generation over the as-of bundle
+  (`docs/rag-plan.md`); a teammate **[name]** builds a TradingView-style price chart in the Flutter app from `GET /tickers/{ticker}/prices`;
+  a teammate **[name]** measures latency and compares local models (sizes, quantisations) on our hardware, results in
+  `docs/model-benchmarks.md`. Multi-agent debate and the faithfulness layer are still not in scope; SBP/macro data remains planned.
+- **Consequences:** the mid plans (`retrieval-plan.md`, `mid-and-next-plan.md`, `rubric-mid.md`, `api-plan.md`) moved to `docs/archive/`;
+  the endpoint list is now `docs/api.md`. RAG builds on the existing `select_context`, `ask()` and `POST /ask` (D13) rather than
+  replacing them. Benchmarks and RAG use the same `LLM` interface and a fixed set of test questions; every reported result names its
+  model tag and quantisation, and one model will be fixed for the faithfulness experiments (to be recorded here).
+- **Open:** the two teammates' names; whether `stance` is added to the `/ask` response (agree with the frontend teammate).

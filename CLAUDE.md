@@ -4,24 +4,19 @@ Portfolio management system in the Pakistan Stock Exchange (PSX) context, with a
 (local LLM agents) and a faithfulness evaluation component. Frontend POC (Flutter desktop) already exists.
 More project detail will be added later; **do not invent or assume details outside the retrieval layer.**
 
-Team of 3. FYP-1 Mid evaluation is 2026-10-16. Grading summary: @docs/rubric-mid.md.
-Retrieval details and constraints: @docs/context.md. Retrieval layer (reported done): @docs/retrieval-plan.md.
-Mid plan: @docs/mid-and-next-plan.md. Honest status: @docs/status.md.
-**Current task: @docs/api-plan.md** (FastAPI backend so the Flutter UI is connected for the mid).
+Team of 3. FYP-1 Mid was held on 2026-10-16 (retrieval layer, API and connected Flutter app shown). Old plans: `docs/archive/`.
+Retrieval details and constraints: @docs/context.md. Honest status: @docs/status.md. API reference: @docs/api.md.
+**Current task: @docs/rag-plan.md** (RAG over the as-of evidence bundle).
 
-## Current scope (FYP-1 Mid, updated 2026-10-15; decisions D10, D11 in docs/decisions.md)
-1. **PSX retrieval layer:** collects PSX data, normalizes it into dated evidence items, returns an as-of-dated
-   bundle for a ticker. Reported done; keep it working and tested.
-2. **FastAPI backend API (`api/`):** exposes the retrieval layer (and a model health call) over HTTP so the Flutter
-   desktop app can call it. **Required for the mid** (the UI must be connected to the backend).
-3. **Local model deployment:** Qwen3-8B via Ollama on the GPU box (Q4_K_M), reached only through the `LLM` interface
-   (`mizan/llm/`), visible through the API (`/model/health`).
-4. **Model calls and POST /ask (proposed):** a chat call with JSON-schema structured output behind the existing `LLM` interface
-   (`OllamaClient` and `FakeLLM`), and a `POST /ask` endpoint that answers a question over an as-of evidence bundle and rejects any
-   cited evidence id that is not in that bundle. Owner: Shahzeb. Agreement with Isam: [to confirm]. Tests use `FakeLLM` only; agents,
-   debate and the faithfulness layer stay out of scope.
-Not in scope before the mid: SBP/macro data (moved to after the mid), agents/debate, faithfulness layer.
-The Flutter side and the mid report belong to teammates; the API owner is still to be confirmed (api-plan.md).
+## Current scope (after the FYP-1 Mid, updated 2026-10-20; decision D19 in docs/decisions.md)
+Already built and to be kept working and tested: the PSX retrieval layer, the FastAPI backend (`api/`, endpoints in `docs/api.md`),
+the `LLM` interface with `OllamaClient` and `FakeLLM`, and `POST /ask` (tested with fakes only so far).
+1. **Isam: retrieval-augmented generation (RAG)** on top of the existing retrieval layer. Current task: @docs/rag-plan.md.
+2. **Teammate [name]: a TradingView-style price chart view** in the Flutter app, fed by the backend's prices endpoint
+   (`GET /tickers/{ticker}/prices`).
+3. **Teammate [name]: latency, and comparing local models** (sizes, quantisations) on our hardware. Results go in
+   `docs/model-benchmarks.md`. All model calls go through the `LLM` interface.
+Not in scope yet: multi-agent debate, faithfulness layer. SBP/macro data remains planned (not started).
 If a task needs something outside this scope, ask first.
 
 ## Stack
@@ -29,8 +24,9 @@ If a task needs something outside this scope, ask first.
   imports the core, reuses the existing response types, and runs with uvicorn.
 - The API serves from cache/snapshots by default; a UI request never triggers live PSX fetching unless that is
   explicitly enabled in config (and no endpoint built so far has such a path).
-- Local LLMs (Ollama, Qwen3-8B on an RTX 3080 10GB box): deployment is part of the mid (see scope). Retrieval itself must
-  stay testable with no LLM, and API tests use a fake model.
+- Local LLMs (Ollama, Qwen3-8B on an RTX 3080 10GB box as the target; `qwen3:4b-instruct` on a Mac for development, D12).
+  Retrieval itself must stay testable with no LLM, and API and RAG tests use a fake model (`FakeLLM`) on CPU.
+- Embeddings and any vector index (if needed) run locally (numpy or FAISS), never a cloud vector database.
 - Dev laptop has no real GPU; everything in the retrieval layer must run on CPU.
 
 ## Contract (`mizan/schemas.py`) — change only with team agreement

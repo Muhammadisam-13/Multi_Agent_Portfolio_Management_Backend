@@ -357,7 +357,7 @@ Known from development sessions (verify each):
 - Bundle token-size measurement. **[verify]**
 
 ### 9.1 Backend API (FastAPI) **[CONFIRMED in scope; FILL IN what is actually built]**
-Planned minimum endpoints (full table and error codes in `docs/api-plan.md`):
+Planned minimum endpoints (full table and error codes in `docs/archive/api-plan.md`):
 
 | Endpoint | Purpose |
 |---|---|

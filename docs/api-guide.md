@@ -1,7 +1,7 @@
 # API guide for the Flutter side
 
 Live, always-current reference: run the server and open **http://localhost:8000/docs** (schema: `/openapi.json`).
-This page is the short version. Plan and rules: `docs/api-plan.md`. Decisions: D10, D11.
+This page is the short version. Endpoint list: `docs/api.md`; the original plan is archived in `docs/archive/api-plan.md`. Decisions: D10, D11.
 
 ## Run it (backend machine)
 ```
@@ -87,7 +87,7 @@ Every error body is `{"detail": "<one readable sentence>"}`: show `detail` as is
 A known ticker with no data returns **200 with an empty `items` list**, not an error. If the backend is stopped, the HTTP call itself fails
 (connection refused): the UI should show "backend not reachable" for that case.
 
-## What the UI can show (from api-plan.md's demo flow)
+## What the UI can show (from docs/archive/api-plan.md's demo flow)
 1. Backend status from `/health` (and "degraded" with `snapshot_error` if the data is not usable).
 2. Pick a ticker (`/tickers`) and a date; list the bundle's items (date, type, source, id).
 3. Move the date earlier: newer items disappear. That is the no-look-ahead rule, visible.

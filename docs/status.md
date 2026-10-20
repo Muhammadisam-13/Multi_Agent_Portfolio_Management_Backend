@@ -1,7 +1,20 @@
 # Status (updated 2026-10-20, after the FYP-1 mid; older sections from 2026-10-15 below)
 
 Written by Claude Code from the repository and test runs on 2026-10-15; Isam to correct anything that is out of date.
-Nothing here is marked done unless it exists in the repo and is tested. Scope: `docs/mid-and-next-plan.md` (decision D6).
+Nothing here is marked done unless it exists in the repo and is tested. Current scope: CLAUDE.md and decision D19 (the mid scope,
+D6/D10, is in `docs/archive/mid-and-next-plan.md`).
+
+## Next iteration (from 2026-10-20, decision D19)
+Re-checked 2026-10-20 on this branch: `pytest -q` gives 448 passed, 2 skipped. Nothing in this section is started yet.
+
+| Owner | Work | Plan | Next steps |
+|---|---|---|---|
+| Isam | Retrieval-augmented generation (RAG) over the as-of bundle | `docs/rag-plan.md` | 1. chunk long announcement documents (only their opening is kept today) + tests; 2. BM25 over chunks + recall@k / MRR to a results file; 3. stance in the answer schema, citation validation (extend `mizan/llm/ask.py`); 4. re-run `POST /ask` on the real model and record `prompt_tokens` against the 4096 context; 5. API changes + tests; 6. embeddings only if BM25 recall is not good enough |
+| Teammate **[name]** | TradingView-style price chart view in the Flutter app | (Flutter repo) | uses `GET /tickers/{ticker}/prices?start=&end=` (exists, `docs/api.md`); cached prices end at 2026-10-13 (D16) |
+| Teammate **[name]** | Latency and comparison of local models (sizes, quantisations) on our hardware | `docs/model-benchmarks.md` (not created yet) | use the `LLM` interface and the fixed RAG test questions; record model tag and quantisation for every number |
+
+Open: the two teammates' names; whether `stance` is added to the `/ask` response (agree with the frontend teammate); which model is fixed
+for the faithfulness experiments; reviewing the gold-set labels. `README.md` is still only on branch `retrieval/fetcher-and-search`.
 
 ## After the mid (written 2026-10-20 on branch `docs/post-mid-status`, from `origin/main` at `ac2b73f`)
 
@@ -48,8 +61,8 @@ The sections below were written on 2026-10-15. The "Note on the working copy" bu
 
 ## Scope change (evening of 2026-10-15; decisions D10 and D11)
 - The Flutter UI must be connected to the backend for the mid, so a **FastAPI backend (`api/`) is now required**. SBP/macro is **deferred until
-  after the mid**. PSX retrieval is reported done. Plan: `docs/api-plan.md`.
-- **API status (2026-10-15, night): endpoints 1-6 of `docs/api-plan.md` are built and tested** in `api/` (38 TestClient tests, 313 tests in total pass).
+  after the mid**. PSX retrieval is reported done. Plan: `docs/archive/api-plan.md`.
+- **API status (2026-10-15, night): endpoints 1-6 of `docs/archive/api-plan.md` are built and tested** in `api/` (38 TestClient tests, 313 tests in total pass).
   Checked once over HTTP with a real uvicorn server against the real snapshot and caches. Guide for the Flutter side: `docs/api-guide.md`.
   - `GET /health`, `/tickers`, `/tickers/{ticker}/bundle`, `/evidence/{id}`, `/tickers/{ticker}/prices`, `/model/health`.
   - No request fetches from PSX (a test fails if any endpoint talks to a non-local host).
@@ -73,10 +86,10 @@ The sections below were written on 2026-10-15. The "Note on the working copy" bu
     the GPU box) is still unverified.
   - **Not done by me:** the Flutter side (teammate), the model deployment itself (Isam), who owns the API (marked [confirm] in the plan).
   - The sections below describe the retrieval layer and were written before this change; the demo-item table still lists the terminal demo,
-    which remains a fallback. The UI demo flow is in `docs/api-plan.md`.
+    which remains a fallback. The UI demo flow is in `docs/archive/api-plan.md`.
 - Still to confirm: who owns the API; the Flutter teammate's name (both marked [confirm] in the plan).
-- Note on the working copy: uncommitted edits to `docs/context.md`, `docs/mid-and-next-plan.md` and `docs/retrieval-plan.md` (the new plan wording)
-  are untouched; `docs/retrieval-plan.md` in the working copy no longer holds the status tables committed earlier (they are in git history).
+- Note on the working copy: uncommitted edits to `docs/context.md`, `docs/archive/mid-and-next-plan.md` and `docs/archive/retrieval-plan.md` (the new plan wording)
+  are untouched; `docs/archive/retrieval-plan.md` in the working copy no longer holds the status tables committed earlier (they are in git history).
 
 ## Verified today
 - Work is on branch `retrieval/fetcher-and-search`. 247 tests pass on the laptop (CPU only, about 3 s). `main` holds an earlier merge.
@@ -87,7 +100,7 @@ The sections below were written on 2026-10-15. The "Note on the working copy" bu
 - Update 2026-10-15: `mizan/llm` exists (health check; a chat call was added on 2026-10-16, tested with fakes only). Ollama is not
   installed on this laptop; the development model runs on a MacBook over the LAN (D12).
 
-## What is retrieved (see `docs/retrieval-plan.md` for the table)
+## What is retrieved (see `docs/archive/retrieval-plan.md` for the table)
 Daily prices (738), PSX financial-results rows (23), company announcements with their PDF text (131), narrative passages from
 annual / quarterly / half-yearly reports (60) and from investor presentations (24), for OGDC, LUCK, HBL, FFC, HUBC, SYS.
 Each is a dated `EvidenceItem` with a stable ID.

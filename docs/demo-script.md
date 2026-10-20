@@ -71,4 +71,4 @@ Every step prints a yellow `SAY:` line: that is what to tell the supervisor.
    plus counts of what the two rules left out. `type` is one of `price`, `financial_results`, `announcement`, `report_section`,
    `presentation_section`; item `text` is long for announcements and report passages (up to about 2,000 characters).
 4. The backend runs on CPU, in Python 3.12, and reads one local file. It needs no GPU and no internet. The data folder is git-ignored; do not commit it.
-5. Questions about what the data is: `docs/status.md` and `docs/retrieval-plan.md`.
+5. Questions about what the data is: `docs/status.md` and `docs/archive/retrieval-plan.md`.
