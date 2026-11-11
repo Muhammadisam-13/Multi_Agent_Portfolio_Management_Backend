@@ -88,6 +88,43 @@ secret); 503 with a readable
 message when unreachable or the model name is wrong; healthy answers are cached 30 s. The frontend status card shows it
 next to `/health`. Decisions: D14 to D21 in `docs/decisions.md`.
 
+## Quantitative data layer (`app/data/fetch`, `app/data/quant`, `app/evidence`)
+
+```
+ dps.psx.com.pk /historical (token X-Req-Id)         api.frankfurter.dev (SBP)    FRED (off, D24)   yfinance (off)
+        │                                                    │                        │                  │
+  PriceSource: psx_dps (primary)  │  psxdata (fallback)      │ MacroLoader: each source optional, availability reported
+        │   never after a refusal (D22)                      │
+        ▼                                                    ▼
+  PriceLoader  live switch · Throttle · validate · per-source cache   PageCache  data/cache/macro/*.json
+  PriceService primary → fallback policy                              as-of rule: overseas value for D dated next PSX day (D23)
+        │  full histories                                            │
+        ├─► indicators.py (pure, causal) ─► items.py: kind "indicator", value + values{}      
+        ├─► prices_to_items: kind "price", one per ticker per trading day
+        └─► index_items / observations_to_items: kind "macro", ticker MACRO
+                               │
+                               ▼
+  build_snapshot (python -m app.data.build_snapshot ...; cache-only unless --live; stops on a refusal)
+                               │   items.jsonl + manifest.json (sha256) + raw/prices/*.csv      only the manifest is committed
+                               ▼
+  SnapshotReader (no source object, verifies the hash) ─► /tickers, /tickers/{t}/prices, /tickers/{t}/indicators, /market/context
+```
+
+| File | Role |
+|---|---|
+| `data/fetch/{errors,client,cache,base,dps_session}.py` | copied polite-fetch core: typed errors, `Throttle`, `PoliteClient` (httpx, project User-Agent), page cache, token session |
+| `data/tickers.py`, `data/universe.json` | universe: 29 liquid KSE-100 names with sector, plus KSE100, BKTI, OGTI |
+| `data/quant/sources.py` | `PriceSource` interface, `PsxDpsSource`, `PsxdataSource` (project User-Agent, no proxy), table parser |
+| `data/quant/prices.py` | validation, `PriceCache`, `PriceLoader`, `PriceService` (fallback policy), price items |
+| `data/quant/calendar.py` | trading calendar from cached dates, `next_trading_day_after` |
+| `data/quant/indicators.py`, `items.py` | pure indicator functions; one indicator item per ticker per day |
+| `data/quant/macro.py` | USD/PKR (SBP), FRED, yfinance, as-of rules, partial failure |
+| `data/quant/compare_sources.py` | the one-off live comparison of the two price sources (not part of the app) |
+| `data/build_snapshot.py`, `evidence/snapshot.py`, `evidence/reader.py` | snapshot CLI, writer and verifier (copied), read-only reader |
+| `api/quant.py` | the four endpoints; 404 / 422 / 503 as in D26 |
+
+As-of semantics everywhere: `as_of = D` means after the PSX close on D (Pakistan time). Nothing in the API or the reader can fetch live.
+
 ## Separate testkit (not part of the app)
 
 `testkit/` compares the app's suggestions with plain chat models (Claude, ChatGPT) given the same holdings, money and

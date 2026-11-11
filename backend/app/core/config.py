@@ -16,6 +16,7 @@ REPO_ROOT = BACKEND_DIR.parent
 ENV_FILE = BACKEND_DIR / ".env"
 
 LLMProvider = Literal["fake", "groq", "gemini", "openrouter", "anthropic", "ollama"]
+PriceSourceName = Literal["psxdata", "psx_dps"]
 
 
 class Settings(BaseSettings):
@@ -49,6 +50,23 @@ class Settings(BaseSettings):
 
     # master switch: False = no network requests to data sources; everything comes from data/cache
     live_fetch: bool = False
+
+    # --- polite fetching (app/data/fetch) ---
+    fetch_min_interval_s: float = Field(5.0, ge=0)   # minimum gap between two live requests
+    fetch_timeout_s: float = Field(30.0, gt=0)
+    fetch_max_retries: int = Field(3, ge=0)          # retries after the first attempt (timeouts, 5xx, 429)
+    fetch_backoff_s: float = Field(2.0, ge=0)        # waits backoff_s, 2x, 4x ... between retries
+    fetch_max_age_hours: float = Field(24.0, ge=0)   # a cached page older than this is refreshed when live
+
+    # --- quantitative data (app/data/quant) ---
+    price_source: PriceSourceName = "psx_dps"       # primary price source; the other one is the fallback (D22)
+    price_limit_pct: float = Field(10.0, gt=0)       # PSX daily price limit, % of the previous close. Data shows exact +-10% moves; TO CONFIRM against PSX rules (D22)
+    price_limit_near_fraction: float = Field(0.9, gt=0, le=1)   # "near the limit" = move >= this share of the limit
+    jump_tolerance_pct: float = Field(1.0, ge=0)     # a close-to-close move beyond limit + tolerance is a suspected unadjusted event
+    usdpkr_lag_trading_days: int = Field(1, ge=0)    # SBP rate for day D is dated D + this many PSX trading days (D23)
+    fred_enabled: bool = False                       # FRED terms forbid caching its data: stays off until the user decides (D24)
+    yfinance_enabled: bool = False                   # optional EEM / FM proxies; may fail
+    snapshot_name: str = ""                          # snapshot the API serves; empty = the newest one in data/snapshots
 
     # --- storage and web ---
     data_dir: Path = REPO_ROOT / "data"

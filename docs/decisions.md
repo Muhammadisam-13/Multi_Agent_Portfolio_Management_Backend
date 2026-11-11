@@ -109,3 +109,63 @@ silent cross-provider fallback (switching provider stays a manual change of `LLM
 `meta.model`, the failed ones are `meta.fallback_from`; each switch is a warning in the log, and the response cache keeps the
 record. If every model fails, the error lists each model with its reason. `LLM_MAX_OUTPUT_TOKENS` (default 1200) is sent on
 every call (`max_tokens`, Anthropic `max_tokens`, Ollama `num_predict`); a reasoning model may need more.
+
+## D22. Price sources: one interface, `psx_dps` primary, `psxdata` fallback, never fall back after a refusal (Claude, 2026-11-11; user to confirm)
+- **Interface:** `PriceSource.fetch_history(symbol, kind)` returns a raw full history (one request). Live switch, throttle, validation, cache
+  and the fallback policy live once in `PriceLoader` / `PriceService` (`app/data/quant/prices.py`), so both sources get identical
+  guarantees. Cache is per source (`data/cache/prices/<source>/`); items are stamped with the source that actually supplied the rows.
+- **Choice (setting `PRICE_SOURCE`, default `psx_dps`):** the 2026-11-11 comparison (`docs/data-sources.md`) gave identical rows
+  (0 of 24,315 differ) and no failures for either, so the decision rests on control: our source puts every request through one
+  throttle, one project User-Agent and one stop-on-refusal rule. psxdata is the fallback.
+- **Fallback rule:** used on server errors, timeouts, changed pages and empty results; with live fetching off, only the fallback's
+  cache is read. **A `BlockedError` is never answered by the other source**: both call the same host, so that would be working
+  around a refusal (D3, D7). The run stops and says so.
+- **Not a copy:** the teammate's `prices.py` only wraps psxdata, so there was no raw-PSX price fetcher to copy. `PsxDpsSource` is new
+  code on the copied `PoliteClient` and `DpsSession`; the endpoint (`POST /historical`, form field `symbol`, HTML table) is the one
+  psxdata's own source documents, and it was confirmed by the live run.
+- **psxdata's User-Agent** is a Chrome string by default, against D7. `PsxdataSource` replaces it on both of its sessions, turns off
+  `trust_env` (no proxy from the environment), never passes `proxy=`, and skips psxdata's own `~/.psxdata` cache. This reaches
+  into private attributes (`_session`) of a pinned version; a test fails if the pin moves.
+- **Price limit:** `PRICE_LIMIT_PCT` default 10, from the data (33 exact +-10.00 % moves in three years, none between 10.05 % and 11 %).
+  The earlier default of 7.5 % would flag ordinary limit moves. **You still confirm it against PSX rules.** A move beyond limit plus
+  `JUMP_TOLERANCE_PCT` (1 point) is labelled a suspected unadjusted bonus or split, not a return.
+- **Index history** comes from the same `/historical` endpoint (KSE100, BKTI, OGTI); identical duplicate rows are dropped with a warning,
+  conflicting duplicates are rejected, and a rejected response is kept in `data/cache/prices/<source>/rejected/` for diagnosis.
+- **Today's row:** a row dated today (Pakistan time) fetched before 17:00 is dropped, since it may be intraday.
+
+## D23. As-of rules for macro and global series (Claude, 2026-11-11; user to confirm)
+- `as_of = D` means after the PSX close on D, Pakistan time. Price, index and indicator items are dated D.
+- A US or other overseas market value for day D is dated the **next PSX trading day after D** (Friday value: Monday, or Tuesday if
+  Monday is a PSX holiday), because the US session ends after the PSX session of D. The calendar is the union of cached stock
+  dates, so it knows PSX holidays inside the cached range; past it, it uses the next weekday, which can only date an item on a
+  closed day and never earlier than the first session that could know it.
+- Series published late wait longer: configured calendar-day lags added before "next trading day after": Brent 9, broad dollar
+  index 7 (weekly releases; **unverified**, chosen to be on the safe side). FRED's vintage / initial-release dates are not used
+  because the docs read do not define `output_type=4`. Revisions are not tracked: we hold the value as fetched.
+- SBP USD/PKR: the publication time is not stated by Frankfurter or SBP's page, so the value for D is dated D + `USDPKR_LAG_TRADING_DAYS`
+  (default 1).
+- Every macro source is optional and independent; `availability` (and the manifest, and `GET /market/context`) says which are
+  unavailable and why, and flags a series whose newest observation is more than 7 days old.
+- Tested: Friday to Monday, Monday holiday to Tuesday, weekly lag, SBP lag setting, a bundle with `as_of` Friday refusing the item.
+
+## D24. FRED is off until you decide (Claude, 2026-11-11; **needs your decision**)
+FRED's API terms (read 2026-11-11) forbid storing, caching or archiving FRED content and limit the free API to personal,
+non-commercial use. This project caches every fetch (CLAUDE.md rule 7) and freezes snapshots, and your Prompt 3 asked for the four
+FRED series. The loader exists and is tested with fakes, but `FRED_ENABLED` defaults to false and FRED was never called. Options:
+(a) keep it off and say so in the report; (b) write to FRED for permission; (c) replace the four series with another free source
+(oil, VIX, dollar index and US yield are all available elsewhere, each with its own terms). Having `FRED_API_KEY` set is not
+enough to turn it on.
+
+## D25. Indicator items carry a `values` dictionary (Claude, 2026-11-11)
+`EvidenceItem` has one `value`, but an indicator summary holds about 20 numbers. A new optional field `values: dict[str, float]`
+holds them (`value` is the close). Flags are 0 / 1 numbers inside it (`limit_proximity` is -1, 0 or 1; `jump_20d`, `jump_252d`).
+The text repeats the numbers with the source and the date. **Prompt 6's faithfulness number check must read both `value` and
+`values`.** Backwards compatible: the field defaults to None and nothing earlier used it.
+
+## D26. API reads a snapshot, not a data source (Claude, 2026-11-11)
+`/tickers`, `/tickers/{t}/prices`, `/tickers/{t}/indicators`, `/market/context` read the active snapshot (`SNAPSHOT_NAME`, default
+the newest in `data/snapshots/`), verified against its manifest hash, through `SnapshotReader`, which holds no source object.
+`as_of` defaults to the newest item date in the snapshot. Unknown ticker: 404; bad dates: 422; no snapshot, a ticker missing from
+it, or a tampered file: 503 with the message and the command to run. A test sets `LIVE_FETCH=true` with counting fakes and asserts
+zero calls. The builder trims price histories to the snapshot's `end`, so a frozen snapshot never holds later rows, and it
+computes indicators on the full history before the window (warm-up) while emitting items only inside it.

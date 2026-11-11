@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import health, model
+from app.api import health, model, quant
 from app.core.config import Settings, get_settings
 
 
@@ -15,8 +15,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
                        allow_methods=["GET", "POST"], allow_headers=["*"])
     app.state.model_health_cache = model.HealthCache()
+    app.state.snapshot_cache = {}
     app.include_router(health.router)
     app.include_router(model.router)
+    app.include_router(quant.router)
     return app
 
 

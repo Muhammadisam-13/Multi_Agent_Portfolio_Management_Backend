@@ -50,6 +50,7 @@ class EvidenceItem(BaseModel):
     date: date                               # date the information became public; the no-look-ahead rule uses it
     text: str                                # what the agents are shown
     value: float | None = None               # the main number, when there is one (close price, EPS, a score ...)
+    values: dict[str, float] | None = None   # named numbers of a summary item (indicators: rsi_14, atr_14 ...); see D25
     sentiment: float | None = Field(default=None, ge=-1, le=1)
     credibility: float | None = Field(default=None, ge=0, le=1)
 

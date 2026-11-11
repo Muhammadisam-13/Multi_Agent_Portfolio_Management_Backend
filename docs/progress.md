@@ -2,34 +2,33 @@
 
 ## Handoff
 
-- **Status:** Prompt 2 done plus its follow-up (token budget and model fallback); next: Prompt 3. Keys for Groq and Gemini are
-  in `backend/.env` and work.
-- **Current prompt:** none in progress (follow-up committed as `feat: token budget and model fallback for free-tier LLMs`).
-- **Done:** `app/llm`: `base.py` (Protocol + `LLMMeta`/`LLMResult`/`ProviderHealth`; `LLMMeta.fallback_from`), `errors.py`
-  (6 typed errors incl. `QuotaExhausted`, key masking), `core.py` (rate limiter, 429/5xx backoff, corrective retry, budgeted
-  call), `budget.py` (`TokenLimiter`, `UsageStore`), `fallback.py` (`FallbackLLM`), `openai_compat.py` (Groq, Gemini,
-  OpenRouter), `anthropic_client.py`, `ollama.py` (copied + adapted), `cache.py`, `testing.py` (`FlakyLLM`), `selftest.py`,
-  `get_llm()` factory; `GET /model/health` with today's usage and limits; frontend status card shows them; settings
-  `LLM_TIMEOUT_S`, `LLM_RPM`, `LLM_TPM`, `LLM_TPD`, `LLM_FALLBACK_MODELS`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_CACHE`,
-  `LLM_TEMPERATURE`; docs (D14-D21, reuse, architecture).
-- **Half-done:** nothing. Not exercised against a real provider: OpenRouter, Anthropic, Ollama, and the new budget and fallback
-  code (mocked-transport tests only; no real call was made for the follow-up).
-- **Files touched (follow-up):** `backend/app/llm/{budget,fallback,core,errors,base,cache,openai_compat,anthropic_client,ollama,__init__}.py`,
-  `backend/app/api/model.py`, `backend/app/core/config.py`, `backend/.env.example`, `backend/tests/test_llm_budget.py` (new),
-  `test_config.py` and `test_model_health.py` (one assertion each adjusted), `frontend/src/lib/api.ts`,
-  `frontend/src/components/health-card.tsx`, `docs/*`.
-- **Test commands (PowerShell, repo root):**
-  `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` and `cd frontend; npm run lint; npm run build; cd ..`.
-  Real-provider check (by hand, uses the network): `cd backend; python -m app.llm.selftest` (and `--list-models`).
-- **Known problems:** set `LLM_MODEL` in `backend/.env` before switching off `fake` (suggested: Groq `openai/gpt-oss-120b`,
-  Gemini `gemini-3.5-flash`; see D15). Gemini `gemini-2.5-flash` is refused for new users and `gemini-3.8-flash` timed out.
-  Default `LLM_RPM=10` is conservative; raise it per your free tier. `LLM_MAX_OUTPUT_TOKENS=1200` may cut off reasoning models
-  (the corrective retry then runs; raise it if `InvalidOutput` mentions the token limit). The daily reset is the UTC day, an
-  approximation of each provider's own clock (D20). When `/model/health` answers 503 the status card shows only the message,
-  not the usage. Starlette `httpx` deprecation warning (D5) and the 8 moderate npm advisories remain. No browser check of
-  the status card yet (lint + build only).
-- **Exact next step:** Prompt 3 (per the provisional list in `docs/reuse.md`: quant data loaders, polite fetcher with
-  `LIVE_FETCH` off by default). Read this block, `CLAUDE.md`, `docs/reuse.md` and `docs/data-sources.md` first.
+- **Status:** Prompt 3 (PSX quantitative data layer) done; next: **Prompt 4a**. Two things need **your decision**: FRED (D24) and
+  the daily price limit (default 10 %, from the data; D22).
+- **Current prompt:** none in progress (committed as `feat: PSX quantitative data layer with indicators, macro context and snapshots`).
+- **Done:** `app/data/fetch/*` (copied polite client, cache, errors, token session), `app/data/tickers.py` + `universe.json` (29 stocks
+  with sector, KSE100/BKTI/OGTI), `app/data/quant/{sources,prices,calendar,indicators,items,macro,compare_sources}.py`,
+  `app/data/build_snapshot.py`, `app/evidence/{snapshot,reader}.py`, `app/api/quant.py` (`/tickers`, `/tickers/{t}/prices`,
+  `/tickers/{t}/indicators`, `/market/context`), settings (`FETCH_*`, `PRICE_SOURCE`, `PRICE_LIMIT_PCT`, `USDPKR_LAG_TRADING_DAYS`,
+  `FRED_ENABLED`, `YFINANCE_ENABLED`, `SNAPSHOT_NAME`), `EvidenceItem.values`, decisions D22-D26, docs. Live comparison of the two
+  price sources run once; one real 5-ticker build made (`data/snapshots/verify-5tickers-2026-11`, manifest committed).
+- **Half-done:** nothing. Not done: FRED (built, off, never called live); yfinance EEM/FM (built, off, never called live);
+  announcements, filings, financial results (Prompt 4); Shariah flag; SBP EasyData; a full 29-ticker snapshot (only the 5-ticker
+  verification and the 10-ticker cache exist; the cache holds 10 tickers' histories for both sources).
+- **Files touched:** see the commit; main ones above plus `.gitignore` (snapshot manifests now committable), `backend/requirements.txt`
+  (`psxdata==1.2.0`, `beautifulsoup4`, `lxml`), `backend/.env.example`, `backend/tests/test_config.py` (one assertion list adjusted).
+- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` and
+  `cd frontend; npm run lint; npm run build; cd ..` (frontend untouched in Prompt 3). Build a snapshot (uses the network only with `--live`):
+  `cd backend; python -m app.data.build_snapshot --name <name> --tickers-file app/data/universe.json --start 2026-09-12 --end 2026-11-11 [--live]`.
+  Serve it: `uvicorn app.main:app --port 8000` (set `SNAPSHOT_NAME` or the newest snapshot is used).
+- **Known problems:** FRED terms forbid caching (D24). The USD/PKR series from Frankfurter/SBP ended 2026-10-30 on 2026-11-11 (reported as
+  STALE). `PRICE_LIMIT_PCT=10` is inferred from data, not confirmed. Prices are unadjusted; only moves beyond limit + 1 point are
+  flagged (LUCK 2025-04-28 -79.5 %, UBL 2025-06-23 -50 %); smaller bonuses and dividends are not detectable. Release lags of the
+  weekly FRED series are configured guesses. PSX terms restrict automated retrieval (see `docs/data-sources.md`). The psxdata
+  User-Agent override patches a private attribute. The index series BKTI and OGTI start in 2023. Starlette `httpx` deprecation
+  warning and the 8 npm advisories remain. No browser check of the frontend (it was not touched).
+- **Exact next step:** Prompt 4a (qualitative data: announcements, news and social loaders and their scoring input; `docs/reuse.md`
+  rows for `dps_session`, `announcements`, `results_table`, `pdf_extract`, `reports`). First answer D24 (FRED) and confirm the price
+  limit; then read this block, `CLAUDE.md`, `docs/reuse.md`, `docs/data-sources.md`.
 
 ---
 
@@ -100,3 +99,26 @@
 - `python -m pytest` in `backend/`: 157 passed (132 earlier + 25 new), 1 warning (D5). Two earlier tests had one assertion
   adjusted: the `.env.example` safe-defaults list (3 new names) and the `/model/health` key set (new `usage`).
 - `npm run lint`: clean. `npm run build`: compiled.
+
+### Prompt 3: PSX quantitative data layer (2026-11-11)
+
+**Done**
+- Copied and adapted the polite fetch core, `DpsSession`, tickers, snapshot writer/verifier and the price loader with their tests
+  (`docs/reuse.md`); two `PriceSource` implementations (`psx_dps`, `psxdata`) behind one loader with a fallback policy that never
+  fires after a refusal; universe of 29 stocks; indicators (returns 1/5/20, 20-day volatility, ATR(14), RSI(14), SMA20/50 and
+  position, volume z-score, 20-day median traded value, 52-week distances, overnight gap, relative strength vs KSE-100, price-limit
+  proximity, unadjusted-jump flags) as pure causal functions; price and indicator items; macro items with the as-of rule; snapshot
+  CLI; four read-only API endpoints.
+- Live comparison of the two sources on 10 tickers (see `docs/data-sources.md`): 20 of 20 fetches ok, identical rows, ENGRO stale,
+  prices unadjusted, limit looks like 10 %. Primary `psx_dps`, fallback `psxdata`.
+- Real build: 5 tickers (OGDC, HBL, LUCK, FFC, HUBC), 2026-09-12 to 2026-11-11: 582 items (210 price, 210 indicator, 162 macro).
+
+**Not done**
+- FRED, yfinance: built, tested with fakes, off, not called live. FRED terms forbid caching (D24).
+- Frontend (nothing in Prompt 3's list). No full 29-ticker snapshot. No real refusal ever happened, so the stop-on-refusal path is tested only with fakes.
+
+**How checked**
+- `python -m pytest` in `backend/`: 330 passed, 1 warning (D5) (157 earlier + 173 new). Two earlier test files had one list adjusted (`test_config.py` safe defaults).
+- Real runs: `python -m app.data.quant.compare_sources --live` (24 history requests, no refusal) and `python -m app.data.build_snapshot --name verify-5tickers-2026-11 ... --live`
+  (582 items; manifest sha256 `01771b68...`); API smoke against that snapshot (200 / 404 / 422 / 503 paths).
+- Bugs found by tests and fixed: `refresh` served the cache when live was off; the page cache's glob matched its own metadata files.

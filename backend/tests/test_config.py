@@ -5,7 +5,11 @@ from app.core.config import ENV_FILE, Settings
 ENV_EXAMPLE = Path(__file__).resolve().parents[1] / ".env.example"
 NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:11434", "LIVE_FETCH": "false",
                        "LLM_TIMEOUT_S": "60", "LLM_RPM": "10", "LLM_CACHE": "true", "LLM_TEMPERATURE": "0.2",
-                       "LLM_TPM": "6000", "LLM_TPD": "150000", "LLM_MAX_OUTPUT_TOKENS": "1200"}
+                       "LLM_TPM": "6000", "LLM_TPD": "150000", "LLM_MAX_OUTPUT_TOKENS": "1200",
+                       "FETCH_MIN_INTERVAL_S": "5", "FETCH_TIMEOUT_S": "30", "FETCH_MAX_RETRIES": "3", "FETCH_BACKOFF_S": "2",
+                       "FETCH_MAX_AGE_HOURS": "24", "PRICE_SOURCE": "psx_dps", "PRICE_LIMIT_PCT": "10",
+                       "PRICE_LIMIT_NEAR_FRACTION": "0.9", "JUMP_TOLERANCE_PCT": "1.0", "USDPKR_LAG_TRADING_DAYS": "1",
+                       "FRED_ENABLED": "false", "YFINANCE_ENABLED": "false"}
 
 
 def read_example() -> dict[str, str]:
@@ -20,7 +24,7 @@ def read_example() -> dict[str, str]:
 def test_defaults_are_safe():
     s = Settings(_env_file=None)
     assert s.llm_provider == "fake"
-    assert s.live_fetch is False
+    assert s.live_fetch is False and s.fred_enabled is False and s.yfinance_enabled is False
     assert s.groq_api_key is None and s.anthropic_api_key is None
     assert "http://localhost:3000" in s.cors_origins
 

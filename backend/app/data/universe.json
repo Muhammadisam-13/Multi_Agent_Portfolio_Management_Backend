@@ -1,0 +1,39 @@
+{
+  "_note": "Hand-written config, not downloaded data. Sectors and names are ours; edit freely. Membership of the KSE-100 was last checked against PSX on the date in docs/data-sources.md. Index codes are PSX's own.",
+  "stocks": [
+    {"ticker": "OGDC",   "names": ["Oil & Gas Development Company Limited"],           "sector": "Oil & Gas Exploration"},
+    {"ticker": "PPL",    "names": ["Pakistan Petroleum Limited"],                      "sector": "Oil & Gas Exploration"},
+    {"ticker": "POL",    "names": ["Pakistan Oilfields Limited"],                      "sector": "Oil & Gas Exploration"},
+    {"ticker": "MARI",   "names": ["Mari Energies Limited", "Mari Petroleum Company Limited"], "sector": "Oil & Gas Exploration"},
+    {"ticker": "PSO",    "names": ["Pakistan State Oil Company Limited"],              "sector": "Oil & Gas Marketing"},
+    {"ticker": "SNGP",   "names": ["Sui Northern Gas Pipelines Limited"],              "sector": "Oil & Gas Marketing"},
+    {"ticker": "ATRL",   "names": ["Attock Refinery Limited"],                         "sector": "Refinery"},
+    {"ticker": "HUBC",   "names": ["The Hub Power Company Limited"],                   "sector": "Power Generation"},
+    {"ticker": "LUCK",   "names": ["Lucky Cement Limited"],                            "sector": "Cement"},
+    {"ticker": "DGKC",   "names": ["D.G. Khan Cement Company Limited"],                "sector": "Cement"},
+    {"ticker": "MLCF",   "names": ["Maple Leaf Cement Factory Limited"],               "sector": "Cement"},
+    {"ticker": "FCCL",   "names": ["Fauji Cement Company Limited"],                    "sector": "Cement"},
+    {"ticker": "CHCC",   "names": ["Cherat Cement Company Limited"],                   "sector": "Cement"},
+    {"ticker": "FFC",    "names": ["Fauji Fertilizer Company Limited"],                "sector": "Fertilizer"},
+    {"ticker": "EFERT",  "names": ["Engro Fertilizers Limited"],                       "sector": "Fertilizer"},
+    {"ticker": "FATIMA", "names": ["Fatima Fertilizer Company Limited"],               "sector": "Fertilizer"},
+    {"ticker": "MCB",    "names": ["MCB Bank Limited"],                                "sector": "Commercial Banks"},
+    {"ticker": "UBL",    "names": ["United Bank Limited"],                             "sector": "Commercial Banks"},
+    {"ticker": "HBL",    "names": ["Habib Bank Limited"],                              "sector": "Commercial Banks"},
+    {"ticker": "BAHL",   "names": ["Bank AL Habib Limited"],                           "sector": "Commercial Banks"},
+    {"ticker": "MEBL",   "names": ["Meezan Bank Limited"],                             "sector": "Commercial Banks"},
+    {"ticker": "NBP",    "names": ["National Bank of Pakistan"],                       "sector": "Commercial Banks"},
+    {"ticker": "AKBL",   "names": ["Askari Bank Limited"],                             "sector": "Commercial Banks"},
+    {"ticker": "BAFL",   "names": ["Bank Alfalah Limited"],                            "sector": "Commercial Banks"},
+    {"ticker": "SYS",    "names": ["Systems Limited"],                                 "sector": "Technology"},
+    {"ticker": "TRG",    "names": ["TRG Pakistan Limited"],                            "sector": "Technology"},
+    {"ticker": "EPCL",   "names": ["Engro Polymer & Chemicals Limited"],               "sector": "Chemicals"},
+    {"ticker": "INDU",   "names": ["Indus Motor Company Limited"],                     "sector": "Automobile Assembler"},
+    {"ticker": "MTL",    "names": ["Millat Tractors Limited"],                         "sector": "Automobile Assembler"}
+  ],
+  "indices": [
+    {"code": "KSE100", "name": "KSE-100 Index",              "role": "benchmark"},
+    {"code": "BKTI",   "name": "KSE Banking Tradable Index", "role": "sector"},
+    {"code": "OGTI",   "name": "KSE Oil & Gas Tradable Index", "role": "sector"}
+  ]
+}
