@@ -7,7 +7,7 @@ have not been read yet for this project: read them before the first live fetch a
 | Source | Market | Quant / qual | Access method | Status (dates are 2026) |
 |---|---|---|---|---|
 | PSX Data Portal `dps.psx.com.pk`, `POST /historical` (daily OHLCV, per symbol, whole history) | PSX | quant | our `PsxDpsSource` (copied `PoliteClient` + `DpsSession`), or the `psxdata` package | **Used (Prompt 3).** 11 Nov: 20 of 20 stock fetches ok, identical rows from both implementations. Terms: see "Compliance" below |
-| PSX indices (KSE100, BKTI, OGTI) via the same `/historical` endpoint | PSX | quant | same | **Used.** 11 Nov: KSE100 2,478 rows, BKTI and OGTI 871 rows each. First attempt rejected (duplicate dates, now handled) |
+| PSX indices (KSE100, BKTI, OGTI) via the same `/historical` endpoint | PSX | quant | same | **Used, `psx_dps` only.** In the comparison run both sources' KSE100 and OGTI fetches were rejected by our validator (duplicate dates); BKTI was not probed. After the validator learned to drop identical duplicate rows, the build fetched all three through `psx_dps` (KSE100 2,478 rows from 2016-11-11, BKTI and OGTI 871 rows from 2021-10-25; the cache records the dropped duplicates: 1, 2 and 2). psxdata was never retried for an index |
 | PSX Data Portal announcements, company filings, financial results table | PSX | qual / quant | teammate's `DpsSession`, static HTML table, PDFs | Not built yet (Prompt 4); to check |
 | Frankfurter API, provider SBP (`api.frankfurter.dev/v2/providers/sbp/rates`) | macro | quant | plain GET, `base=USD&quotes=PKR&from=&to=` | **Used.** 11 Nov: worked, but the newest SBP rate was 2026-10-30 (12 days old, reported as STALE) |
 | FRED: Brent `DCOILBRENTEU`, VIX `VIXCLS`, broad dollar `DTWEXBGS`, 10-year `DGS10` | global context | quant | free API key (`FRED_API_KEY`) | **Built and tested offline, switched OFF** (`FRED_ENABLED=false`): the FRED terms forbid caching (see "Compliance"). Never called live |
@@ -41,14 +41,14 @@ token), so identical data is the expected result and the comparison measures the
 | Spacing and retries | its own 2 requests per second and up to 3 attempts (1 s, 2 s) outside our throttle; token page load not spaced by us | every request, token page included, goes through our throttle and our retry rules |
 | Proxies | reads `HTTP(S)_PROXY` from the environment unless told otherwise; we set `trust_env=False` | no proxy support at all |
 | Runtime dependencies added | requests, pyarrow, diskcache, tqdm, lxml, bs4 | bs4 (and lxml, shared) |
-| Index history (KSE100, BKTI, OGTI) | returned (after de-duplicating identical rows) | returned |
+| Index history (KSE100, BKTI, OGTI) | **not shown to work**: KSE100 and OGTI were rejected for duplicate dates in the comparison and never retried after the fix | fetched in the build after the fix (3 of 3); the comparison itself rejected KSE100 and OGTI |
 
-**Adjusted for bonus and dividends? No.** Both sources return prices as PSX printed them. Evidence: LUCK closes 358.88 on
+**Adjusted for bonus and dividends? Not for splits and bonus issues (shown); cash dividends are probably not either (inferred, not shown).** Both sources return prices as PSX printed them. Evidence: LUCK closes 358.88 on
 2025-04-28 after 1,751.45 the day before (-79.5 %, a share split) and UBL 261.81 on 2025-06-23 after 524.19 (-50.05 %, a bonus
 issue). Across the ten tickers there are nine one-day moves beyond 11 % in ten years (PPL 2, PSO 3, HUBC, LUCK, ENGRO, UBL),
 none of them explained by trading; they are flagged as suspected unadjusted events (`jump_20d`, `jump_252d`, and a sentence in
 the price item). Smaller events (a 5 % bonus, most cash dividends) stay inside the daily limit and cannot be told apart from
-trading; we do not try.
+trading; we do not try. Whether PSX adjusts its previous-close reference on ex-dividend dates was not checked.
 
 **Daily price limit: the data says 10 %, not 7.5 %.** In the last three years the ten tickers have 33 close-to-close moves of
 exactly 10.00 % (+-0.05), none between 10.05 % and 11 %, and the only larger moves are the LUCK and UBL events above. A 7.5 %
@@ -56,7 +56,7 @@ default would have flagged ordinary limit moves as corporate actions, so `PRICE_
 setting for you to confirm against PSX's rules; earlier years may have had a smaller limit.
 
 **ENGRO is stale**: its history stops on 2025-01-03 in both sources (677 days before the run). It is not in the universe
-(`app/data/universe.json`, 29 stocks) and the builder skips and reports any ticker whose newest row is more than 10 days old.
+(`app/data/universe.json`, 29 stocks, of which only 9 have ever been fetched: see the note in that file) and the builder skips and reports any ticker whose newest row is more than 10 days old.
 
 **Decision (D22):** primary `psx_dps`, fallback `psxdata`, setting `PRICE_SOURCE`. The data is a tie, so the choice is about
 control: with our own source every request goes through one throttle, one User-Agent and one stop-on-refusal rule, and there is

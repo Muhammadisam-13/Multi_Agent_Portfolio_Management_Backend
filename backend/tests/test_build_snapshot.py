@@ -96,6 +96,16 @@ def test_missing_kse100_means_no_relative_strength_but_a_snapshot_is_still_built
     assert "rel_strength_20d" not in ind.values and "no KSE-100 series" in ind.text
 
 
+def test_index_warnings_reach_the_manifest(tmp_path):
+    kse = make_prices(180, last=END, start_close=40000, step=50)
+    kse = pd.concat([kse, kse.iloc[[10]]])                                          # one identical duplicate row in the index answer
+    _, folder, res, _ = build_test_snapshot(tmp_path, extra={"KSE100": kse})
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert any("KSE100: dropped 1 identical duplicate row(s)" in w for w in manifest["warnings"])
+    kse_item = next(i for i in items_of(folder) if i.id.startswith("MACRO-KSE100"))
+    assert kse_item.source_url == "https://example.invalid/psx_dps/KSE100"          # the source's own URL, whatever it is
+
+
 def test_partial_macro_failure_still_builds(tmp_path):
     _, folder, res, _ = build_test_snapshot(tmp_path, macro_error=ServerError("frankfurter down"))
     assert "USDPKR" in res.meta["macro_unavailable"] and "ServerError" in res.meta["macro_unavailable"]["USDPKR"]

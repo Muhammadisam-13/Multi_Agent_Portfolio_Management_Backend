@@ -1,6 +1,7 @@
 """Small synthetic fixtures for the quantitative data tests. Nothing here is real PSX data."""
 
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -8,6 +9,7 @@ import pandas as pd
 from app.core.config import Settings
 from app.data.fetch.errors import FetchError
 
+FIXTURES = Path(__file__).parent / "fixtures" / "quant"      # small hand-made files, see the README there
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)     # 17:00 in Pakistan; rows up to 2026-11-10 are final
 
 

@@ -129,8 +129,8 @@ every call (`max_tokens`, Anthropic `max_tokens`, Ollama `num_predict`); a reaso
 - **Price limit:** `PRICE_LIMIT_PCT` default 10, from the data (33 exact +-10.00 % moves in three years, none between 10.05 % and 11 %).
   The earlier default of 7.5 % would flag ordinary limit moves. **You still confirm it against PSX rules.** A move beyond limit plus
   `JUMP_TOLERANCE_PCT` (1 point) is labelled a suspected unadjusted bonus or split, not a return.
-- **Index history** comes from the same `/historical` endpoint (KSE100, BKTI, OGTI); identical duplicate rows are dropped with a warning,
-  conflicting duplicates are rejected, and a rejected response is kept in `data/cache/prices/<source>/rejected/` for diagnosis.
+- **Index history** comes from the same `/historical` endpoint (KSE100, BKTI, OGTI) through `psx_dps` (psxdata was not retried for an index);
+  identical duplicate rows are dropped with a warning (recorded in the cache metadata and the manifest), conflicting duplicates are rejected, and a rejected response is kept in `data/cache/prices/<source>/rejected/` for diagnosis.
 - **Today's row:** a row dated today (Pakistan time) fetched before 17:00 is dropped, since it may be intraday.
 
 ## D23. As-of rules for macro and global series (Claude, 2026-11-11; user to confirm)

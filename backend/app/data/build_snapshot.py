@@ -81,6 +81,7 @@ def build(settings: Settings, service: PriceService, macro: MacroLoader | None, 
         try:
             h = service.load_history(idx.code, "index", refresh=refresh, needed_until=end)
             df = slice_prices(h.df, None, end)
+            res.warnings += list(h.warnings)
             index_status[idx.code] = f"ok ({len(df)} rows from {h.source})"
             res.items += index_items(idx.code, idx.name, df, h.source, h.source_url, start, end)
             res.raw_files[f"prices/{idx.code}.csv"] = df.to_csv(index=False, lineterminator="\n").encode("utf-8")

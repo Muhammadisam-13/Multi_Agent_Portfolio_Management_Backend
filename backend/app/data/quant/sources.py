@@ -52,8 +52,9 @@ class PriceSource(Protocol):
         """The symbol's whole history as the source returns it (any order). Raises FetchError subclasses."""
 
 
-def _page_url(symbol: str) -> str:
-    return f"{BASE}/company/{symbol}"
+def _page_url(symbol: str, kind: str = "stock") -> str:
+    """A page a person can open to see the data: the company page, or the portal root for an index."""
+    return f"{BASE}/" if kind == "index" else f"{BASE}/company/{symbol}"
 
 
 # --- psxdata ---------------------------------------------------------------------------
@@ -67,7 +68,7 @@ class PsxdataSource:
         self._scraper = scraper
 
     def source_url(self, symbol: str, kind: str = "stock") -> str:
-        return _page_url(symbol)
+        return _page_url(symbol, kind)
 
     def _build_scraper(self):
         import psxdata
@@ -171,7 +172,7 @@ class PsxDpsSource:
         self._session = session
 
     def source_url(self, symbol: str, kind: str = "stock") -> str:
-        return _page_url(symbol)
+        return _page_url(symbol, kind)
 
     def fetch_history(self, symbol: str, kind: str = "stock") -> pd.DataFrame:
         if self._session is None:

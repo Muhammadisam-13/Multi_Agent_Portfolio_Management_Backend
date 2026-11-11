@@ -10,13 +10,9 @@ from app.data.fetch.dps_session import DpsSession
 from app.data.fetch.errors import BlockedError, ServerError, StructureChangedError
 from app.data.quant import sources
 from app.data.quant.sources import PsxdataSource, PsxDpsSource, make_sources, parse_history_table
+from tests.quant_helpers import FIXTURES
 
-HTML = """<table><thead><tr><th>DATE</th><th>OPEN</th><th>HIGH</th><th>LOW</th><th>CLOSE</th><th>VOLUME</th></tr></thead>
-<tbody>
-<tr><td>Nov 10, 2026</td><td>10.00</td><td>11.00</td><td>9.50</td><td>10.50</td><td>1,200,000</td></tr>
-<tr><td>Nov 9, 2026</td><td>9.00</td><td>10.00</td><td>8.50</td><td>9.75</td><td>900</td></tr>
-<tr><td>not a date</td><td>1</td><td>1</td><td>1</td><td>1</td><td>1</td></tr>
-</tbody></table>"""
+HTML = (FIXTURES / "historical_sample.html").read_text(encoding="utf-8")
 
 
 def test_psxdata_scraper_uses_our_user_agent_and_ignores_proxies():
@@ -118,3 +114,9 @@ def test_make_sources_follows_price_source_and_the_other_is_the_fallback():
     assert (p.name, f.name) == ("psxdata", "psx_dps")
     p, f = make_sources(Settings(_env_file=None))
     assert (p.name, f.name) == ("psx_dps", "psxdata")
+
+
+def test_index_sources_point_at_the_portal_root_not_a_company_page():
+    for src in (PsxDpsSource(Settings(_env_file=None)), PsxdataSource(Settings(_env_file=None))):
+        assert src.source_url("OGDC") == "https://dps.psx.com.pk/company/OGDC"
+        assert src.source_url("KSE100", "index") == "https://dps.psx.com.pk/"

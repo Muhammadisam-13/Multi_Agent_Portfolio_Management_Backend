@@ -13,7 +13,7 @@ from app.data.quant.indicators import (
     detect_unadjusted_jumps,
     rsi,
 )
-from tests.quant_helpers import make_prices, random_walk
+from tests.quant_helpers import FIXTURES, make_prices, random_walk
 
 
 def test_atr_wilder_by_hand():
@@ -40,8 +40,11 @@ def test_rsi_edge_cases():
 
 
 def test_values_on_a_linear_series_by_hand():
-    df = make_prices(25)                       # close 100..124, open = close - .5, high/low = close +- 1, volume 1000..1240
-    bench = pd.Series((1000 + 5 * np.arange(25)).astype(float), index=df["date"].dt.date)
+    # tests/fixtures/quant/linear_25.csv: close 100..124, open = close - .5, high/low = close +- 1, volume 1000..1240;
+    # benchmark_25.csv: 1000, 1005 ... 1120. Both are short enough to read in full (see the README next to them).
+    df = pd.read_csv(FIXTURES / "linear_25.csv", parse_dates=["date"])
+    bench_df = pd.read_csv(FIXTURES / "benchmark_25.csv", parse_dates=["date"])
+    bench = pd.Series(bench_df["close"].to_numpy(), index=bench_df["date"].dt.date)
     ind = compute_indicators(df.assign(date=df["date"].dt.date), bench).iloc[-1]
     assert ind["close"] == 124
     assert ind["ret_1d"] == pytest.approx((124 / 123 - 1) * 100)

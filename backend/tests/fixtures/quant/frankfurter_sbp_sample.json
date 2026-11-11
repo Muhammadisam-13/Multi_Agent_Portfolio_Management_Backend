@@ -1,0 +1,20 @@
+[
+ {
+  "date": "2026-11-06",
+  "base": "USD",
+  "quote": "PKR",
+  "rate": 280.25
+ },
+ {
+  "date": "2026-11-06",
+  "base": "USD",
+  "quote": "USD",
+  "rate": 1
+ },
+ {
+  "date": "2026-11-09",
+  "base": "USD",
+  "quote": "PKR",
+  "rate": 280.5
+ }
+]

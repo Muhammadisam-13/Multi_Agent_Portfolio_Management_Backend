@@ -1,5 +1,5 @@
 {
-  "_note": "Hand-written config, not downloaded data. Sectors and names are ours; edit freely. Membership of the KSE-100 was last checked against PSX on the date in docs/data-sources.md. Index codes are PSX's own.",
+  "_note": "Hand-written config written from memory, not downloaded data. Only 9 of these 29 tickers (OGDC, PPL, PSO, HUBC, LUCK, FFC, MCB, UBL, HBL) have ever been fetched from PSX, on 2026-11-11, which shows the symbol exists and trades; the other 20 are unverified: symbol, company name, sector and KSE-100 membership may be wrong or out of date (ENGRO shows symbols go stale). Edit freely. Index codes are PSX's own.",
   "stocks": [
     {"ticker": "OGDC",   "names": ["Oil & Gas Development Company Limited"],           "sector": "Oil & Gas Exploration"},
     {"ticker": "PPL",    "names": ["Pakistan Petroleum Limited"],                      "sector": "Oil & Gas Exploration"},

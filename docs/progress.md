@@ -24,7 +24,7 @@
   STALE). `PRICE_LIMIT_PCT=10` is inferred from data, not confirmed. Prices are unadjusted; only moves beyond limit + 1 point are
   flagged (LUCK 2025-04-28 -79.5 %, UBL 2025-06-23 -50 %); smaller bonuses and dividends are not detectable. Release lags of the
   weekly FRED series are configured guesses. PSX terms restrict automated retrieval (see `docs/data-sources.md`). The psxdata
-  User-Agent override patches a private attribute. The index series BKTI and OGTI start in 2023. Starlette `httpx` deprecation
+  User-Agent override patches a private attribute. The index series BKTI and OGTI start on 2021-10-25. **Only 9 of the 29 universe tickers have ever been fetched; the other 20 (symbols, names, sectors, KSE-100 membership) are unverified, written from memory.** psxdata has never fetched an index. Starlette `httpx` deprecation
   warning and the 8 npm advisories remain. No browser check of the frontend (it was not touched).
 - **Exact next step:** Prompt 4a (qualitative data: announcements, news and social loaders and their scoring input; `docs/reuse.md`
   rows for `dps_session`, `announcements`, `results_table`, `pdf_extract`, `reports`). First answer D24 (FRED) and confirm the price
@@ -115,10 +115,11 @@
 
 **Not done**
 - FRED, yfinance: built, tested with fakes, off, not called live. FRED terms forbid caching (D24).
-- Frontend (nothing in Prompt 3's list). No full 29-ticker snapshot. No real refusal ever happened, so the stop-on-refusal path is tested only with fakes.
+- Frontend (nothing in Prompt 3's list). No full 29-ticker snapshot (20 tickers never fetched). No real refusal ever happened, so the stop-on-refusal path is tested only with fakes.
 
 **How checked**
-- `python -m pytest` in `backend/`: 330 passed, 1 warning (D5) (157 earlier + 173 new). Two earlier test files had one list adjusted (`test_config.py` safe defaults).
+- `python -m pytest` in `backend/`: 332 passed, 1 warning (D5) (157 earlier + 175 new). Two earlier test files had one list adjusted (`test_config.py` safe defaults).
 - Real runs: `python -m app.data.quant.compare_sources --live` (24 history requests, no refusal) and `python -m app.data.build_snapshot --name verify-5tickers-2026-11 ... --live`
   (582 items; manifest sha256 `01771b68...`); API smoke against that snapshot (200 / 404 / 422 / 503 paths).
-- Bugs found by tests and fixed: `refresh` served the cache when live was off; the page cache's glob matched its own metadata files.
+- Offline reproducibility: a cache-only rebuild of the same 5 tickers under another name (no `--live`, no network) gave the same 582 items, the same `items_sha256` (`01771b68...`) and identical raw file hashes; the rebuild folder was deleted afterwards.
+- Bugs found by tests and fixed: `refresh` served the cache when live was off; the page cache's glob matched its own metadata files. Found in review and fixed: the builder dropped index warnings (manifest showed none for the dropped duplicates), and index items pointed at a company page URL.

@@ -21,7 +21,7 @@ from app.data.quant.macro import (
     parse_frankfurter,
 )
 from app.schemas import MACRO, EvidenceBundle
-from tests.quant_helpers import NOW, settings
+from tests.quant_helpers import FIXTURES, NOW, settings
 
 FRI, MON, TUE = date(2026, 11, 6), date(2026, 11, 9), date(2026, 11, 10)
 DAYS = [d.date() for d in pd.bdate_range("2026-10-01", "2026-11-30")]
@@ -90,9 +90,7 @@ def test_psx_index_items_are_dated_the_same_day():
 # --- parsers -------------------------------------------------------------------------------------
 
 def test_parse_frankfurter_array_and_identity_rows():
-    text = json.dumps([{"date": "2026-11-06", "base": "USD", "quote": "PKR", "rate": 280.1},
-                       {"date": "2026-11-06", "base": "USD", "quote": "USD", "rate": 1}])
-    assert parse_frankfurter(text) == [(FRI, 280.1)]
+    assert parse_frankfurter(FRANKFURTER) == [(FRI, 280.25), (MON, 280.5)]          # the USD/USD identity row is ignored
 
 
 @pytest.mark.parametrize("text", ["not json", '{"a": 1}', "[]", '[{"date": "2026-11-06"}]'])
@@ -102,17 +100,15 @@ def test_parse_frankfurter_rejects_changed_answers(text):
 
 
 def test_parse_fred_skips_missing_values():
-    text = json.dumps({"observations": [{"date": "2026-11-05", "value": "."}, {"date": "2026-11-06", "value": "18.5"}]})
-    assert parse_fred(text) == [(FRI, 18.5)]
+    assert parse_fred(FRED_TEXT) == [(FRI, 4.1)]                                    # the "." on 2026-11-05 is skipped
     with pytest.raises(Exception, match="FRED"):
         parse_fred('{"error_code": 400}')
 
 
 # --- loader: every source optional ---------------------------------------------------------------
 
-FRANKFURTER = json.dumps([{"date": "2026-11-06", "base": "USD", "quote": "PKR", "rate": 280.25},
-                          {"date": "2026-11-09", "base": "USD", "quote": "PKR", "rate": 280.5}])
-FRED_TEXT = json.dumps({"observations": [{"date": "2026-11-06", "value": "4.1"}]})
+FRANKFURTER = (FIXTURES / "frankfurter_sbp_sample.json").read_text(encoding="utf-8")
+FRED_TEXT = (FIXTURES / "fred_observations_sample.json").read_text(encoding="utf-8")
 
 
 class FakeClient:
