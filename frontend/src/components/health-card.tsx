@@ -6,7 +6,7 @@ import { RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { API_BASE_URL, getHealth, getModelHealth, type Health, type ModelHealth } from "@/lib/api";
+import { API_BASE_URL, getHealth, getModelHealth, type Health, type ModelHealth, type ModelUsage } from "@/lib/api";
 
 type ModelState = { kind: "ok"; model: ModelHealth } | { kind: "error"; message: string };
 
@@ -38,6 +38,33 @@ function Row({ label, value }: { label: string; value: string }) {
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="text-right font-medium">{value}</dd>
     </div>
+  );
+}
+
+const nf = new Intl.NumberFormat("en-US");
+
+function limit(value: number): string {
+  return value > 0 ? nf.format(value) : "no limit";
+}
+
+function utcTime(iso: string): string {
+  return `${new Date(iso).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/** Today's use of the active model, with the day and the limits it is counted against (from /model/health). */
+function UsageRows({ usage }: { usage: ModelUsage }) {
+  return (
+    <>
+      <Row label={`Tokens used (${usage.date} UTC)`} value={`${nf.format(usage.used_tokens)} of ${limit(usage.tokens_per_day_limit)}`} />
+      <Row label={`Requests made (${usage.date} UTC)`} value={nf.format(usage.used_requests)} />
+      <Row
+        label="Limits per minute"
+        value={`${limit(usage.tokens_per_minute_limit)} tokens, ${limit(usage.requests_per_minute_limit)} requests`}
+      />
+      <Row label="Longest answer" value={`${nf.format(usage.max_output_tokens)} tokens`} />
+      <Row label="Daily count resets" value={utcTime(usage.resets_at)} />
+      <Row label="Backup models" value={usage.fallback_models.length ? usage.fallback_models.join(", ") : "none"} />
+    </>
   );
 }
 
@@ -87,6 +114,7 @@ export function HealthCard() {
                   : "Not reachable"
               }
             />
+            {state.model.kind === "ok" && state.model.model.usage && <UsageRows usage={state.model.model.usage} />}
             <Row label="Market data" value={state.health.live_fetch ? "Live fetching on" : "Cached data only"} />
           </dl>
         )}

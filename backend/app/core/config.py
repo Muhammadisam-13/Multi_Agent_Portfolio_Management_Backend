@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     ollama_url: str = "http://localhost:11434"
     llm_timeout_s: float = Field(60.0, gt=0)         # one model request; raise it for slow local models
     llm_rpm: int = Field(10, ge=0)                   # client-side requests per minute per provider (0 = no limit)
+    llm_tpm: int = Field(6000, ge=0)                 # client-side tokens per minute per model (0 = no limit)
+    llm_tpd: int = Field(150000, ge=0)               # tokens per day per model, counted in data/cache/llm_usage.json (0 = off)
+    llm_fallback_models: str = ""                    # comma-separated models of the same provider, tried in order
+    llm_max_output_tokens: int = Field(1200, ge=1)   # largest answer asked of the model, every call
     llm_cache: bool = True                           # answer repeated identical requests from data/cache/llm
     llm_temperature: float = Field(0.2, ge=0, le=2)
 
@@ -57,6 +61,10 @@ class Settings(BaseSettings):
     faith_consistency_min: float = Field(0.67, ge=0, le=1)   # agreement across repeated / paraphrased judge runs
     faith_consistency_runs: int = Field(3, ge=1)             # k repeated judge runs
     faith_number_tolerance_pct: float = Field(1.0, ge=0)     # a quoted number may differ from the item's value by this %
+
+    @property
+    def fallback_models(self) -> list[str]:
+        return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
 
 
 @lru_cache

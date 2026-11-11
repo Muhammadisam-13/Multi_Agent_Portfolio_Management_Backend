@@ -84,3 +84,28 @@ never failures, so a fix shows immediately.
 ## D18. Keys are masked (Claude, 2026-11-11)
 Keys are `SecretStr` in settings, held privately by the client, absent from `repr` and `name`, and removed from every error
 message by exact match plus key-shaped patterns (`gsk_`, `AIza`, `sk-`, `Bearer ...`). Nothing is logged.
+
+## D19. Token budgets, per model (Claude, 2026-11-11)
+Free tiers limit tokens as well as requests (Groq `openai/gpt-oss-120b`: 30 requests and 8,000 tokens per minute, 1,000
+requests and 200,000 tokens per day; every model has its own quota). `LLM_TPM` (default 6000, below the 8,000 so estimates
+can be a little off) is a sliding 60 s window per provider and model. Before a call the tokens are estimated as (system +
+user + schema JSON characters) / 4 plus `LLM_MAX_OUTPUT_TOKENS`; after it the estimate is replaced by the provider's real
+`usage`. A used-up budget waits (info log line with the wait) instead of failing. A single call bigger than the whole budget
+is clamped to it, so it goes when the window is empty and never waits forever. `LLM_RPM` stays per provider (shared by the
+fallback models, which is the safe side). Ollama is local and gets no token budget.
+
+## D20. Daily counter and QuotaExhausted (Claude, 2026-11-11)
+`LLM_TPD` (default 150000, below 200,000; 0 = off) is counted per provider and model in `data/cache/llm_usage.json`
+(git-ignored), so a restart keeps the count. "Today" is the UTC day, a client-side approximation: providers reset on their own
+clock, so treat the reset time as "about". The check runs before each model answer: when used >= `LLM_TPD`, `QuotaExhausted`
+names the model, the numbers and the reset time (next 00:00 UTC). A call may overshoot by one answer; the provider's own 429
+then becomes `RateLimited`, which also triggers the fallback. Requests counted are model answers asked for (a corrective
+re-ask counts as one more), not HTTP retries. Calls answered from the response cache cost nothing and are not counted.
+
+## D21. Fallback models stay inside one provider (Claude, 2026-11-11)
+`LLM_FALLBACK_MODELS` (comma-separated) are tried in order on `QuotaExhausted`, `RateLimited` (after the HTTP retries) and
+`ModelNotFound`; any other error is raised as before. `FallbackLLM` refuses to be built from two providers, so there is no
+silent cross-provider fallback (switching provider stays a manual change of `LLM_PROVIDER`). The answering model is
+`meta.model`, the failed ones are `meta.fallback_from`; each switch is a warning in the log, and the response cache keeps the
+record. If every model fails, the error lists each model with its reason. `LLM_MAX_OUTPUT_TOKENS` (default 1200) is sent on
+every call (`max_tokens`, Anthropic `max_tokens`, Ollama `num_predict`); a reasoning model may need more.

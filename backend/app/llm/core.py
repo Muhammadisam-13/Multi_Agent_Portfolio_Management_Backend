@@ -5,6 +5,7 @@ Multi_Agent_Portfolio_Management_Backend/mizan/llm/ollama.py (chat, RETRY_PROMPT
 replaces mizan/llm/schema_check.py.
 """
 
+import json
 import re
 import threading
 import time
@@ -17,8 +18,9 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.llm.base import LLMMeta, LLMResult, LLMUnavailable, T
-from app.llm.errors import (AuthError, InvalidOutput, ModelNotFound, ProviderUnreachable, RateLimited, mask_secrets,
-                            model_not_found_message)
+from app.llm.budget import TokenLimiter, UsageStore, estimate_tokens, format_wait
+from app.llm.errors import (AuthError, InvalidOutput, ModelNotFound, ProviderUnreachable, QuotaExhausted, RateLimited,
+                            mask_secrets, model_not_found_message)
 
 MAX_TRIES = 3                 # per request, for 429 and 5xx
 BACKOFF_BASE_S = 1.0          # 1 s, then 2 s
@@ -141,8 +143,11 @@ class StructuredClient(ABC):
 
     def __init__(self, *, provider: str, model: str, api_key: str | None, temperature: float, timeout_s: float,
                  limiter: RateLimiter | None = None, http: httpx.Client | None = None,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep, max_output_tokens: int = 1200,
+                 token_limiter: TokenLimiter | None = None, usage: UsageStore | None = None, tpd: int = 0):
         self.provider, self.model, self.temperature, self.timeout_s = provider, model, temperature, timeout_s
+        self.max_output_tokens = max_output_tokens
+        self.token_limiter, self.usage, self.tpd = token_limiter, usage, tpd   # tpd <= 0 or no store: no daily limit
         self._api_key = api_key or ""
         self.limiter = limiter or RateLimiter(0)
         self.http = http or httpx.Client(timeout=timeout_s)
@@ -166,7 +171,7 @@ class StructuredClient(ABC):
         problem = ""
         for attempt in (1, 2):
             note = RETRY_NOTE.format(problem=problem) if attempt == 2 else ""
-            reply = self._raw_call(system, user + note, schema)
+            reply = self._budgeted_call(system, user + note, schema)
             prompt_tokens = _add(prompt_tokens, reply.prompt_tokens)
             completion_tokens = _add(completion_tokens, reply.completion_tokens)
             try:
@@ -181,6 +186,32 @@ class StructuredClient(ABC):
             return LLMResult(parsed, meta)
         raise InvalidOutput(f"Model '{self.model}' at {self.provider} did not return JSON matching {schema.__name__} "
                             f"after 2 attempts (last problem: {self._m(problem)}).", self.provider)
+
+    def _budgeted_call(self, system: str, user: str, schema: type[BaseModel]) -> RawReply:
+        """One model answer inside the budgets: daily quota check, wait for the per-minute token budget, then record usage."""
+        self._check_daily_quota()
+        estimate = estimate_tokens(system, user, json.dumps(schema.model_json_schema()),
+                                   max_output_tokens=self.max_output_tokens)
+        reservation = self.token_limiter.acquire(estimate) if self.token_limiter else None
+        reply = self._raw_call(system, user, schema)
+        known = reply.prompt_tokens is not None and reply.completion_tokens is not None
+        actual = reply.prompt_tokens + reply.completion_tokens if known else estimate   # no report: keep the estimate
+        if self.token_limiter:
+            self.token_limiter.correct(reservation, actual)
+        if self.usage:
+            self.usage.add(self.provider, self.model, actual)
+        return reply
+
+    def _check_daily_quota(self) -> None:
+        if not self.usage or self.tpd <= 0:
+            return
+        used = self.usage.get(self.provider, self.model).tokens
+        if used >= self.tpd:
+            resets = self.usage.resets_at()
+            raise QuotaExhausted(
+                f"The daily token budget for {self.provider} model '{self.model}' is used up ({used:,} of {self.tpd:,} "
+                f"tokens today, LLM_TPD). It resets at {resets:%H:%M} UTC (in about {format_wait(self.usage.time_to_reset())}). "
+                f"Raise LLM_TPD, set LLM_FALLBACK_MODELS, or wait.", self.provider, self.model, resets.isoformat())
 
     # --- provider hooks -----------------------------------------------------------------------
     @abstractmethod

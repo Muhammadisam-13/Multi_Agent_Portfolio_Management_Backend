@@ -60,27 +60,33 @@ only if it is shown to be useful (testkit / ablation).
 
 Agents and the faithfulness layer only see the `LLM` Protocol (`app/llm/base.py`): `complete_json(system, user, schema)`
 returns a validated Pydantic object; `complete_json_with_meta` also returns `LLMMeta` (provider, model, prompt and completion
-tokens, latency, attempts, cached). `health()` is a cheap reachability check.
+tokens, latency, attempts, cached, fallback_from). `health()` is a cheap reachability check.
 
 ```
-get_llm(settings)  ──►  [CachingLLM  data/cache/llm]  ──►  provider client  ──►  httpx
-   LLM_PROVIDER             LLM_CACHE                       StructuredClient (core.py): rate limiter, 429/5xx retry with
-   LLM_MODEL                                                backoff, Pydantic validation + one corrective retry
+get_llm(settings)  ──►  [CachingLLM  data/cache/llm]  ──►  [FallbackLLM]  ──►  provider client  ──►  httpx
+   LLM_PROVIDER             LLM_CACHE                       LLM_FALLBACK_MODELS   StructuredClient (core.py): daily quota
+   LLM_MODEL                                                (same provider only)  check, token limiter (TPM), rate limiter,
+                                                                                  429/5xx retry, Pydantic validation + one
+                                                                                  corrective retry, usage recording
                                                             openai_compat.py  groq | gemini | openrouter
                                                             anthropic_client.py   ollama.py   fake.py (tests)
 ```
 
 | File | Role |
 |---|---|
-| `errors.py` | `ProviderUnreachable`, `AuthError`, `RateLimited`, `ModelNotFound`, `InvalidOutput` (readable messages, secrets masked) |
+| `errors.py` | `ProviderUnreachable`, `AuthError`, `RateLimited`, `QuotaExhausted`, `ModelNotFound`, `InvalidOutput` (readable messages, secrets masked) |
 | `core.py` | `StructuredClient`, `RateLimiter` (per provider), retry/backoff, JSON extraction, corrective retry |
+| `budget.py` | `TokenLimiter` (tokens per minute, waits), `UsageStore` (daily tokens and requests in `data/cache/llm_usage.json`) |
+| `fallback.py` | `FallbackLLM`: next model of the same provider on `QuotaExhausted`, `RateLimited`, `ModelNotFound` |
 | `cache.py` | `CachingLLM`: disk cache, successes only |
 | `testing.py` | `FlakyLLM`: fault injection (fail N times, timeout, invalid JSON once) |
 | `selftest.py` | `python -m app.llm.selftest [--list-models]`: the only intentional real network call; never run by pytest |
 
-`GET /model/health` (`app/api/model.py`) reports `{provider, model, reachable, message, checked_at}`, 503 with a readable
+`GET /model/health` (`app/api/model.py`) reports `{provider, model, reachable, message, checked_at, usage}`, where `usage` is today's (UTC) tokens and
+requests of the active model plus the configured limits, fallback models and reset time (never cached, never a
+secret); 503 with a readable
 message when unreachable or the model name is wrong; healthy answers are cached 30 s. The frontend status card shows it
-next to `/health`. Decisions: D14 to D18 in `docs/decisions.md`.
+next to `/health`. Decisions: D14 to D21 in `docs/decisions.md`.
 
 ## Separate testkit (not part of the app)
 

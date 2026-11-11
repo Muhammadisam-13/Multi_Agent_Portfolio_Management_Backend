@@ -23,12 +23,25 @@ export async function getHealth(timeoutMs = 5000): Promise<Health> {
   return (await resp.json()) as Health;
 }
 
+export type ModelUsage = {
+  date: string; // the UTC day the counts belong to
+  used_tokens: number;
+  used_requests: number;
+  tokens_per_day_limit: number; // 0 = no limit
+  tokens_per_minute_limit: number;
+  requests_per_minute_limit: number;
+  max_output_tokens: number;
+  resets_at: string; // when the daily count starts again (UTC)
+  fallback_models: string[];
+};
+
 export type ModelHealth = {
   provider: string;
   model: string;
   reachable: boolean;
   message: string;
   checked_at: string;
+  usage: ModelUsage | null;
 };
 
 /** GET /model/health. A 503 carries a readable message from the backend, which is thrown as the error text. */

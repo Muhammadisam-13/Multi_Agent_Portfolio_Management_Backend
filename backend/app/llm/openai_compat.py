@@ -53,6 +53,7 @@ class OpenAICompatClient(StructuredClient):
         if mode != "json_schema":
             system = system + SCHEMA_NOTE.format(schema=json.dumps(schema_json))
         body: dict = {"model": self.model, "temperature": self.temperature,
+                      "max_tokens": self.max_output_tokens,
                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         if mode == "json_schema":
             name = re.sub(r"[^A-Za-z0-9_-]", "_", schema.__name__)[:64]

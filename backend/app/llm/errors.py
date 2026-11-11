@@ -60,6 +60,18 @@ class RateLimited(LLMUnavailable):
         self.retry_after_s = retry_after_s
 
 
+class QuotaExhausted(LLMUnavailable):
+    """The daily token budget (LLM_TPD) of a model is used up. Says which model and when the count starts again."""
+
+    code = "quota_exhausted"
+
+    def __init__(self, message: str, provider: str = "", model: str = "", resets_at: str = ""):
+        super().__init__(mask_secrets(message))
+        self.provider = provider
+        self.model = model
+        self.resets_at = resets_at
+
+
 class ModelNotFound(LLMUnavailable):
     """The configured LLM_MODEL does not exist at the provider. `available` lists what the provider offers (may be empty)."""
 

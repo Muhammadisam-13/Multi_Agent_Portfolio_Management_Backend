@@ -18,10 +18,11 @@ from app.llm.errors import ModelNotFound, model_not_found_message
 
 class OllamaClient(StructuredClient):
     def __init__(self, *, model: str, base_url: str = "http://localhost:11434", num_ctx: int = 4096,
-                 num_predict: int = 1024, keep_alive: str = "10m", **kwargs):
+                 num_predict: int | None = None, keep_alive: str = "10m", **kwargs):
         super().__init__(provider="ollama", model=model, api_key=None, **kwargs)
         self.base_url = base_url.rstrip("/")
-        self.num_ctx, self.num_predict, self.keep_alive = num_ctx, num_predict, keep_alive
+        self.num_ctx, self.keep_alive = num_ctx, keep_alive
+        self.num_predict = num_predict if num_predict is not None else self.max_output_tokens
 
     def _raw_call(self, system: str, user: str, schema: type[BaseModel]) -> RawReply:
         body = {

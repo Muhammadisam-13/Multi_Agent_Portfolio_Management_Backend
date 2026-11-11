@@ -70,7 +70,8 @@ class CachingLLM:
             return None                                  # missing, unreadable or stale: treat as a miss
         return LLMResult(parsed, LLMMeta(meta["provider"], meta["model"], meta.get("prompt_tokens"),
                                          meta.get("completion_tokens"), round((time.perf_counter() - started) * 1000, 1),
-                                         meta.get("attempts", 1), cached=True))
+                                         meta.get("attempts", 1), cached=True,
+                                         fallback_from=tuple(meta.get("fallback_from", ()))))
 
     def _write(self, path: Path, result: LLMResult) -> None:
         try:

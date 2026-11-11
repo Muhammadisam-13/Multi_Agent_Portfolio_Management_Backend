@@ -38,7 +38,7 @@ def test_model_health_success_has_no_secrets():
     assert resp.status_code == 200
     body = resp.json()
     assert (body["provider"], body["model"], body["reachable"]) == ("fake", "fake", True)
-    assert set(body) == {"provider", "model", "reachable", "message", "checked_at"}
+    assert set(body) == {"provider", "model", "reachable", "message", "checked_at", "usage"}
 
 
 def test_model_health_is_cached_for_30_seconds():

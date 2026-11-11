@@ -6,14 +6,17 @@ from app.core.config import Settings
 from app.llm.anthropic_client import AnthropicClient
 from app.llm.base import LLM, BadOutput, LLMError, LLMMeta, LLMResult, LLMUnavailable, ProviderHealth
 from app.llm.cache import CachingLLM
+from app.llm.budget import get_token_limiter, get_usage_store, usage_path
 from app.llm.core import get_limiter
-from app.llm.errors import AuthError, InvalidOutput, ModelNotFound, ProviderUnreachable, RateLimited, mask_secrets
+from app.llm.errors import AuthError, InvalidOutput, ModelNotFound, ProviderUnreachable, QuotaExhausted, RateLimited, mask_secrets
 from app.llm.fake import FakeLLM
+from app.llm.fallback import FallbackLLM
 from app.llm.ollama import OllamaClient
 from app.llm.openai_compat import OpenAICompatClient
 
 __all__ = ["LLM", "AuthError", "BadOutput", "FakeLLM", "InvalidOutput", "LLMError", "LLMMeta", "LLMResult",
-           "LLMUnavailable", "ModelNotFound", "ProviderHealth", "ProviderUnreachable", "RateLimited", "get_llm",
+           "LLMUnavailable", "ModelNotFound", "ProviderHealth", "ProviderUnreachable", "QuotaExhausted", "RateLimited", "FallbackLLM",
+           "get_llm",
            "mask_secrets"]
 
 PROVIDERS = ("fake", "groq", "gemini", "openrouter", "anthropic", "ollama")
@@ -38,9 +41,9 @@ def get_llm(settings: Settings, *, http: httpx.Client | None = None, use_cache: 
     if not model and require_model:
         raise LLMUnavailable(f"LLM_MODEL is empty. Set the model name for {provider} in backend/.env "
                              f"(run `python -m app.llm.selftest --list-models` from backend/ to see the names).")
-    common = dict(model=model, temperature=settings.llm_temperature, timeout_s=settings.llm_timeout_s, http=http)
+    models = [model] + [m for m in settings.fallback_models if m != model]      # the first one is the active model
     if provider == "ollama":
-        client: LLM = OllamaClient(base_url=settings.ollama_url, **common)
+        clients: list[LLM] = [OllamaClient(base_url=settings.ollama_url, **_common(settings, m, http)) for m in models]
     else:
         attr, env = _KEYS[provider]
         secret = getattr(settings, attr)
@@ -48,12 +51,23 @@ def get_llm(settings: Settings, *, http: httpx.Client | None = None, use_cache: 
         if not key:
             raise AuthError(f"{env} is empty. Add it to backend/.env (never commit it).", provider)
         limiter = get_limiter(provider, settings.llm_rpm)
-        if provider == "anthropic":
-            client = AnthropicClient(api_key=key, limiter=limiter, **common)
-        else:
-            client = OpenAICompatClient(provider=provider, api_key=key, limiter=limiter, **common)
+        usage = get_usage_store(usage_path(settings.data_dir))
+        clients = []
+        for m in models:
+            extra = dict(limiter=limiter, token_limiter=get_token_limiter(provider, m, settings.llm_tpm),
+                         usage=usage, tpd=settings.llm_tpd, **_common(settings, m, http))
+            if provider == "anthropic":
+                clients.append(AnthropicClient(api_key=key, **extra))
+            else:
+                clients.append(OpenAICompatClient(provider=provider, api_key=key, **extra))
+    client: LLM = clients[0] if len(clients) == 1 else FallbackLLM(clients)
 
     cache = settings.llm_cache if use_cache is None else use_cache
     if cache:
         return CachingLLM(client, settings.data_dir / "cache" / "llm", settings.llm_temperature)
     return client
+
+
+def _common(settings: Settings, model: str, http: httpx.Client | None) -> dict:
+    return dict(model=model, temperature=settings.llm_temperature, timeout_s=settings.llm_timeout_s, http=http,
+                max_output_tokens=settings.llm_max_output_tokens)

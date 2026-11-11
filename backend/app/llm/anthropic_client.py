@@ -11,7 +11,6 @@ from app.llm.core import RawReply, StructuredClient, int_or_none, server_message
 BASE_URL = "https://api.anthropic.com"
 API_VERSION = "2023-06-01"
 TOOL_NAME = "respond"
-MAX_TOKENS = 4096
 
 
 class AnthropicClient(StructuredClient):
@@ -28,7 +27,7 @@ class AnthropicClient(StructuredClient):
     def _raw_call(self, system: str, user: str, schema: type[BaseModel]) -> RawReply:
         while True:
             body: dict = {
-                "model": self.model, "max_tokens": MAX_TOKENS, "system": system,
+                "model": self.model, "max_tokens": self.max_output_tokens, "system": system,
                 "messages": [{"role": "user", "content": user}],
                 "tools": [{"name": TOOL_NAME, "description": f"Return the answer as a {schema.__name__} object.",
                            "input_schema": schema.model_json_schema()}],
