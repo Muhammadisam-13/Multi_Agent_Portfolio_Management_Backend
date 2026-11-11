@@ -1,0 +1,7 @@
+# AI usage log
+
+One row per task done with an AI assistant.
+
+| Date | Prompt / task | Tool and model | What the AI did | What a human checked |
+|---|---|---|---|---|
+| 2026-11-11 | Prompt 1: scaffold backend, frontend, docs and reuse map | Claude Code, Claude Opus 5.5 | Read the teammate backend (`mizan/` schemas, llm, fetcher, data, retrieval, tests) and the Flutter README/docs; wrote the plan (approved by the user); installed Python 3.12; wrote backend (settings, LLM Protocol, FakeLLM, schemas with enforced rules, `/health`, 57 tests), scaffolded the Next.js frontend (warning banner + first-visit gate, health card, light/dark), and all docs | User approved the plan and the Python 3.12 install; pytest, lint, build and a live smoke test were run by Claude; user review of the commit pending |

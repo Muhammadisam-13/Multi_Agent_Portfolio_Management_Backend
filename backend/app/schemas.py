@@ -1,0 +1,141 @@
+"""Shared data contract: evidence, as-of bundles and predictions.
+
+Based on EvidenceItem / EvidenceBundle in Multi_Agent_Portfolio_Management_Backend/mizan/schemas.py (frozen dataclasses
+there; Pydantic v2 here, with `market`, a fixed `kind` list and numeric fields added). The agents, the faithfulness
+layer, the portfolio builder and the testkit all depend on these fields: change them only on purpose, and log it in
+docs/decisions.md.
+
+Hard rules enforced here (CLAUDE.md), so a bundle that breaks them cannot be constructed:
+  1. No look-ahead: every item in a bundle is dated on or before the bundle's as_of.
+  2. Ticker isolation: a bundle holds only its own ticker's items plus market-level (MACRO) items.
+"""
+
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+# Exchanges we serve. Add a code here (and its loaders) to support another market.
+Market = Literal["PSX"]
+
+# Ticker used for market-level / economy-wide items (oil, VIX, KSE-100, policy rate ...), as in mizan.
+MACRO = "MACRO"
+
+EvidenceKind = Literal[
+    "price", "indicator", "fundamental", "news", "announcement", "filing",
+    "insider", "social", "macro", "qual_score",
+]
+
+Direction = Literal["up", "down", "flat"]
+
+
+def _plain_date(value: object, field_name: str) -> object:
+    # datetime is a subclass of date; reject it so a time of day never sneaks into as-of comparisons
+    if isinstance(value, datetime):
+        raise ValueError(f"{field_name} must be a date without a time, got a datetime")
+    return value
+
+
+class EvidenceItem(BaseModel):
+    """One dated, sourced piece of evidence that agents can cite by id."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str = Field(min_length=1)            # stable and unique, so agents can cite it and perturbations can target it
+    ticker: str = Field(min_length=1)        # exchange symbol, upper case, e.g. "OGDC"; MACRO for market-level items
+    market: Market = "PSX"
+    source: str = Field(min_length=1)        # e.g. "psx_dps", "psxdata", "sbp_easydata", "fred"
+    source_url: str | None = None
+    kind: EvidenceKind
+    date: date                               # date the information became public; the no-look-ahead rule uses it
+    text: str                                # what the agents are shown
+    value: float | None = None               # the main number, when there is one (close price, EPS, a score ...)
+    sentiment: float | None = Field(default=None, ge=-1, le=1)
+    credibility: float | None = Field(default=None, ge=0, le=1)
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def _date_not_datetime(cls, v: object) -> object:
+        return _plain_date(v, "date")
+
+    @field_validator("id")
+    @classmethod
+    def _id_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("id must not be blank")
+        return v
+
+    @field_validator("ticker")
+    @classmethod
+    def _ticker_upper(cls, v: str) -> str:
+        if v != v.upper() or v != v.strip():
+            raise ValueError(f"ticker must be upper case without spaces, got {v!r}")
+        return v
+
+
+class EvidenceBundle(BaseModel):
+    """The evidence for one ticker as it was known on `as_of`."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    ticker: str = Field(min_length=1)
+    market: Market = "PSX"
+    as_of: date
+    items: tuple[EvidenceItem, ...] = ()
+
+    @field_validator("as_of", mode="before")
+    @classmethod
+    def _as_of_not_datetime(cls, v: object) -> object:
+        return _plain_date(v, "as_of")
+
+    @model_validator(mode="after")
+    def _enforce_rules(self) -> "EvidenceBundle":
+        if self.ticker != self.ticker.upper() or self.ticker == MACRO:
+            raise ValueError(f"bundle ticker must be an upper-case stock symbol, got {self.ticker!r}")
+        seen: set[str] = set()
+        for item in self.items:
+            if item.id in seen:
+                raise ValueError(f"duplicate evidence id in bundle: {item.id}")
+            seen.add(item.id)
+            if item.date > self.as_of:
+                raise ValueError(f"look-ahead: item {item.id} is dated {item.date}, after as_of {self.as_of}")
+            if item.ticker not in (self.ticker, MACRO):
+                raise ValueError(f"ticker isolation: item {item.id} belongs to {item.ticker}, not {self.ticker}")
+            if item.market != self.market:
+                raise ValueError(f"item {item.id} is from market {item.market}, bundle is {self.market}")
+        return self
+
+    def ids(self) -> set[str]:
+        return {i.id for i in self.items}
+
+
+class Prediction(BaseModel):
+    """One forecast for one ticker over a horizon. Used by the app and by the testkit, so both are scored the same way."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ticker: str = Field(min_length=1)
+    market: Market = "PSX"
+    as_of: date
+    horizon_days: int = Field(ge=0)          # trading days; 0 = intraday
+    direction: Direction
+    expected_move_pct: float                 # expected AVERAGE % move over the horizon, before fees
+    range_low_pct: float
+    range_high_pct: float
+    confidence: float = Field(ge=0, le=1)
+    abstained: bool = False                  # True: "hold: not enough reliable evidence"
+    cited_ids: list[str] = Field(default_factory=list)
+
+    @field_validator("as_of", mode="before")
+    @classmethod
+    def _as_of_not_datetime(cls, v: object) -> object:
+        return _plain_date(v, "as_of")
+
+    @model_validator(mode="after")
+    def _check_consistency(self) -> "Prediction":
+        if not (self.range_low_pct <= self.expected_move_pct <= self.range_high_pct):
+            raise ValueError(f"expected_move_pct {self.expected_move_pct} must lie within "
+                             f"[{self.range_low_pct}, {self.range_high_pct}]")
+        if not self.abstained and not self.cited_ids:
+            raise ValueError("a prediction that does not abstain must cite at least one evidence id")
+        return self

@@ -1,1 +1,83 @@
-# faithful-trader
+# FaithfulTrader
+
+> **This is AI. It can be wrong and you can lose money. Decision support and paper trading, not financial advice.**
+
+A web app that suggests stock portfolios for the **Pakistan Stock Exchange (PSX)**, sized to your money, with a
+bull / bear / judge debate behind every pick and four scores for how faithful that reasoning is to the evidence.
+Returns are shown as averages with a range and a worst case, fees included. Some picks will lose. Nothing here
+guarantees a profit.
+
+**Status:** scaffold only (Prompt 1). The backend has the evidence schemas, a fake model and `GET /health`; the
+frontend shows the warning and backend status. See `docs/progress.md`.
+
+## Requirements
+
+- Windows with PowerShell, Python **3.12** (`py -0` should list it), Node.js 22+ and npm.
+
+## Setup (PowerShell, from the repo root)
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r backend\requirements.txt
+Copy-Item backend\.env.example backend\.env      # then fill in only the keys you use; never commit it
+
+cd frontend
+npm install
+Copy-Item .env.example .env.local                # NEXT_PUBLIC_API_URL=http://localhost:8000
+cd ..
+```
+
+If `Activate.ps1` is blocked, allow local scripts once for your user:
+`Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned`.
+
+## Run
+
+Two terminals, both from the repo root.
+
+**Backend** (http://localhost:8000, API docs at http://localhost:8000/docs):
+
+```powershell
+.venv\Scripts\Activate.ps1
+cd backend
+uvicorn app.main:app --reload --port 8000
+```
+
+**Frontend** (http://localhost:3000):
+
+```powershell
+cd frontend
+npm run dev
+```
+
+Check the backend alone: `Invoke-RestMethod http://localhost:8000/health`
+
+## Tests and build
+
+```powershell
+.venv\Scripts\Activate.ps1
+cd backend; python -m pytest; cd ..
+cd frontend; npm run lint; npm run build; cd ..
+```
+
+Tests use a fake model only: no network, no keys, and they ignore `backend\.env`.
+
+## Configuration
+
+`backend\.env` (git-ignored; names in `backend\.env.example`):
+
+| Name | Meaning |
+|---|---|
+| `LLM_PROVIDER` | `fake` (default), later `groq`, `gemini`, `openrouter`, `anthropic`, `ollama` |
+| `LLM_MODEL` | model name for the provider |
+| `*_API_KEY`, `REDDIT_*`, `BLUESKY_*` | free-tier keys, only for the sources you use |
+| `OLLAMA_URL` | local Ollama server |
+| `CONTACT_EMAIL` | optional, added to the scraper User-Agent |
+| `LIVE_FETCH` | `false` (default): use only cached data; `true`: polite live fetching |
+
+## Docs
+
+`CLAUDE.md` (rules for every session) · `docs/architecture.md` · `docs/faithfulness.md` ·
+`docs/qual-quantization.md` · `docs/testkit.md` · `docs/data-sources.md` · `docs/reuse.md` · `docs/decisions.md` ·
+`docs/progress.md` · `docs/ai_usage_log.md`

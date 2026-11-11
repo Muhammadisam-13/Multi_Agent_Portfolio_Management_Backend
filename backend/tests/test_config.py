@@ -1,0 +1,52 @@
+from pathlib import Path
+
+from app.core.config import ENV_FILE, Settings
+
+ENV_EXAMPLE = Path(__file__).resolve().parents[1] / ".env.example"
+NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:11434", "LIVE_FETCH": "false"}
+
+
+def read_example() -> dict[str, str]:
+    pairs = {}
+    for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.lstrip().startswith("#"):
+            name, _, value = line.partition("=")
+            pairs[name.strip()] = value.strip()
+    return pairs
+
+
+def test_defaults_are_safe():
+    s = Settings(_env_file=None)
+    assert s.llm_provider == "fake"
+    assert s.live_fetch is False
+    assert s.groq_api_key is None and s.anthropic_api_key is None
+    assert "http://localhost:3000" in s.cors_origins
+
+
+def test_env_file_path_is_absolute_backend_env():
+    assert ENV_FILE.is_absolute()
+    assert ENV_FILE.name == ".env" and ENV_FILE.parent.name == "backend"
+
+
+def test_every_example_name_is_a_setting():
+    fields = {name.upper() for name in Settings.model_fields}
+    missing = set(read_example()) - fields
+    assert not missing, f".env.example names without a Settings field: {missing}"
+
+
+def test_example_has_no_values_except_safe_defaults():
+    for name, value in read_example().items():
+        assert value == NON_SECRET_DEFAULTS.get(name, ""), f"{name} in .env.example must be empty"
+
+
+def test_secrets_are_not_shown_in_repr(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text("GROQ_API_KEY=sk-test-123\n", encoding="utf-8")
+    s = Settings(_env_file=env)
+    assert s.groq_api_key.get_secret_value() == "sk-test-123"
+    assert "sk-test-123" not in repr(s)
+
+
+def test_faithfulness_thresholds_are_configurable():
+    s = Settings(_env_file=None, faith_grounding_min=0.9, faith_consistency_runs=5)
+    assert s.faith_grounding_min == 0.9 and s.faith_consistency_runs == 5

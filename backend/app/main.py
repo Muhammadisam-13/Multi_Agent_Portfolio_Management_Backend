@@ -1,0 +1,21 @@
+"""FastAPI app. Run from backend/:  uvicorn app.main:app --reload --port 8000"""
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import __version__
+from app.api import health
+from app.core.config import Settings, get_settings
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    app = FastAPI(title="FaithfulTrader API", version=__version__,
+                  description="Decision support and paper trading for PSX stocks. Not financial advice.")
+    app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
+                       allow_methods=["GET", "POST"], allow_headers=["*"])
+    app.include_router(health.router)
+    return app
+
+
+app = create_app()
