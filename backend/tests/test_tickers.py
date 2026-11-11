@@ -12,7 +12,7 @@ def test_repo_universe_loads_in_order_with_sectors():
     assert 25 <= len(uni.stocks) <= 40
     first = uni.stocks[0]
     assert (first.ticker, first.company_name, first.sector) == (
-        "OGDC", "Oil & Gas Development Company Limited", "Oil & Gas Exploration")
+        "OGDC", "Oil & Gas Development Company Limited", "Oil & Gas Exploration Companies")
     assert uni.benchmark.code == "KSE100"
     assert uni.get("hbl").sector == "Commercial Banks" and uni.get("NOPE") is None
 
@@ -63,3 +63,12 @@ def test_read_tickers_file_text_and_json(tmp_path):
     with pytest.raises(ValueError, match="no tickers"):
         read_tickers_file(txt)
     assert "OGDC" in read_tickers_file(UNIVERSE_PATH)
+
+
+def test_every_repo_ticker_was_checked_against_psx_and_stale_symbols_are_gone():
+    uni = load_universe()
+    assert all(s.verified_on == "2026-11-11" for s in uni.stocks)                # nothing in the universe is "from memory"
+    assert "ENGRO" not in uni.tickers() and "ENGROH" in uni.tickers()             # ENGRO's history ends 2025-01-03; Engro Holdings trades now
+    raw = json.loads(UNIVERSE_PATH.read_text(encoding="utf-8"))
+    assert all(s["history"]["last"] == "2026-11-11" and s["median_traded_value_120d_mpkr"] >= 100 for s in raw["stocks"])
+    assert {e["ticker"] for e in raw["excluded_for_liquidity"]}.isdisjoint(uni.tickers())

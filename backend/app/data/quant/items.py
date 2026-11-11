@@ -9,7 +9,9 @@ from datetime import date
 
 import pandas as pd
 
+from app.data.quant.corporate_actions import find_events
 from app.data.quant.indicators import IndicatorParams, compute_indicators
+from app.data.quant.limits import limits_for
 from app.schemas import EvidenceItem
 
 _FMT = [  # (key, label, format)
@@ -30,6 +32,10 @@ def indicator_items(symbol: str, df: pd.DataFrame, benchmark_close: pd.Series | 
                     start: date | None, end: date | None, params: IndicatorParams) -> list[EvidenceItem]:
     symbol = symbol.upper()
     table = compute_indicators(df, benchmark_close, params)
+    ordered = df.sort_values("date").reset_index(drop=True)
+    events = find_events(ordered, limits_for(ordered["date"], params.limit_pct, params.limit_schedule),
+                         params.jump_tolerance_pct, params.adjust_residual_pct)
+    row_of = {d: i for i, d in enumerate(ordered["date"])}
     items = []
     for d, row in table.iterrows():
         if (start is not None and d < start) or (end is not None and d > end):
@@ -42,15 +48,23 @@ def indicator_items(symbol: str, df: pd.DataFrame, benchmark_close: pd.Series | 
             flags.append(f"close is within {params.near_fraction:.0%} of the {params.limit_pct:g}% daily UPPER price limit")
         if values.get("limit_proximity") == -1.0:
             flags.append(f"close is within {params.near_fraction:.0%} of the {params.limit_pct:g}% daily LOWER price limit")
-        if values.get("jump_20d") == 1.0:
-            flags.append("a suspected unadjusted bonus/split jump is inside the last 20 days, so returns, volatility and "
-                         "moving averages may be wrong")
-        elif values.get("jump_252d") == 1.0:
-            flags.append("a suspected unadjusted bonus/split jump is inside the last year, so the 52-week distances may be wrong")
+        for e in events:        # events up to this row only: nothing later is known on this date
+            if e.index <= row_of[d] < e.index + params.year_n:
+                if e.matched:
+                    flags.append(f"series adjusted by inferred factor {e.factor:g} for the break on {e.date.isoformat()} (earlier prices "
+                                 f"divided by it, volume multiplied; {e.raw_move_pct:+.2f}% as printed, {e.residual_pct:+.2f}% after "
+                                 f"adjusting; the close above is the raw printed close)")
+                else:
+                    flags.append(f"a suspected unadjusted bonus/split break on {e.date.isoformat()} ({e.raw_move_pct:+.2f}% as printed; "
+                                 f"{e.reason}) is NOT adjusted, so indicators whose window crosses it are left out")
+        if params.limit_schedule is not None and d < params.limit_schedule.first_start:
+            flags.append(f"the price limit before {params.limit_schedule.first_start.isoformat()} is not in the configured schedule; "
+                         f"the earliest configured value was used")
         if "rel_strength_20d" not in values:
             flags.append("no KSE-100 series available, relative strength not computed")
         text = (f"{symbol} indicators on {d.isoformat()}, computed by FaithfulTrader from {source} daily prices up to and including "
-                f"that date (prices as printed, not adjusted for bonus or dividends): " + "; ".join(parts) + "."
+                f"that date (close as printed; a bonus or split break that matches a clean ratio is back-adjusted by an inferred factor inside the "
+                f"calculations, cash dividends are never adjusted): " + "; ".join(parts) + "."
                 + (" Flags: " + "; ".join(flags) + "." if flags else ""))
         items.append(EvidenceItem(
             id=f"{symbol}-IND-{d.isoformat()}", ticker=symbol, source=f"computed from {source}", source_url=source_url,

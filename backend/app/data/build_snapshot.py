@@ -23,8 +23,10 @@ from app.core.config import Settings, get_settings
 from app.data.fetch.client import PoliteClient
 from app.data.fetch.errors import BlockedError, CacheMiss, FetchError
 from app.data.quant.calendar import TradingCalendar
+from app.data.quant.corporate_actions import find_events
 from app.data.quant.indicators import IndicatorParams
 from app.data.quant.items import indicator_items
+from app.data.quant.limits import PriceLimitSchedule, limits_for
 from app.data.quant.macro import MacroLoader, index_items
 from app.data.quant.prices import PriceService, make_price_service, prices_to_items, slice_prices
 from app.data.quant.sources import PSXDATA_VERSION
@@ -44,7 +46,8 @@ class BuildResult:
 
 def params_from(settings: Settings) -> IndicatorParams:
     return IndicatorParams(limit_pct=settings.price_limit_pct, near_fraction=settings.price_limit_near_fraction,
-                           jump_tolerance_pct=settings.jump_tolerance_pct)
+                           jump_tolerance_pct=settings.jump_tolerance_pct, limit_schedule=PriceLimitSchedule(settings.price_limit_schedule),
+                           adjust_residual_pct=settings.adjust_residual_pct)
 
 
 def build(settings: Settings, service: PriceService, macro: MacroLoader | None, tickers: list[str], start: date, end: date,
@@ -99,9 +102,17 @@ def build(settings: Settings, service: PriceService, macro: MacroLoader | None, 
         macro.calendar = calendar          # PSX holidays seen in the cached histories decide the one-day lag
     for t, (h, df) in histories.items():
         sources_used[t] = h.source
-        res.items += prices_to_items(t, df, h.source, h.source_url, start, end, settings.price_limit_pct, settings.jump_tolerance_pct)
+        res.items += prices_to_items(t, df, h.source, h.source_url, start, end, settings.price_limit_pct, settings.jump_tolerance_pct,
+                                       params.limit_schedule, settings.adjust_residual_pct)
         res.items += indicator_items(t, df, benchmark, h.source, h.source_url, start, end, params)
         res.raw_files[f"prices/{t}.csv"] = df.to_csv(index=False, lineterminator="\n").encode("utf-8")
+
+    corporate_actions = {}
+    for t, (h, df) in histories.items():
+        ev = find_events(df, limits_for(df["date"], settings.price_limit_pct, params.limit_schedule),
+                         settings.jump_tolerance_pct, settings.adjust_residual_pct)
+        if ev:
+            corporate_actions[t] = [e.label for e in ev]
 
     macro_unavailable, macro_ok = {}, {}
     if macro is not None:
@@ -116,6 +127,8 @@ def build(settings: Settings, service: PriceService, macro: MacroLoader | None, 
     res.meta = {
         "tickers": tickers, "window": [start.isoformat(), end.isoformat()], "price_source_setting": settings.price_source,
         "price_source_used": sources_used, "psxdata_version": PSXDATA_VERSION, "price_limit_pct": settings.price_limit_pct,
+        "price_limit_schedule": [[d.isoformat(), p] for d, p in settings.price_limit_schedule],
+        "corporate_actions": corporate_actions,
         "indices": index_status, "macro_available": macro_ok, "macro_unavailable": macro_unavailable,
         "warnings": res.warnings,
     }

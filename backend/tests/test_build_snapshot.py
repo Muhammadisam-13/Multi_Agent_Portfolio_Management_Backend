@@ -162,3 +162,13 @@ def test_flags_are_validated():
         bs.main(["--name", "x", "--tickers-file", "t.txt", "--start", "2026-11-10", "--end", "2026-10-01"])
     with pytest.raises(SystemExit):
         bs.main(["--name", "x", "--tickers-file", "t.txt", "--start", "2026-10-01", "--end", "2026-11-10", "--refresh-prices"])
+
+
+def test_the_manifest_lists_corporate_action_events_and_the_limit_schedule(tmp_path):
+    from tests.quant_helpers import build_test_snapshot, make_prices
+
+    luck = make_prices(180, last=date(2026, 11, 10), start_close=1750, step=0.0)
+    luck.loc[165:, ["open", "high", "low", "close"]] = luck.loc[165:, ["open", "high", "low", "close"]].to_numpy() / 4.88
+    _, folder, res, _ = build_test_snapshot(tmp_path, extra={"LUCK": luck})
+    assert list(res.meta["corporate_actions"]) == ["LUCK"] and "adjusted by inferred factor 5" in res.meta["corporate_actions"]["LUCK"][0]
+    assert res.meta["price_limit_schedule"] == [["2023-11-11", 10.0]]

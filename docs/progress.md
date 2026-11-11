@@ -2,33 +2,33 @@
 
 ## Handoff
 
-- **Status:** Prompt 3 (PSX quantitative data layer) done; next: **Prompt 4a**. Two things need **your decision**: FRED (D24) and
-  the daily price limit (default 10 %, from the data; D22).
-- **Current prompt:** none in progress (committed as `feat: PSX quantitative data layer with indicators, macro context and snapshots`).
-- **Done:** `app/data/fetch/*` (copied polite client, cache, errors, token session), `app/data/tickers.py` + `universe.json` (29 stocks
-  with sector, KSE100/BKTI/OGTI), `app/data/quant/{sources,prices,calendar,indicators,items,macro,compare_sources}.py`,
-  `app/data/build_snapshot.py`, `app/evidence/{snapshot,reader}.py`, `app/api/quant.py` (`/tickers`, `/tickers/{t}/prices`,
-  `/tickers/{t}/indicators`, `/market/context`), settings (`FETCH_*`, `PRICE_SOURCE`, `PRICE_LIMIT_PCT`, `USDPKR_LAG_TRADING_DAYS`,
-  `FRED_ENABLED`, `YFINANCE_ENABLED`, `SNAPSHOT_NAME`), `EvidenceItem.values`, decisions D22-D26, docs. Live comparison of the two
-  price sources run once; one real 5-ticker build made (`data/snapshots/verify-5tickers-2026-11`, manifest committed).
-- **Half-done:** nothing. Not done: FRED (built, off, never called live); yfinance EEM/FM (built, off, never called live);
-  announcements, filings, financial results (Prompt 4); Shariah flag; SBP EasyData; a full 29-ticker snapshot (only the 5-ticker
-  verification and the 10-ticker cache exist; the cache holds 10 tickers' histories for both sources).
-- **Files touched:** see the commit; main ones above plus `.gitignore` (snapshot manifests now committable), `backend/requirements.txt`
-  (`psxdata==1.2.0`, `beautifulsoup4`, `lxml`), `backend/.env.example`, `backend/tests/test_config.py` (one assertion list adjusted).
-- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` and
-  `cd frontend; npm run lint; npm run build; cd ..` (frontend untouched in Prompt 3). Build a snapshot (uses the network only with `--live`):
-  `cd backend; python -m app.data.build_snapshot --name <name> --tickers-file app/data/universe.json --start 2026-09-12 --end 2026-11-11 [--live]`.
-  Serve it: `uvicorn app.main:app --port 8000` (set `SNAPSHOT_NAME` or the newest snapshot is used).
-- **Known problems:** FRED terms forbid caching (D24). The USD/PKR series from Frankfurter/SBP ended 2026-10-30 on 2026-11-11 (reported as
-  STALE). `PRICE_LIMIT_PCT=10` is inferred from data, not confirmed. Prices are unadjusted; only moves beyond limit + 1 point are
-  flagged (LUCK 2025-04-28 -79.5 %, UBL 2025-06-23 -50 %); smaller bonuses and dividends are not detectable. Release lags of the
-  weekly FRED series are configured guesses. PSX terms restrict automated retrieval (see `docs/data-sources.md`). The psxdata
-  User-Agent override patches a private attribute. The index series BKTI and OGTI start on 2021-10-25. **Only 9 of the 29 universe tickers have ever been fetched; the other 20 (symbols, names, sectors, KSE-100 membership) are unverified, written from memory.** psxdata has never fetched an index. Starlette `httpx` deprecation
-  warning and the 8 npm advisories remain. No browser check of the frontend (it was not touched).
-- **Exact next step:** Prompt 4a (qualitative data: announcements, news and social loaders and their scoring input; `docs/reuse.md`
-  rows for `dps_session`, `announcements`, `results_table`, `pdf_extract`, `reports`). First answer D24 (FRED) and confirm the price
-  limit; then read this block, `CLAUDE.md`, `docs/reuse.md`, `docs/data-sources.md`.
+- **Status:** Prompt 3 fix (official global series, verified universe, corporate-action adjustment) done; next: **Prompt 4a**. Still **your
+  decisions** (D27): confirm the PSX price limit (10 %, start date 2023-11-11 is only the start of the window we checked) against the PSX
+  rulebook; VIX is left out (Cboe forbids storing; ask permissions@cboe.com in writing if you want it); SBP pages refused automated fetches (read
+  their terms in a browser); EIA wants a contact in the bot's User-Agent (`CONTACT_EMAIL`, your call) and its Thomson Reuters source is unverified.
+- **Current prompt:** none in progress (committed as `fix: official global series, verified universe, corporate-action adjustment`).
+- **Done (this fix):** `macro.py` rewritten: Treasury 10 Yr, EIA Brent (xls via `xlrd`), Fed H.10 broad dollar, Frankfurter USD/PKR; FRED code and fixture
+  removed (`FRED_ENABLED=false` kept, no effect); each source independent, cached, frozen, one-day / delayed as-of rules (D23, D27); age in item
+  values and text, API `/market/context` `series` list. `corporate_actions.py` (clean-ratio back-adjustment, point-in-time), `limits.py` + `PRICE_LIMIT_SCHEDULE`
+  (dated), indicators/items/prices updated, `/tickers/{t}/prices` returns `corporate_actions`. `verify_universe.py` and its live run; `universe.json` now 25
+  verified stocks (`verified_on`, `name_as_shown`, history facts); snapshot `psx-12m-2026-11` (2025-11-12 to 2026-11-11, 14,139 items: 6,200 price, 6,200
+  indicator, 1,739 macro; manifest committed; offline rebuild gave the same `items_sha256` `5b136d57...`).
+- **Half-done:** nothing. Not done: yfinance EEM/FM (built, off, never called live); announcements, filings, financial results (Prompt 4); Shariah flag; a fresher
+  USD/PKR source (SBP refused); KSE-100 membership of each stock (the PSX page does not show it, so it is not recorded).
+- **Files touched:** see the commit. New: `app/data/quant/{corporate_actions,limits,verify_universe}.py`, `tests/test_corporate_actions.py`,
+  `tests/test_verify_universe.py`, three fixtures; main edits: `macro.py`, `indicators.py`, `items.py`, `prices.py`, `build_snapshot.py`, `api/quant.py`,
+  `tickers.py`, `universe.json`, `core/config.py`, `.env.example`, `requirements.txt` (`xlrd==2.0.2`), docs.
+- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (379 passed) and
+  `cd frontend; npm run lint; npm run build; cd ..` (frontend untouched). Build a snapshot (network only with `--live`):
+  `cd backend; python -m app.data.build_snapshot --name <name> --tickers-file app/data/universe.json --start 2025-11-12 --end 2026-11-11 [--live]`.
+  Universe check: `python -m app.data.quant.verify_universe --live --out <file> --extra ENGROH`. Serve: `uvicorn app.main:app --port 8000`.
+- **Known problems:** the adjustment factors are inferred from prices, not from a corporate-actions record, and about sixteen drops of 11 to 17 % that are probably
+  large cash dividends lose their indicator windows as "not adjusted". The Fed series id and the EIA release schedule (9-day lag) are not verified. The 5 %
+  residual, the clean-ratio list and the 100 million PKR liquidity threshold are my choices. The newest USD/PKR rate is 2026-10-30 (12 days old, STALE) and Brent
+  2026-11-03. Terms of Treasury, EIA, the Fed, Cboe and SBP were read through helper agents (some pages truncated: marked in `docs/data-sources.md`). PSX terms still
+  restrict automated retrieval. Starlette `httpx` deprecation warning and the 8 npm advisories remain. No browser check of the frontend (untouched).
+- **Exact next step:** Prompt 4a (qualitative data: announcements, news and social loaders and their scoring input; `docs/reuse.md` rows for `dps_session`,
+  `announcements`, `results_table`, `pdf_extract`, `reports`). Read this block, `CLAUDE.md`, `docs/reuse.md`, `docs/data-sources.md`, then D27 in `docs/decisions.md`.
 
 ---
 
@@ -123,3 +123,26 @@
   (582 items; manifest sha256 `01771b68...`); API smoke against that snapshot (200 / 404 / 422 / 503 paths).
 - Offline reproducibility: a cache-only rebuild of the same 5 tickers under another name (no `--live`, no network) gave the same 582 items, the same `items_sha256` (`01771b68...`) and identical raw file hashes; the rebuild folder was deleted afterwards.
 - Bugs found by tests and fixed: `refresh` served the cache when live was off; the page cache's glob matched its own metadata files. Found in review and fixed: the builder dropped index warnings (manifest showed none for the dropped duplicates), and index items pointed at a company page URL.
+
+### Prompt 3 fix: official global series, verified universe, corporate-action adjustment (2026-11-11)
+
+**Done**
+- FRED replaced by Treasury (10 Yr), EIA (Brent) and Fed H.10 (broad dollar) after reading each site's terms (recorded in `docs/data-sources.md`, D27); Cboe VIX skipped
+  (terms forbid storing); SBP not used (HTTP 403 to automated fetches). Frankfurter USD/PKR kept with STALE and an explicit age (items and API).
+- Dated price limit (`PRICE_LIMIT_SCHEDULE`, 10 % current; older values not guessed; you confirm).
+- Corporate actions: clean-ratio back-adjustment ("adjusted by inferred factor") with the raw close kept, point-in-time, and exclusion of windows that cross an
+  unexplained break. LUCK 2025-04-28 (-79.51 %) -> factor 5, UBL 2025-06-23 (-50.05 %) -> factor 2.
+- Universe checked live (30 symbols, 5 s apart, no refusal): all 29 trade through 2026-11-11 with matching names; ENGRO is ENGROH; 25 stocks kept (five illiquid dropped).
+- Snapshot `psx-12m-2026-11`: 25 tickers x 248 price and 248 indicator items each, plus 1,739 macro items (BKTI 248, KSE100 248, OGTI 248, USDPKR 239, USD_BROAD 254, BRENT 252, US10Y 250).
+
+**Not done**
+- No fresher official USD/PKR source; yfinance never called; KSE-100 membership not recorded; the Treasury/EIA/Fed/Cboe/SBP terms were read by helper agents, not by you.
+
+**How checked**
+- `python -m pytest` in `backend/`: 379 passed, 1 warning (D5) (332 earlier: net +47 after the FRED tests were removed and new ones added: macro parsers and as-of rules for the new series,
+  corporate actions on hand-made series including no-look-ahead across a split, dated limit, universe check with a refusal, API age and corporate actions, manifest).
+  Earlier tests changed: `test_config.py` (setting names), `test_api_quant.py` / `test_tickers.py` (sector wording, `verified_on`), `quant_helpers.py` (fake macro client).
+- Live: universe check (30 history facts and 30 company pages, no refusal); the three new series fetched once (5 requests); the snapshot build (`--live`, one new Frankfurter request).
+- Offline reproducibility: a cache-only rebuild gave the same item count (14,139), the same `items_sha256` (`5b136d57cb0a62ed7851d9aaf230ef61e7cf677f4008c994062460caadae4d5d`) and the same raw file hashes.
+- Bug found by a test and fixed: moving averages were left in adjusted prices on dates before a later split (now rescaled to the prices printed on that date). Bug found in the live run and fixed:
+  the USD/PKR cache entry ignored the requested range.

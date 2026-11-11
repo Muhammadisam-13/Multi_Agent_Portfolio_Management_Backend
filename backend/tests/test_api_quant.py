@@ -21,13 +21,13 @@ def api(tmp_path):
 
 def test_tickers_lists_the_universe_with_names_and_sectors(client):
     rows = client.get("/tickers").json()
-    assert len(rows) >= 25 and rows[0] == {"ticker": "OGDC", "name": "Oil & Gas Development Company Limited", "sector": "Oil & Gas Exploration"}
+    assert len(rows) >= 25 and rows[0] == {"ticker": "OGDC", "name": "Oil & Gas Development Company Limited", "sector": "Oil & Gas Exploration Companies", "verified_on": "2026-11-11"}
 
 
 def test_prices_default_to_the_whole_snapshot_and_carry_source_and_note(api):
     c, *_ = api
     body = c.get("/tickers/OGDC/prices").json()
-    assert body["ticker"] == "OGDC" and body["source"] == "psx_dps" and body["source_url"] and "not adjusted" in body["note"]
+    assert body["ticker"] == "OGDC" and body["source"] == "psx_dps" and body["source_url"] and "never adjusted" in body["note"] and body["corporate_actions"] == []
     assert body["rows"][-1]["date"] == "2026-11-10" and body["rows"][-1]["close"] == pytest.approx(100 + 0.3 * 179)
 
 
@@ -136,3 +136,28 @@ def test_a_tampered_snapshot_is_a_503_not_wrong_data(api):
     p.write_bytes(p.read_bytes().replace(b"OGDC", b"XXXX", 3))
     r = c.get("/tickers/OGDC/prices")
     assert r.status_code == 503 and "does not match manifest" in r.json()["detail"]
+
+
+def test_a_split_is_reported_as_an_adjusted_corporate_action_and_is_not_a_return(tmp_path):
+    luck = make_prices(180, last=date(2026, 11, 10), start_close=1750, step=0.0)
+    luck.loc[165:, ["open", "high", "low", "close"]] = luck.loc[165:, ["open", "high", "low", "close"]].to_numpy() / 4.88
+    st, folder, res, _ = build_test_snapshot(tmp_path, extra={"LUCK": luck})
+    app = create_app(st)
+    app.dependency_overrides[get_settings] = lambda: st
+    c = TestClient(app)
+    body = c.get("/tickers/LUCK/prices").json()
+    [action] = body["corporate_actions"]
+    assert action["status"] == "adjusted by inferred factor" and action["inferred_factor"] == 5.0 and action["move_pct_as_printed"] < -79
+    day = action["date"]
+    assert body["rows"][[r["date"] for r in body["rows"]].index(day)]["close"] < 400                  # the raw close stays visible
+    ind = c.get("/tickers/LUCK/indicators", params={"as_of": day}).json()["item"]
+    assert ind["values"]["ret_1d"] > -5 and "adjusted by inferred factor 5" in ind["text"]
+    assert c.get("/tickers/LUCK/prices", params={"end": "2026-03-01"}).json()["corporate_actions"] == []
+
+
+def test_market_context_reports_the_age_of_every_lagged_series(api):
+    ctx = api[0].get("/market/context", params={"as_of": "2026-11-10"}).json()
+    [usd] = [x for x in ctx["series"] if x["series"] == "USDPKR"]
+    assert usd["observation_date"] == "2026-11-09" and usd["visible_from"] == "2026-11-10" and usd["age_days"] == 1 and not usd["stale"]
+    assert "KSE100" not in {x["series"] for x in ctx["series"]}
+    assert usd["age_text"].startswith("newest value is about 2026-11-09, 1 days before 2026-11-10")

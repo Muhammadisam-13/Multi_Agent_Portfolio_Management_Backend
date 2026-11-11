@@ -4,11 +4,12 @@ The .env path is absolute, so the settings are the same whatever directory uvico
 Secrets are SecretStr and never printed. backend/.env.example lists every name with an empty value.
 """
 
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -60,9 +61,14 @@ class Settings(BaseSettings):
 
     # --- quantitative data (app/data/quant) ---
     price_source: PriceSourceName = "psx_dps"       # primary price source; the other one is the fallback (D22)
-    price_limit_pct: float = Field(10.0, gt=0)       # PSX daily price limit, % of the previous close. Data shows exact +-10% moves; TO CONFIRM against PSX rules (D22)
+    # PSX daily price limit as (start date, percent) entries; the newest entry started on or before a date applies. Only 10 % is
+    # evidenced (data of the last three years; the start date is the start of the window we checked, NOT when PSX introduced
+    # it). Older values are deliberately absent. THE USER MUST CONFIRM THIS AGAINST THE PSX RULEBOOK (D27). In .env as JSON:
+    # PRICE_LIMIT_SCHEDULE=[["2023-11-11", 10]]
+    price_limit_schedule: list[tuple[date, float]] = Field(default_factory=lambda: [(date(2023, 11, 11), 10.0)])
     price_limit_near_fraction: float = Field(0.9, gt=0, le=1)   # "near the limit" = move >= this share of the limit
     jump_tolerance_pct: float = Field(1.0, ge=0)     # a close-to-close move beyond limit + tolerance is a suspected unadjusted event
+    adjust_residual_pct: float = Field(5.0, ge=0)    # a jump is back-adjusted only if a clean ratio explains it to within this many % (D27)
     usdpkr_lag_trading_days: int = Field(1, ge=0)    # SBP rate for day D is dated D + this many PSX trading days (D23)
     fred_enabled: bool = False                       # FRED terms forbid caching its data: stays off until the user decides (D24)
     yfinance_enabled: bool = False                   # optional EEM / FM proxies; may fail
@@ -79,6 +85,19 @@ class Settings(BaseSettings):
     faith_consistency_min: float = Field(0.67, ge=0, le=1)   # agreement across repeated / paraphrased judge runs
     faith_consistency_runs: int = Field(3, ge=1)             # k repeated judge runs
     faith_number_tolerance_pct: float = Field(1.0, ge=0)     # a quoted number may differ from the item's value by this %
+
+    @field_validator("price_limit_schedule")
+    @classmethod
+    def _schedule_ok(cls, v):
+        from app.data.quant.limits import PriceLimitSchedule      # validates: non-empty, positive, unique dates
+
+        PriceLimitSchedule(v)
+        return sorted(v)
+
+    @property
+    def price_limit_pct(self) -> float:
+        """The current (newest) price limit percent."""
+        return self.price_limit_schedule[-1][1]
 
     @property
     def fallback_models(self) -> list[str]:

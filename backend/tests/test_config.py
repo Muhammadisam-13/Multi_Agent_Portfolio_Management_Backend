@@ -7,7 +7,7 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "LLM_TIMEOUT_S": "60", "LLM_RPM": "10", "LLM_CACHE": "true", "LLM_TEMPERATURE": "0.2",
                        "LLM_TPM": "6000", "LLM_TPD": "150000", "LLM_MAX_OUTPUT_TOKENS": "1200",
                        "FETCH_MIN_INTERVAL_S": "5", "FETCH_TIMEOUT_S": "30", "FETCH_MAX_RETRIES": "3", "FETCH_BACKOFF_S": "2",
-                       "FETCH_MAX_AGE_HOURS": "24", "PRICE_SOURCE": "psx_dps", "PRICE_LIMIT_PCT": "10",
+                       "FETCH_MAX_AGE_HOURS": "24", "PRICE_SOURCE": "psx_dps", "PRICE_LIMIT_SCHEDULE": '[["2023-11-11", 10]]', "ADJUST_RESIDUAL_PCT": "5.0",
                        "PRICE_LIMIT_NEAR_FRACTION": "0.9", "JUMP_TOLERANCE_PCT": "1.0", "USDPKR_LAG_TRADING_DAYS": "1",
                        "FRED_ENABLED": "false", "YFINANCE_ENABLED": "false"}
 

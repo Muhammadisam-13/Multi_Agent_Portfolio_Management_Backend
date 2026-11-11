@@ -34,7 +34,8 @@ from app.data.fetch.errors import (
     StructureChangedError,
 )
 from app.data.quant.calendar import PKT, pkt_today
-from app.data.quant.indicators import detect_unadjusted_jumps
+from app.data.quant.corporate_actions import find_events
+from app.data.quant.limits import PriceLimitSchedule, limits_for
 from app.data.quant.sources import PriceSource
 from app.schemas import EvidenceItem
 
@@ -125,36 +126,54 @@ def slice_prices(df: pd.DataFrame, start: date | None = None, end: date | None =
 # --- items (pure) ----------------------------------------------------------------
 
 def prices_to_items(symbol: str, df: pd.DataFrame, source: str, source_url: str | None, start: date | None = None,
-                    end: date | None = None, limit_pct: float = 10.0, tolerance_pct: float = 1.0) -> list[EvidenceItem]:
+                    end: date | None = None, limit_pct: float = 10.0, tolerance_pct: float = 1.0,
+                    schedule: PriceLimitSchedule | None = None, residual_pct: float = 5.0) -> list[EvidenceItem]:
     """One price item per trading day in [start, end], dated that day, from the full history `df`.
 
-    The daily change uses the previous row's close, which is earlier data, so no item depends on anything after its
-    own date. Prices are as the exchange printed them, NOT adjusted for bonus or dividends; a close-to-close jump bigger
-    than the price limit is labelled as a suspected corporate action instead of a return.
+    `close` and `value` are always the close PSX printed. The daily change uses the previous row's close, which is earlier
+    data, so no item depends on anything after its own date. A close-to-close move beyond the day's price limit is a
+    suspected bonus/split (corporate_actions.py): if a clean ratio explains it the change shown is the adjusted one and
+    the item says "adjusted by inferred factor"; otherwise the raw move is shown and labelled as not a return. Cash
+    dividends are never adjusted.
     """
     symbol = symbol.upper()
-    jumps = detect_unadjusted_jumps(df, limit_pct, tolerance_pct)
+    limits = limits_for(df["date"], limit_pct, schedule)
+    events = {e.index: e for e in find_events(df, limits, tolerance_pct, residual_pct)}
     items = []
     prev_close = None
-    for row, jump in zip(df.itertuples(index=False), jumps):
+    for i, row in enumerate(df.itertuples(index=False)):
         if (start is None or row.date >= start) and (end is None or row.date <= end):
             change = ""
+            ev = events.get(i)
             if prev_close:
                 pct = (row.close - prev_close) / prev_close * 100
-                change = f", {pct:+.2f}% vs previous close {prev_close:.2f}"
+                if ev is not None and ev.matched:
+                    change = (f", {ev.residual_pct:+.2f}% vs previous close {prev_close:.2f} after adjusting it by inferred "
+                              f"factor {ev.factor:g} ({pct:+.2f}% as printed)")
+                else:
+                    change = f", {pct:+.2f}% vs previous close {prev_close:.2f}"
             vol = f"volume {int(row.volume):,} shares" if pd.notna(row.volume) else "volume not reported"
             notes = ""
             if row.is_anomaly:
                 notes += " Row flagged as a data anomaly (inconsistent open/high/low/close or negative volume)."
-            if jump:
-                notes += (f" Suspected unadjusted corporate action (bonus or split): the move is beyond the {limit_pct:g}% "
-                          f"daily price limit, so it is not treated as a return.")
+            if ev is not None:
+                lim = f"{ev.limit_pct:g}%"
+                if ev.matched:
+                    notes += (f" Suspected bonus or split: the move is beyond the {lim} daily price limit and matches a clean ratio, so "
+                              f"earlier prices are adjusted by inferred factor {ev.factor:g} (divided by it, volumes multiplied) in the "
+                              f"indicators; the close shown is the raw printed close.")
+                else:
+                    notes += (f" Suspected unadjusted corporate action (bonus or split): the move is beyond the {lim} daily price limit, "
+                              f"so it is not treated as a return, and indicator windows crossing it are excluded ({ev.reason}).")
+                if schedule is not None and row.date < schedule.first_start:
+                    notes += (f" The price limit before {schedule.first_start.isoformat()} is not in the configured schedule; "
+                              f"the earliest configured value was used.")
             items.append(EvidenceItem(
                 id=f"{symbol}-PRICE-{row.date.isoformat()}", ticker=symbol, source=source, source_url=source_url,
                 kind="price", date=row.date, value=float(row.close),
                 text=(f"{symbol} on {row.date.isoformat()}: open {row.open:.2f}, high {row.high:.2f}, low {row.low:.2f}, "
                       f"close {row.close:.2f} PKR{change}; {vol}. Source: {source}, prices as printed by PSX "
-                      f"(not adjusted for bonus issues or dividends).{notes}"),
+                      f"(not adjusted for bonus issues, splits or cash dividends).{notes}"),
             ))
         prev_close = row.close
     return items

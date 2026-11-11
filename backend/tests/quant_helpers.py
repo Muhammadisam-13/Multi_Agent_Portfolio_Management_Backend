@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from app.core.config import Settings
-from app.data.fetch.errors import FetchError
+from app.data.fetch.errors import FetchError, NotFoundError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "quant"      # small hand-made files, see the README there
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)     # 17:00 in Pakistan; rows up to 2026-11-10 are final
@@ -89,7 +89,7 @@ UNIVERSE = {"stocks": [{"ticker": "OGDC", "names": ["Oil and Gas Development Com
 
 
 class FakeMacroClient:
-    """Serves one USD/PKR answer; anything else (FRED is off by default) is never asked for."""
+    """Serves one USD/PKR answer; every other macro source answers 404 (so it is reported unavailable)."""
 
     def __init__(self, text=None, error=None):
         self.text, self.error, self.calls = text, error, 0
@@ -98,8 +98,13 @@ class FakeMacroClient:
         self.calls += 1
         if self.error:
             raise self.error
+        if "frankfurter" not in url:
+            raise NotFoundError(f"HTTP 404 from {url} (not served by this fake)")
         return self.text or json.dumps([{"date": d.isoformat(), "base": "USD", "quote": "PKR", "rate": 280.0 + i * 0.1}
                                         for i, d in enumerate(pd.bdate_range("2026-09-01", "2026-11-11").date)])
+
+    def get_bytes(self, url, headers=None):
+        raise NotFoundError(f"HTTP 404 from {url} (not served by this fake)")
 
 
 class PerSymbolSource(FakeSource):

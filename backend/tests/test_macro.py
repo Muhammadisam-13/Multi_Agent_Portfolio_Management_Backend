@@ -1,24 +1,32 @@
-"""Macro context: the as-of rule for overseas series (one-day lag), partial failure, optional sources, cache-only."""
+"""Macro context: the as-of rules of every series, parsers, partial failure, optional sources, cache-only, age fields."""
 
 import json
 from datetime import date
 
 import pandas as pd
 import pytest
-from pydantic import SecretStr
 
-from app.data.fetch.errors import BlockedError, ServerError
+from app.data.fetch.errors import BlockedError, NotFoundError, ServerError
 from app.data.quant.calendar import TradingCalendar, next_weekday_after
 from app.data.quant.macro import (
-    FRED_SERIES,
+    BRENT,
+    SKIPPED,
+    US10Y,
+    USD_BROAD,
     USDPKR,
     YF_SERIES,
     MacroLoader,
     index_items,
     item_date,
+    next_monday_after,
+    observation_date,
+    observations_to_csv,
     observations_to_items,
-    parse_fred,
+    parse_eia_xls,
+    parse_fed_h10,
     parse_frankfurter,
+    parse_observations_csv,
+    parse_treasury_csv,
 )
 from app.schemas import MACRO, EvidenceBundle
 from tests.quant_helpers import FIXTURES, NOW, settings
@@ -27,22 +35,19 @@ FRI, MON, TUE = date(2026, 11, 6), date(2026, 11, 9), date(2026, 11, 10)
 DAYS = [d.date() for d in pd.bdate_range("2026-10-01", "2026-11-30")]
 CAL = TradingCalendar(DAYS)
 CAL_MON_HOLIDAY = TradingCalendar([d for d in DAYS if d != MON])
-VIX = next(s for s in FRED_SERIES if s.key == "VIX")
-BRENT = next(s for s in FRED_SERIES if s.key == "BRENT")
-BROAD = next(s for s in FRED_SERIES if s.key == "USD_BROAD")
 
 
-# --- the one-day lag -----------------------------------------------------------------------------
+# --- the as-of rules ------------------------------------------------------------------------------
 
 def test_a_us_value_for_day_d_is_dated_the_next_psx_trading_day(tmp_path):
     s = settings(tmp_path)
-    assert item_date(VIX, date(2026, 11, 4), CAL, s) == date(2026, 11, 5)      # Wednesday -> Thursday
-    assert item_date(VIX, FRI, CAL, s) == MON                                  # Friday -> Monday
-    assert item_date(VIX, date(2026, 11, 7), CAL, s) == MON                    # a Saturday value -> Monday
+    assert item_date(US10Y, date(2026, 11, 4), CAL, s) == date(2026, 11, 5)      # Wednesday -> Thursday
+    assert item_date(US10Y, FRI, CAL, s) == MON                                  # Friday -> Monday
+    assert item_date(US10Y, date(2026, 11, 7), CAL, s) == MON                    # a Saturday value -> Monday
 
 
 def test_a_psx_holiday_pushes_the_item_to_the_following_session(tmp_path):
-    assert item_date(VIX, FRI, CAL_MON_HOLIDAY, settings(tmp_path)) == TUE
+    assert item_date(US10Y, FRI, CAL_MON_HOLIDAY, settings(tmp_path)) == TUE
 
 
 def test_calendar_without_data_falls_back_to_the_next_weekday():
@@ -52,21 +57,28 @@ def test_calendar_without_data_falls_back_to_the_next_weekday():
 
 
 def test_the_value_is_not_visible_on_its_own_day(tmp_path):
-    items = observations_to_items(VIX, [(FRI, 18.5)], CAL, settings(tmp_path))
-    assert items[0].date == MON and items[0].id == "MACRO-VIX-2026-11-06" and items[0].value == 18.5
-    assert "2026-11-06" in items[0].text and "2026-11-09" in items[0].text and "FRED" in items[0].text
-    visible = [i for i in items if i.date <= FRI]                              # as_of Friday
-    assert visible == []
+    items = observations_to_items(US10Y, [(FRI, 4.86)], CAL, settings(tmp_path))
+    assert items[0].date == MON and items[0].id == "MACRO-US10Y-2026-11-06" and items[0].value == 4.86
+    assert "2026-11-06" in items[0].text and "2026-11-09" in items[0].text and "US Treasury" in items[0].text
+    assert [i for i in items if i.date <= FRI] == []                           # as_of Friday: nothing
     with pytest.raises(ValueError, match="look-ahead"):
         EvidenceBundle(ticker="OGDC", as_of=FRI, items=tuple(items))           # the bundle itself refuses it
     assert EvidenceBundle(ticker="OGDC", as_of=MON, items=tuple(items)).ids() == {items[0].id}
 
 
-def test_weekly_release_series_wait_longer(tmp_path):
+def test_eia_brent_waits_nine_days_for_its_release(tmp_path):
     s = settings(tmp_path)
-    assert item_date(BROAD, FRI, CAL, s) == date(2026, 11, 16)                 # Friday + 7 days = Friday -> Monday 16th
-    assert item_date(BRENT, FRI, CAL, s) == date(2026, 11, 16)                 # + 9 days = Sunday 15th -> Monday 16th
-    assert item_date(BRENT, FRI, CAL, s) > item_date(VIX, FRI, CAL, s)
+    assert item_date(BRENT, FRI, CAL, s) == date(2026, 11, 16)                 # Friday + 9 days = Sunday 15th -> Monday 16th
+    assert item_date(BRENT, FRI, CAL, s) > item_date(US10Y, FRI, CAL, s)
+
+
+def test_fed_broad_dollar_waits_for_the_monday_release_plus_one_day(tmp_path):
+    s = settings(tmp_path)
+    assert next_monday_after(FRI) == MON and next_monday_after(MON) == date(2026, 11, 16) and next_monday_after(date(2026, 11, 8)) == MON
+    # Friday 6th -> released Monday 9th 16:15 US time -> first session that may use it: Tuesday 10th (Monday + 1 day allowance -> next trading day after Tuesday is Wednesday)
+    assert item_date(USD_BROAD, FRI, CAL, s) == date(2026, 11, 11)
+    assert item_date(USD_BROAD, MON, CAL, s) == date(2026, 11, 18)             # Monday's own value comes out the following Monday
+    assert item_date(USD_BROAD, FRI, CAL, s) > item_date(US10Y, FRI, CAL, s)
 
 
 def test_sbp_usdpkr_lag_is_a_setting(tmp_path):
@@ -76,8 +88,14 @@ def test_sbp_usdpkr_lag_is_a_setting(tmp_path):
 
 
 def test_window_filters_by_item_date_not_observation_date(tmp_path):
-    items = observations_to_items(VIX, [(FRI, 1.0), (date(2026, 11, 9), 2.0)], CAL, settings(tmp_path), start=MON, end=MON)
-    assert [i.id for i in items] == ["MACRO-VIX-2026-11-06"]                   # Friday's value is dated Monday, Monday's is Tuesday
+    items = observations_to_items(US10Y, [(FRI, 1.0), (date(2026, 11, 9), 2.0)], CAL, settings(tmp_path), start=MON, end=MON)
+    assert [i.id for i in items] == ["MACRO-US10Y-2026-11-06"]                 # Friday's value is dated Monday, Monday's is Tuesday
+
+
+def test_every_item_carries_its_age_at_the_item_date(tmp_path):
+    items = observations_to_items(USDPKR, [(FRI, 280.25)], CAL, settings(tmp_path))
+    assert items[0].values == {"age_days_at_item_date": 3.0} and "age at that date: 3 calendar days" in items[0].text
+    assert observation_date(items[0].id) == FRI
 
 
 def test_psx_index_items_are_dated_the_same_day():
@@ -89,6 +107,12 @@ def test_psx_index_items_are_dated_the_same_day():
 
 # --- parsers -------------------------------------------------------------------------------------
 
+FRANKFURTER = (FIXTURES / "frankfurter_sbp_sample.json").read_text(encoding="utf-8")
+TREASURY = (FIXTURES / "treasury_par_yield_sample.csv").read_text(encoding="utf-8")
+FED = (FIXTURES / "fed_h10_broad_dollar_sample.html").read_text(encoding="utf-8")
+EIA = (FIXTURES / "eia_brent_sample.xls").read_bytes()
+
+
 def test_parse_frankfurter_array_and_identity_rows():
     assert parse_frankfurter(FRANKFURTER) == [(FRI, 280.25), (MON, 280.5)]          # the USD/USD identity row is ignored
 
@@ -99,72 +123,122 @@ def test_parse_frankfurter_rejects_changed_answers(text):
         parse_frankfurter(text)
 
 
-def test_parse_fred_skips_missing_values():
-    assert parse_fred(FRED_TEXT) == [(FRI, 4.1)]                                    # the "." on 2026-11-05 is skipped
-    with pytest.raises(Exception, match="FRED"):
-        parse_fred('{"error_code": 400}')
+def test_parse_treasury_takes_the_ten_year_column_and_skips_na():
+    assert parse_treasury_csv(TREASURY) == [(MON, 4.88), (FRI, 4.86), (date(2026, 11, 4), 4.84)]     # 11/05 is N/A
+
+
+@pytest.mark.parametrize("text", ["", "Date,1 Mo\n11/09/2026,4.1\n", "Date,10 Yr\nnot a date,abc\n"])
+def test_parse_treasury_rejects_changed_files(text):
+    with pytest.raises(Exception, match="Treasury"):
+        parse_treasury_csv(text)
+
+
+def test_parse_fed_skips_nd_and_reads_two_digit_years():
+    assert parse_fed_h10(FED) == [(date(2026, 11, 2), 120.5), (date(2026, 11, 3), 120.75), (date(2026, 11, 5), 121.1), (FRI, 121.8803)]
+    assert parse_fed_h10("<table><tr><td>2-JAN-06</td><td>101.4155</td></tr></table>") == [(date(2006, 1, 2), 101.4155)]
+    with pytest.raises(Exception, match="Fed H.10"):
+        parse_fed_h10("<html>moved</html>")
+
+
+def test_parse_eia_workbook_reads_dates_and_skips_blank_values():
+    assert parse_eia_xls(EIA) == [(date(2026, 11, 2), 80.5), (date(2026, 11, 3), 81.25), (date(2026, 11, 5), 79.0)]
+    with pytest.raises(Exception, match="EIA"):
+        parse_eia_xls(b"this is not a workbook")
+
+
+def test_normalised_observations_round_trip():
+    obs = [(date(2026, 11, 2), 80.5), (date(2026, 11, 3), 81.25)]
+    assert parse_observations_csv(observations_to_csv(obs)) == obs
 
 
 # --- loader: every source optional ---------------------------------------------------------------
 
-FRANKFURTER = (FIXTURES / "frankfurter_sbp_sample.json").read_text(encoding="utf-8")
-FRED_TEXT = (FIXTURES / "fred_observations_sample.json").read_text(encoding="utf-8")
-
-
 class FakeClient:
-    def __init__(self, fail=()):
-        self.fail, self.calls = set(fail), []
+    """Answers every source the loader asks for; `fail` names sources that raise, `fail_with` the error."""
+
+    def __init__(self, fail=(), fail_with=None):
+        self.fail, self.fail_with, self.calls = set(fail), fail_with, []
+
+    def _key(self, url):
+        return next(k for k in ("frankfurter", "treasury", "eia", "federalreserve") if k in url)
+
+    def _maybe_fail(self, key):
+        if key in self.fail:
+            raise self.fail_with or ServerError(f"{key} is down")
 
     def get_text(self, url, headers=None, params=None):
-        key = "frankfurter" if "frankfurter" in url else params["series_id"]
-        self.calls.append((url, dict(params or {})))
-        if key in self.fail:
-            raise self.fail_with if hasattr(self, "fail_with") else ServerError(f"{key} is down")
-        return FRANKFURTER if key == "frankfurter" else FRED_TEXT
+        key = self._key(url)
+        self.calls.append(url)
+        self._maybe_fail(key)
+        return {"frankfurter": FRANKFURTER, "treasury": TREASURY, "federalreserve": FED}[key]
+
+    def get_bytes(self, url, headers=None):
+        self.calls.append(url)
+        self._maybe_fail("eia")
+        return EIA
 
 
 def loader(tmp_path, client, live=True, yf=None, **kw):
     return MacroLoader(settings(tmp_path, **kw), client, CAL, tmp_path / "cache", live=live, yfinance_fetch=yf, now=lambda: NOW)
 
 
-def test_usdpkr_works_and_everything_else_says_why_it_is_unavailable(tmp_path):
-    res = loader(tmp_path, FakeClient()).load(date(2026, 11, 1), date(2026, 11, 30))
-    assert {i.id for i in res.items} == {"MACRO-USDPKR-2026-11-06", "MACRO-USDPKR-2026-11-09"}
-    assert [i.date for i in res.items] == [MON, TUE]
+WINDOW = (date(2026, 11, 1), date(2026, 11, 30))
+
+
+def test_all_four_sources_load_and_the_rest_say_why_they_are_unavailable(tmp_path):
+    res = loader(tmp_path, FakeClient()).load(*WINDOW)
+    assert {i.id.split("-")[1] for i in res.items} == {"USDPKR", "US10Y", "BRENT", "USD_BROAD"}
     un = res.unavailable()
-    assert set(un) == {"BRENT", "VIX", "USD_BROAD", "US10Y", "EEM", "FM"}
-    assert "FRED_ENABLED=false" in un["VIX"] and "caching" in un["VIX"] and "YFINANCE_ENABLED=false" in un["EEM"]
+    assert set(un) == {"VIX", "EEM", "FM"}
+    assert "forbid storing" in un["VIX"] and "YFINANCE_ENABLED=false" in un["EEM"]
+    assert all(res.availability[k].available for k in ("USDPKR", "US10Y", "BRENT", "USD_BROAD"))
+    assert "VIX" in SKIPPED
 
 
-def test_fred_needs_both_the_switch_and_the_key(tmp_path):
-    res = loader(tmp_path, FakeClient(), fred_enabled=True).load(date(2026, 11, 1), date(2026, 11, 30))
-    assert res.unavailable()["VIX"] == "FRED_API_KEY is not set"
+def test_item_dates_follow_each_sources_rule(tmp_path):
+    res = loader(tmp_path, FakeClient()).load(*WINDOW)
+    by_id = {i.id: i for i in res.items}
+    assert by_id["MACRO-US10Y-2026-11-06"].date == MON
+    assert by_id["MACRO-USDPKR-2026-11-06"].date == MON
+    assert by_id["MACRO-USD_BROAD-2026-11-06"].date == date(2026, 11, 11)
+    assert by_id["MACRO-BRENT-2026-11-03"].date == date(2026, 11, 13)           # + 9 days = Thursday 12th -> Friday 13th
 
 
-def test_fred_series_load_when_enabled_and_the_key_is_not_stored_anywhere(tmp_path):
+def test_treasury_asks_for_each_calendar_year_in_the_range(tmp_path):
     client = FakeClient()
-    res = loader(tmp_path, client, fred_enabled=True, fred_api_key=SecretStr("k" * 32)).load(date(2026, 11, 1), date(2026, 11, 30))
-    vix = [i for i in res.items if i.id.startswith("MACRO-VIX")]
-    assert vix and vix[0].date == MON and res.availability["VIX"].available
-    assert any(p.get("api_key") == "k" * 32 for _, p in client.calls)          # sent to FRED ...
-    stored = "".join(p.read_text(encoding="utf-8") for p in (tmp_path / "cache").rglob("*") if p.is_file())
-    dumped = "".join(i.model_dump_json() for i in res.items)
-    assert "k" * 32 not in stored and "k" * 32 not in dumped                   # ... and never written to the cache or items
+    loader(tmp_path, client).load(date(2026, 1, 15), date(2026, 11, 30))       # fetch_from is 30 days earlier: Dec 2025
+    urls = [u for u in client.calls if "treasury" in u]
+    assert len(urls) == 2 and "/2025/all" in urls[0] and "/2026/all" in urls[1]
 
 
 def test_one_source_down_does_not_stop_the_others(tmp_path):
-    client = FakeClient(fail={"VIXCLS"})
-    res = loader(tmp_path, client, fred_enabled=True, fred_api_key=SecretStr("k" * 32)).load(date(2026, 11, 1), date(2026, 11, 30))
-    assert not res.availability["VIX"].available and "ServerError" in res.availability["VIX"].message
-    assert res.availability["US10Y"].available and res.availability["USDPKR"].available
-    assert {i.id.split("-")[1] for i in res.items} == {"USDPKR", "BRENT", "USD_BROAD", "US10Y"}
+    res = loader(tmp_path, FakeClient(fail={"treasury"})).load(*WINDOW)
+    assert not res.availability["US10Y"].available and "ServerError" in res.availability["US10Y"].message
+    assert all(res.availability[k].available for k in ("USDPKR", "BRENT", "USD_BROAD"))
+    assert {i.id.split("-")[1] for i in res.items} == {"USDPKR", "BRENT", "USD_BROAD"}
 
 
-def test_a_refusal_from_a_macro_api_marks_that_series_unavailable_only(tmp_path):
-    client = FakeClient(fail={"frankfurter"})
-    client.fail_with = BlockedError("HTTP 429 from api.frankfurter.dev")
-    res = loader(tmp_path, client, fred_enabled=True, fred_api_key=SecretStr("k" * 32)).load(date(2026, 11, 1), date(2026, 11, 30))
-    assert "BlockedError" in res.availability["USDPKR"].message and res.availability["VIX"].available
+def test_a_refusal_marks_that_series_unavailable_only(tmp_path):
+    client = FakeClient(fail={"eia"}, fail_with=BlockedError("HTTP 403 from www.eia.gov"))
+    res = loader(tmp_path, client).load(*WINDOW)
+    assert "BlockedError" in res.availability["BRENT"].message
+    assert res.availability["US10Y"].available and res.availability["USD_BROAD"].available and res.availability["USDPKR"].available
+
+
+def test_a_changed_page_marks_that_series_unavailable_only(tmp_path):
+    class Moved(FakeClient):
+        def get_text(self, url, headers=None, params=None):
+            return "<html>moved</html>" if "federalreserve" in url else super().get_text(url, headers, params)
+
+    res = loader(tmp_path, Moved()).load(*WINDOW)
+    assert "StructureChangedError" in res.availability["USD_BROAD"].message and res.availability["BRENT"].available
+
+
+def test_fred_switch_is_kept_but_does_nothing(tmp_path):
+    client = FakeClient()
+    res = loader(tmp_path, client, fred_enabled=True).load(*WINDOW)
+    assert "no effect" in res.availability["FRED"].message
+    assert not any("stlouisfed" in u for u in client.calls)                    # no FRED request exists any more
 
 
 def test_yfinance_is_optional_and_allowed_to_fail(tmp_path):
@@ -173,7 +247,7 @@ def test_yfinance_is_optional_and_allowed_to_fail(tmp_path):
             raise RuntimeError("yahoo said no")
         return [(FRI, 55.5)]
 
-    res = loader(tmp_path, FakeClient(), yf=yf, yfinance_enabled=True).load(date(2026, 11, 1), date(2026, 11, 30))
+    res = loader(tmp_path, FakeClient(), yf=yf, yfinance_enabled=True).load(*WINDOW)
     assert res.availability["EEM"].available and not res.availability["FM"].available
     assert "yahoo said no" in res.availability["FM"].message
     eem = [i for i in res.items if "EEM" in i.id][0]
@@ -182,25 +256,40 @@ def test_yfinance_is_optional_and_allowed_to_fail(tmp_path):
 
 def test_cache_only_reads_the_cache_and_never_calls_the_network(tmp_path):
     client = FakeClient()
-    loader(tmp_path, client).load(date(2026, 11, 1), date(2026, 11, 30))       # fills the cache
-    assert len(client.calls) == 1
-    offline_client = FakeClient()
-    res = loader(tmp_path, offline_client, live=False).load(date(2026, 11, 1), date(2026, 11, 30))
-    assert offline_client.calls == [] and res.availability["USDPKR"].available and len(res.items) == 2
+    first = loader(tmp_path, client).load(*WINDOW)                             # fills the cache
+    assert len(client.calls) == 4
+    offline = FakeClient()
+    res = loader(tmp_path, offline, live=False).load(*WINDOW)
+    assert offline.calls == []
+    assert [i.model_dump() for i in res.items] == [i.model_dump() for i in first.items]   # identical items from the cache alone
 
 
 def test_cache_only_with_an_empty_cache_says_what_is_missing(tmp_path):
-    res = loader(tmp_path, FakeClient(), live=False).load(date(2026, 11, 1), date(2026, 11, 30))
-    assert res.items == [] and "nothing cached" in res.availability["USDPKR"].message
+    res = loader(tmp_path, FakeClient(), live=False).load(*WINDOW)
+    assert res.items == [] and all("nothing cached" in res.availability[k].message for k in ("USDPKR", "US10Y", "BRENT", "USD_BROAD"))
+
+
+def test_a_failed_refresh_falls_back_to_the_cached_copy_with_a_warning(tmp_path):
+    loader(tmp_path, FakeClient()).load(*WINDOW)
+    later = loader(tmp_path, FakeClient(fail={"federalreserve"}), live=True)
+    later._now = lambda: NOW.replace(day=20)                                   # the cached copy is older than FETCH_MAX_AGE_HOURS
+    res = later.load(*WINDOW)
+    assert res.availability["USD_BROAD"].available and "using cached copy" in res.availability["USD_BROAD"].message
 
 
 def test_series_tables_are_complete():
-    assert {s.code for s in FRED_SERIES} == {"DCOILBRENTEU", "VIXCLS", "DTWEXBGS", "DGS10"}
     assert {s.code for s in YF_SERIES} == {"EEM", "FM"}
+    assert {US10Y.key, BRENT.key, USD_BROAD.key} == {"US10Y", "BRENT", "USD_BROAD"}
 
 
 def test_a_series_that_stopped_updating_is_reported_as_stale(tmp_path):
-    res = loader(tmp_path, FakeClient()).load(date(2026, 11, 1), date(2026, 11, 30))      # newest rate is 2026-11-09
+    res = loader(tmp_path, FakeClient()).load(*WINDOW)                         # newest rate is 2026-11-09, window ends 30 Nov
     assert res.availability["USDPKR"].available and "STALE" in res.availability["USDPKR"].message
     fresh = loader(tmp_path / "b", FakeClient()).load(date(2026, 11, 1), date(2026, 11, 12))
     assert "STALE" not in fresh.availability["USDPKR"].message
+
+
+def test_not_found_is_reported_not_raised(tmp_path):
+    res = loader(tmp_path, FakeClient(fail={"treasury"}, fail_with=NotFoundError("HTTP 404"))).load(*WINDOW)
+    assert "NotFoundError" in res.availability["US10Y"].message
+    json.dumps(res.unavailable())                                              # plain strings, safe for the manifest

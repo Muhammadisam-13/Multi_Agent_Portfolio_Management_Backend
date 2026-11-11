@@ -18,13 +18,22 @@ Definitions (all percentages are plain numbers, 1.5 = 1.5 %):
   gap_pct                      overnight gap: open / previous close - 1
   rel_strength_20d             ret_20d of the stock minus ret_20d of the benchmark, percentage points
   limit_proximity              +1 / -1 when the day's move is within `near_fraction` of the daily price limit up / down
-  jump_20d, jump_252d          1 when a suspected unadjusted corporate action lies in the last 20 / 252 rows
+  jump_20d, jump_252d          1 when a suspected bonus/split break (a move beyond the day's price limit) lies in the last 20 / 252 rows
+
+Corporate actions (corporate_actions.py, D27): a break that a clean ratio explains is back-adjusted (earlier prices divided
+by the inferred factor, earlier volume multiplied) before anything above is computed; `close` stays the raw printed close and
+`atr_14`, `sma_20` and `sma_50` are rescaled to the prices printed on that date. A break that no clean ratio explains is not adjusted, and every
+value whose look-back window crosses it is NaN (ATR and RSI use 5 x their length, as their recursion never fully forgets).
+The price limit may change by date (limits.py).
 """
 
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+
+from app.data.quant.corporate_actions import adjust_for_events, find_events
+from app.data.quant.limits import PriceLimitSchedule, limits_for
 
 REQUIRED = ["date", "open", "high", "low", "close", "volume"]
 
@@ -43,6 +52,8 @@ class IndicatorParams:
     limit_pct: float = 10.0
     near_fraction: float = 0.9
     jump_tolerance_pct: float = 1.0
+    limit_schedule: PriceLimitSchedule | None = None    # dated limits; limit_pct is used when there is none
+    adjust_residual_pct: float = 5.0
 
 
 def _wilder(x: pd.Series, n: int, first: int) -> pd.Series:
@@ -80,7 +91,7 @@ def rsi(close: pd.Series, n: int = 14) -> pd.Series:
     return out.where(avg_gain.notna() & avg_loss.notna())
 
 
-def detect_unadjusted_jumps(df: pd.DataFrame, limit_pct: float, tolerance_pct: float = 1.0) -> pd.Series:
+def detect_unadjusted_jumps(df: pd.DataFrame, limit_pct, tolerance_pct: float = 1.0) -> pd.Series:
     """True on rows whose close-to-close move is bigger than the daily price limit plus a tolerance.
 
     PSX cannot move a share by more than its limit in one session, so a bigger move is a bonus, split or similar event
@@ -88,7 +99,7 @@ def detect_unadjusted_jumps(df: pd.DataFrame, limit_pct: float, tolerance_pct: f
     inside the limit and cannot be told apart from trading, so they are not flagged.
     """
     ret = df["close"].pct_change() * 100
-    return (ret.abs() > limit_pct + tolerance_pct).fillna(False)
+    return (ret.abs() > np.asarray(limit_pct, dtype=float) + tolerance_pct).fillna(False)      # limit: one number or one per row
 
 
 def compute_indicators(df: pd.DataFrame, benchmark_close: pd.Series | None = None,
@@ -99,14 +110,18 @@ def compute_indicators(df: pd.DataFrame, benchmark_close: pd.Series | None = Non
         raise ValueError(f"price frame is missing columns {missing}")
     p = params
     df = df.sort_values("date").reset_index(drop=True)
-    close, volume = df["close"].astype(float), df["volume"].astype(float)
+    limits = limits_for(df["date"], p.limit_pct, p.limit_schedule)
+    events = find_events(df, limits, p.jump_tolerance_pct, p.adjust_residual_pct)
+    adj = adjust_for_events(df, events)
+    raw_close = df["close"].astype(float)
+    close, volume = adj["close"].astype(float), adj["volume"].astype(float)
     ret = close.pct_change()
-    out = pd.DataFrame({"date": df["date"], "close": close})
+    out = pd.DataFrame({"date": df["date"], "close": raw_close})
 
     for n in (1, 5, 20):
         out[f"ret_{n}d"] = (close / close.shift(n) - 1) * 100
     out["vol_20d"] = ret.rolling(p.vol_n, min_periods=p.vol_n).std(ddof=1) * 100
-    out["atr_14"] = atr(df, p.atr_n)
+    out["atr_14"] = atr(adj, p.atr_n)
     out["atr_14_pct"] = out["atr_14"] / close * 100
     out["rsi_14"] = rsi(close, p.rsi_n)
     for name, n in (("sma_20", p.sma_fast), ("sma_50", p.sma_slow)):
@@ -116,11 +131,11 @@ def compute_indicators(df: pd.DataFrame, benchmark_close: pd.Series | None = Non
     out["volume_z_20"] = (volume - prev.mean()) / prev.std(ddof=1)
     out.loc[prev.std(ddof=1) == 0, "volume_z_20"] = np.nan
     out["median_value_20"] = (close * volume).rolling(p.liquidity_n, min_periods=p.liquidity_n).median()
-    high52 = df["high"].astype(float).rolling(p.year_n, min_periods=p.year_n).max()
-    low52 = df["low"].astype(float).rolling(p.year_n, min_periods=p.year_n).min()
+    high52 = adj["high"].astype(float).rolling(p.year_n, min_periods=p.year_n).max()
+    low52 = adj["low"].astype(float).rolling(p.year_n, min_periods=p.year_n).min()
     out["dist_52w_high_pct"] = (close / high52 - 1) * 100
     out["dist_52w_low_pct"] = (close / low52 - 1) * 100
-    out["gap_pct"] = (df["open"].astype(float) / close.shift(1) - 1) * 100
+    out["gap_pct"] = (adj["open"].astype(float) / close.shift(1) - 1) * 100
 
     if benchmark_close is not None and len(benchmark_close):
         bench = pd.Series(df["date"].map(benchmark_close.to_dict()).astype(float).to_numpy())
@@ -129,10 +144,38 @@ def compute_indicators(df: pd.DataFrame, benchmark_close: pd.Series | None = Non
         out["rel_strength_20d"] = np.nan
 
     day_move = ret * 100
-    near = p.limit_pct * p.near_fraction
+    near = limits * p.near_fraction
     out["limit_proximity"] = np.where(day_move >= near, 1.0, np.where(day_move <= -near, -1.0, 0.0))
     out.loc[day_move.isna(), "limit_proximity"] = np.nan
-    jump = detect_unadjusted_jumps(df, p.limit_pct, p.jump_tolerance_pct).astype(float)
+    jump = detect_unadjusted_jumps(df, limits, p.jump_tolerance_pct).astype(float)
     out["jump_20d"] = jump.rolling(20, min_periods=1).max()
     out["jump_252d"] = jump.rolling(p.year_n, min_periods=1).max()
+
+    # atr_14 and the moving averages are in PKR: express them in the prices printed on each date (rows before a later adjusted
+    # event were divided by its factor)
+    later = np.ones(len(df))
+    for e in events:
+        if e.matched:
+            later[:e.index] *= e.factor
+    for col in ("atr_14", "sma_20", "sma_50"):
+        out[col] = out[col] * later
+
+    # values whose look-back window crosses a break that no clean ratio explains are left out
+    for e in events:
+        if e.matched:
+            continue
+        for cols, width in _WINDOWS:
+            out.loc[out.index[e.index:e.index + width], list(cols)] = np.nan
     return out.set_index("date")
+
+
+# columns -> number of rows from the break (inclusive) that are contaminated by it
+_WINDOWS = (
+    (("ret_1d", "gap_pct", "limit_proximity"), 1),
+    (("ret_5d",), 5),
+    (("ret_20d", "vol_20d", "sma_20", "sma_20_gap_pct", "rel_strength_20d"), 20),
+    (("volume_z_20",), 21),
+    (("sma_50", "sma_50_gap_pct"), 50),
+    (("atr_14", "atr_14_pct", "rsi_14"), 70),
+    (("dist_52w_high_pct", "dist_52w_low_pct"), 252),
+)

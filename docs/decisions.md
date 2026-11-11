@@ -148,7 +148,7 @@ every call (`max_tokens`, Anthropic `max_tokens`, Ollama `num_predict`); a reaso
   unavailable and why, and flags a series whose newest observation is more than 7 days old.
 - Tested: Friday to Monday, Monday holiday to Tuesday, weekly lag, SBP lag setting, a bundle with `as_of` Friday refusing the item.
 
-## D24. FRED is off until you decide (Claude, 2026-11-11; **needs your decision**)
+## D24. FRED is off until you decide (Claude, 2026-11-11) - superseded by D27: FRED was removed
 FRED's API terms (read 2026-11-11) forbid storing, caching or archiving FRED content and limit the free API to personal,
 non-commercial use. This project caches every fetch (CLAUDE.md rule 7) and freezes snapshots, and your Prompt 3 asked for the four
 FRED series. The loader exists and is tested with fakes, but `FRED_ENABLED` defaults to false and FRED was never called. Options:
@@ -169,3 +169,34 @@ the newest in `data/snapshots/`), verified against its manifest hash, through `S
 it, or a tampered file: 503 with the message and the command to run. A test sets `LIVE_FETCH=true` with counting fakes and asserts
 zero calls. The builder trims price histories to the snapshot's `end`, so a frozen snapshot never holds later rows, and it
 computes indicators on the full history before the window (warm-up) while emitting items only inside it.
+
+## D27. Official global series instead of FRED, a verified universe, corporate-action adjustment, dated price limit (Claude, 2026-11-11; user to confirm the points marked)
+Supersedes D24 (FRED) and changes D23 (lags) and the price-limit paragraph of D22.
+- **Global series (terms read 2026-11-11, `docs/data-sources.md` "Terms read for the replacement sources").** Used: US Treasury 10-year par
+  yield (CSV per year, no restriction found), EIA Europe Brent spot (keyless `.xls`, public domain with acknowledgement, bots must not hit
+  it excessively), Federal Reserve H.10 broad dollar index (daily table, public domain, cite the Board). **Skipped: Cboe VIX**, whose
+  terms (`cboe.com/terms` section 2, `cboe.com/global-disclaimers`) forbid storing content or index values without written permission, and we
+  cache and freeze everything; `availability` and the manifest say so. **Skipped: SBP** pages, which answered 403 to every automated fetch.
+  FRED removed from the defaults and its client and tests deleted; `FRED_ENABLED=false` stays and has no effect.
+  New dependency: `xlrd` (reads the `.xls`; BSD licence). The binary EIA file is cached as normalised `date,value` text.
+- **As-of rules (D23 update).** Treasury: one-day rule. EIA Brent: next trading day after observation + 9 days (from one workbook's
+  release metadata; the EIA schedule is not verified). Fed H.10: released Mondays 4:15 p.m. US time for the previous business week; the value for
+  D is dated the next PSX trading day after (first Monday after D) + 1 day, which also covers a federal-holiday Monday. Every item carries
+  `values["age_days_at_item_date"]`; `/market/context` has a `series` list with the age of the newest value on the requested `as_of`.
+- **Corporate actions.** A move beyond the day's limit + 1 point is a break. A downward break explained to within `ADJUST_RESIDUAL_PCT`
+  (5) by exactly one ratio in (1.25, 1.5, 2, 4, 5, 10) is adjusted: earlier prices divided, earlier volumes multiplied, in the calculations only.
+  **Point-in-time:** the adjustment seen on date d uses only breaks up to d, so no look-ahead (a test truncates a series with a split and compares
+  every indicator). `close` is always the raw printed close; level indicators (ATR, SMA20, SMA50) are expressed in the prices printed on that date.
+  Anything else (upward, no clean ratio, two ratios fit) is not adjusted and windows that cross it are NaN in the indicators (ATR and RSI use 5 x
+  their length because their recursion never fully forgets). The items say which case applies. **The factor is inferred from prices alone; the
+  clean-ratio list, the 5 % residual and the 1-point tolerance are my choices.** Cash dividends are never adjusted, and the large drops that are
+  probably cash dividends fall into "not adjusted" and lose their windows. Not handled: reverse splits, several events within one window beyond
+  compounding, events smaller than the limit.
+- **Price limit.** `PRICE_LIMIT_SCHEDULE` = list of (start date, percent); default `[("2023-11-11", 10)]`. **You must confirm it against the PSX
+  rulebook.** No older value is guessed; earlier dates use the earliest entry and the item text says the date is outside the schedule.
+- **Universe.** All 29 tickers checked live (history and company page). All trade through 2026-11-11 and the names match; ENGRO (in the
+  earlier comparison, not in the universe) is ENGROH. Five illiquid names dropped (median traded value under 100 million PKR over 120 sessions),
+  ENGROH added: 25 stocks. Index membership is not shown by the source and is not recorded. The 100 million PKR threshold is my choice.
+- **USD/PKR.** Frankfurter kept with STALE and an explicit age (item text and API). No fresher official source found that automated access is allowed to use.
+- **Not done / open for you:** confirm the price limit and start date; decide whether to ask Cboe for permission (VIX) or leave it out; the EIA
+  Thomson Reuters source is unverified and EIA wants a contact in the bot's User-Agent (`CONTACT_EMAIL` is your decision); read SBP's terms in a browser.
