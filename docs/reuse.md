@@ -1,8 +1,8 @@
 # Reuse map
 
 What we will copy from the teammate's backend (`../Multi_Agent_Portfolio_Management_Backend`, package `mizan/`) and
-what we only take ideas from in our earlier Flutter app (`../Multi-Agent-Portfolio-Management`). **Nothing has been
-copied yet** (Prompt 1 only read the files). The prompt numbers below are provisional until the prompt list is fixed;
+what we only take ideas from in our earlier Flutter app (`../Multi-Agent-Portfolio-Management`). **Copied so far (Prompt 2):**
+`llm/ollama.py` and `llm/selftest.py` (adapted; commit `ac2b73f` of the source repo), with the cases of `test_llm_chat.py`. The prompt numbers below are provisional until the prompt list is fixed;
 update this table when a file is actually copied.
 
 ## Rules for copying
@@ -28,11 +28,11 @@ update this table when a file is actually copied.
 | Source (`mizan/...`) | Target (`backend/app/...`) | What changes | Prompt | Tests copied with it |
 |---|---|---|---|---|
 | `schemas.py` | `schemas.py` | **Already re-implemented (not copied)** in Prompt 1 as Pydantic v2, based on its EvidenceItem / EvidenceBundle; rules now enforced in the `EvidenceBundle` validator | P1 (done) | `tests/test_bundle.py` ideas → `tests/test_schemas.py` |
-| `llm/base.py` | `llm/base.py` | **Re-implemented** in P1: Protocol is `complete_json(system, user, schema: type[BaseModel])` + `name`, not `chat(messages, schema: dict)`. Kept error split `LLMUnavailable` / `BadOutput`; P2 adds `ModelMissing` and a `health()` per provider | P1 / P2 | `test_llm.py` (adapt) |
+| `llm/base.py` | `llm/base.py` | **Re-implemented** in P1 (P2 added `LLMMeta`, `LLMResult`, `ProviderHealth`, `complete_json_with_meta`, `health()`; typed errors in `llm/errors.py`): Protocol is `complete_json(system, user, schema: type[BaseModel])` + `name`, not `chat(messages, schema: dict)`. Kept error split `LLMUnavailable` / `BadOutput`; P2 adds `ModelMissing` and a `health()` per provider | P1 / P2 | `test_llm.py` (adapt) |
 | `llm/fake.py` | `llm/fake.py` | **Re-implemented** in P1: scripted BaseModel / dict / JSON / exception responses validated with Pydantic | P1 (done) | `test_llm_fake_chat.py` ideas → `tests/test_fake_llm.py` |
-| `llm/ollama.py` | `llm/ollama.py` | requests → httpx; returns a validated Pydantic model; JSON-schema `format` from `schema.model_json_schema()`; keep `<think>` stripping, one corrective retry, timing fields | P2 | `test_llm_chat.py`, `test_llm.py` (fake HTTP transport), `test_llm_live.py` (skipped unless opted in) |
+| `llm/ollama.py` | `llm/ollama.py` | **Copied and adapted 2026-11-11 (P2, source commit `ac2b73f`)**: requests → httpx; returns a Pydantic-validated object via `llm/core.py` (`StructuredClient`); JSON-schema `format` from `schema.model_json_schema()`; kept `<think>` stripping, `think:false`, num_ctx/num_predict/keep_alive, 404 → model not pulled with the `ollama pull` hint, token counts, one corrective retry (now in `core.py`). Dropped: seed, timing fields, `/api/ps` (health reduced to reachable + model pulled) | P2 (done) | `tests/test_llm_ollama.py` (adapted from `test_llm_chat.py`: body, think block, counts, retry, cut-off, model missing); `test_llm.py` and `test_llm_live.py` not copied (health report type and live Ollama test do not exist here) |
 | `llm/schema_check.py` | not copied | Pydantic validation replaces it | — | — |
-| `llm/selftest.py` | `llm/selftest.py` | one fixed structured call per provider, Pydantic schema | P2 | the self-test cases in `test_llm.py` |
+| `llm/selftest.py` | `llm/selftest.py` | **Copied and adapted 2026-11-11 (P2)**: provider-neutral, Pydantic schema, CLI `python -m app.llm.selftest [--list-models]` | P2 (done) | `tests/test_model_health.py` (selftest cases, FakeLLM only) |
 | `llm/ask.py` | `agents/` (pattern only) | prompt layout (ids in brackets, cite-only-shown-ids rule, one corrective retry, reject unknown ids) reused by bull / bear / judge | P6 (debate) | `test_ask.py` cases adapted |
 | `fetcher/errors.py` | `data/fetch/errors.py` | none beyond imports | P3 | via `test_fetcher_core.py` |
 | `fetcher/config.py` | `core/config.py` (fields) | `live`, `min_interval_s`, `timeout_s`, `max_retries`, `backoff_s`, `max_age_hours`, `user_agent` become Settings fields; User-Agent names FaithfulTrader and adds `CONTACT_EMAIL` only if set | P3 | `test_fetcher_core.py` |

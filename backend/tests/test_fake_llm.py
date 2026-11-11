@@ -65,7 +65,3 @@ def test_factory_returns_fake_for_fake_provider():
     assert isinstance(llm, FakeLLM)
     assert llm.name == "fake"
 
-
-def test_factory_refuses_providers_not_built_yet():
-    with pytest.raises(LLMUnavailable, match="not implemented yet"):
-        get_llm(Settings(_env_file=None, llm_provider="groq"))

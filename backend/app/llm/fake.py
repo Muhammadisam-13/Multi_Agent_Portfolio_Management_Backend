@@ -1,11 +1,12 @@
 """A scripted stand-in model for tests: no network, no keys. Idea from mizan/llm/fake.py, rewritten for complete_json."""
 
 import json
+import time
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from app.llm.base import BadOutput, T
+from app.llm.base import BadOutput, LLMMeta, LLMResult, ProviderHealth, T
 
 
 class FakeLLM:
@@ -21,6 +22,8 @@ class FakeLLM:
 
     def __init__(self, responses: list[BaseModel | dict | str | Exception] | None = None, name: str = "fake"):
         self.name = name
+        self.provider = "fake"
+        self.model = name
         self._responses: list[Any] = list(responses) if responses is not None else []
         self.calls: list[tuple[str, str, type[BaseModel]]] = []
 
@@ -47,6 +50,15 @@ class FakeLLM:
         except ValidationError as exc:
             raise BadOutput(f"reply does not match {schema.__name__}: {exc.error_count()} error(s)") from exc
         raise TypeError(f"unsupported scripted response type: {type(reply).__name__}")
+
+    def complete_json_with_meta(self, system: str, user: str, schema: type[T]) -> LLMResult[T]:
+        started = time.perf_counter()
+        parsed = self.complete_json(system, user, schema)
+        meta = LLMMeta("fake", self.model, 0, 0, round((time.perf_counter() - started) * 1000, 3), 1)
+        return LLMResult(parsed, meta)
+
+    def health(self) -> ProviderHealth:
+        return ProviderHealth("fake", self.model, True, True, "fake provider (no network)")
 
     def __repr__(self) -> str:
         return f"FakeLLM(name={self.name!r}, remaining={self.remaining}, calls={len(self.calls)})"

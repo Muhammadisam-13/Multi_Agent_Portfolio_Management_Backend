@@ -24,7 +24,7 @@ The brief names httpx. With fastapi 0.162.4, `fastapi.testclient` warns "Using `
 deprecated; install `httpx2` instead." The teammate repo already pins `httpx2==2.13.1`. Tests pass with one warning;
 revisit if it becomes an error.
 
-## D6. Only `fake` LLM provider until Prompt 2 (Claude, 2026-11-11)
+## D6. Only `fake` LLM provider until Prompt 2 (Claude, 2026-11-11) — superseded by D14 in Prompt 2
 `get_llm()` raises a clear `LLMUnavailable` for any other `LLM_PROVIDER`, so nothing silently falls back.
 
 ## D7. One accent colour: blue (Claude, user to confirm, 2026-11-11)
@@ -53,3 +53,34 @@ P2 LLM layer (given), P3 quant data, P4 qual data, P5 evidence store, P6 debate:
 ## D13. `git push` denied for the PowerShell tool too (Claude, 2026-11-11)
 This machine exposes both a Bash and a PowerShell tool to Claude Code, so `.claude/settings.json` denies
 `PowerShell(git push:*)` as well as `Bash(git push:*)`.
+
+## D14. Swappable LLM layer (Claude, 2026-11-11)
+`get_llm(settings)` returns `fake`, `groq`, `gemini`, `openrouter` (one OpenAI-compatible httpx client), `anthropic`
+(Messages API, forced tool call) or `ollama`. Switch by `LLM_PROVIDER` and `LLM_MODEL` in `backend/.env`; no model name is
+hard-coded. A missing key raises `AuthError`, an empty `LLM_MODEL` or unknown provider a clear `LLMUnavailable`. Every call
+returns the object plus `LLMMeta` (`complete_json_with_meta`); `complete_json` returns only the object. A wrong model name
+raises `ModelNotFound` listing what the provider offers (from its models endpoint) and the server's own reason.
+
+## D15. Model names in use (Claude chose from the live model lists; user to confirm, 2026-11-11)
+Self-test passed with Groq `openai/gpt-oss-120b` (770 ms) and Gemini `gemini-3.5-flash` (3.4 s); `gemini-3.1-flash-lite`
+also passed. Not usable: Gemini `gemini-2.5-flash` (listed, but Google answers 404 "no longer available to new users") and
+`gemini-3.8-flash` (no answer within 60 s in the self-test nor within 120 s in a direct probe, 2026-11-11; may be a
+temporary overload). Put the chosen names in `backend/.env` yourself.
+Model lists change often, so the names are config, never code.
+
+## D16. Structured output order and retries (Claude, 2026-11-11)
+OpenAI-compatible providers: JSON-schema `response_format` (`strict: false`, because Pydantic schemas are not
+strict-mode compatible), then JSON mode, then plain text with the schema in the prompt; a 400/422 that is not about the model
+steps down one level for the life of that client. Output is validated with Pydantic; on invalid output one retry with the
+validation error appended, then `InvalidOutput`. HTTP: retry only 429 and 5xx, max 3 tries, backoff 1 s then 2 s, `Retry-After`
+honoured but never waited for beyond 30 s (then `RateLimited`). Timeouts and connection errors are not retried.
+
+## D17. Rate limit and cache (Claude, 2026-11-11)
+`LLM_RPM` (default 10, 0 = off) is a sliding 60 s window per provider shared by the whole process. `LLM_CACHE=true` answers
+repeats from `data/cache/llm/`. The key is provider, model, system, user, schema name, temperature, plus the schema JSON
+(so editing a schema is a miss). Only validated successes are written. The `/model/health` check caches successes for 30 s and
+never failures, so a fix shows immediately.
+
+## D18. Keys are masked (Claude, 2026-11-11)
+Keys are `SecretStr` in settings, held privately by the client, absent from `repr` and `name`, and removed from every error
+message by exact match plus key-shaped patterns (`gsk_`, `AIza`, `sk-`, `Bearer ...`). Nothing is logged.

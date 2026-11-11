@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     ollama_url: str = "http://localhost:11434"
+    llm_timeout_s: float = Field(60.0, gt=0)         # one model request; raise it for slow local models
+    llm_rpm: int = Field(10, ge=0)                   # client-side requests per minute per provider (0 = no limit)
+    llm_cache: bool = True                           # answer repeated identical requests from data/cache/llm
+    llm_temperature: float = Field(0.2, ge=0, le=2)
 
     # --- free data sources ---
     reddit_client_id: str = ""
