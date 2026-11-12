@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import health, model, quant
+from app.api import health, model, qual, quant
 from app.core.config import Settings, get_settings
 
 
@@ -19,6 +19,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(model.router)
     app.include_router(quant.router)
+    app.include_router(qual.router)
     return app
 
 

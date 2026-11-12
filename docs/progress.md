@@ -2,33 +2,23 @@
 
 ## Handoff
 
-- **Status:** Prompt 3 fix (official global series, verified universe, corporate-action adjustment) done; next: **Prompt 4a**. Still **your
-  decisions** (D27): confirm the PSX price limit (10 %, start date 2023-11-11 is only the start of the window we checked) against the PSX
-  rulebook; VIX is left out (Cboe forbids storing; ask permissions@cboe.com in writing if you want it); SBP pages refused automated fetches (read
-  their terms in a browser); EIA wants a contact in the bot's User-Agent (`CONTACT_EMAIL`, your call) and its Thomson Reuters source is unverified.
-- **Current prompt:** none in progress (committed as `fix: official global series, verified universe, corporate-action adjustment`).
-- **Done (this fix):** `macro.py` rewritten: Treasury 10 Yr, EIA Brent (xls via `xlrd`), Fed H.10 broad dollar, Frankfurter USD/PKR; FRED code and fixture
-  removed (`FRED_ENABLED=false` kept, no effect); each source independent, cached, frozen, one-day / delayed as-of rules (D23, D27); age in item
-  values and text, API `/market/context` `series` list. `corporate_actions.py` (clean-ratio back-adjustment, point-in-time), `limits.py` + `PRICE_LIMIT_SCHEDULE`
-  (dated), indicators/items/prices updated, `/tickers/{t}/prices` returns `corporate_actions`. `verify_universe.py` and its live run; `universe.json` now 25
-  verified stocks (`verified_on`, `name_as_shown`, history facts); snapshot `psx-12m-2026-11` (2025-11-12 to 2026-11-11, 14,139 items: 6,200 price, 6,200
-  indicator, 1,739 macro; manifest committed; offline rebuild gave the same `items_sha256` `5b136d57...`).
-- **Half-done:** nothing. Not done: yfinance EEM/FM (built, off, never called live); announcements, filings, financial results (Prompt 4); Shariah flag; a fresher
-  USD/PKR source (SBP refused); KSE-100 membership of each stock (the PSX page does not show it, so it is not recorded).
-- **Files touched:** see the commit. New: `app/data/quant/{corporate_actions,limits,verify_universe}.py`, `tests/test_corporate_actions.py`,
-  `tests/test_verify_universe.py`, three fixtures; main edits: `macro.py`, `indicators.py`, `items.py`, `prices.py`, `build_snapshot.py`, `api/quant.py`,
-  `tickers.py`, `universe.json`, `core/config.py`, `.env.example`, `requirements.txt` (`xlrd==2.0.2`), docs.
-- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (379 passed) and
-  `cd frontend; npm run lint; npm run build; cd ..` (frontend untouched). Build a snapshot (network only with `--live`):
-  `cd backend; python -m app.data.build_snapshot --name <name> --tickers-file app/data/universe.json --start 2025-11-12 --end 2026-11-11 [--live]`.
-  Universe check: `python -m app.data.quant.verify_universe --live --out <file> --extra ENGROH`. Serve: `uvicorn app.main:app --port 8000`.
-- **Known problems:** the adjustment factors are inferred from prices, not from a corporate-actions record, and about sixteen drops of 11 to 17 % that are probably
-  large cash dividends lose their indicator windows as "not adjusted". The Fed series id and the EIA release schedule (9-day lag) are not verified. The 5 %
-  residual, the clean-ratio list and the 100 million PKR liquidity threshold are my choices. The newest USD/PKR rate is 2026-10-30 (12 days old, STALE) and Brent
-  2026-11-03. Terms of Treasury, EIA, the Fed, Cboe and SBP were read through helper agents (some pages truncated: marked in `docs/data-sources.md`). PSX terms still
-  restrict automated retrieval. Starlette `httpx` deprecation warning and the 8 npm advisories remain. No browser check of the frontend (untouched).
-- **Exact next step:** Prompt 4a (qualitative data: announcements, news and social loaders and their scoring input; `docs/reuse.md` rows for `dps_session`,
-  `announcements`, `results_table`, `pdf_extract`, `reports`). Read this block, `CLAUDE.md`, `docs/reuse.md`, `docs/data-sources.md`, then D27 in `docs/decisions.md`.
+- **Status:** Prompt 4a (collect PSX qualitative evidence) done and committed; next: **Prompt 4b** (score the items into numbers, `docs/qual-quantization.md`). Still **your decisions**: (1) PSX's Terms of Use
+  forbid robots and database building, I used PSX under the D3/D7 exception (D29): ask marketdatarequest@psx.com.pk or switch it off; (2) Dawn's republication clause (flagged); (3) the earlier D27 points (VIX, SBP, EIA contact
+  `CONTACT_EMAIL`); (4) confirm the price-limit schedule of D28 against the PSX notice.
+- **Current prompt:** none in progress. Two commits: `fix: dated PSX price limit schedule from the 2024 notice (7.5% stepping to 10%)` (D28, on its own first) and `feat: PSX qualitative sources - announcements, news, flows, global tone` (D29).
+- **Done (4a):** `app/data/qual/`: `registry.py` (terms switch), `psx_announcements.py`, `psx_results.py`, `news_rss.py`, `aliases.py`, `dedupe.py`, `gdelt.py`, `collect.py` (CLI), copied `pdf_extract.py` and `reports.py` (not wired in);
+  `EvidenceItem` gained `published_at`, `category`, `matched_alias`, `details`, `sources` and the kinds `tone`, `flow`; `universe.json` has `aliases`; `build_snapshot --qual`; endpoints `/tickers/{t}/news`, `/tickers/{t}/announcements`, `/market/flows`;
+  config `QUAL_*` and `GDELT_MIN_INTERVAL_S`. Live check (5 tickers, 30 days): 47 announcements, 10 filings, 30 news (all MACRO), 27 tone items; GDELT refused with 429 after four requests. Snapshot `qual-5tickers-2026-11` (387 items), rebuilt from the cache to the same `items_sha256` `7ed23ddd...`.
+- **Half-done:** nothing. **Not done:** FIPI/LIPI (skipped: NCCPL 403, scstrade page is JavaScript); Tribune, Business Recorder, Profit, Mettis, The News (terms / no feed / 403); GDELT "IMF Pakistan" and per-company queries (429; the 10 s gap is untested live); a qualitative snapshot of the full
+  25-ticker universe; news history (feeds hold only their newest entries: the cache accumulates copies); financial results older than about six months; PDF text (off by default, never exercised live); scoring (4b); price adjustment for ex-dividends (the dates are stored, derived and labelled).
+- **Files touched:** see the commit. New: `app/data/qual/*`, `app/api/qual.py`, `tests/test_qual_{psx,news,gdelt,collect}.py`, `tests/qual_helpers.py`, `tests/test_pdf_extract.py`, `tests/test_reports.py`, `tests/fixtures/qual/*`,
+  `data/snapshots/qual-5tickers-2026-11/manifest.json`; edits: `schemas.py`, `core/config.py`, `data/tickers.py`, `data/universe.json`, `data/build_snapshot.py`, `data/fetch/client.py` (per-request `timeout`), `evidence/reader.py`, `main.py`, `requirements.txt` (`pymupdf==1.28.2`), docs.
+- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (512 passed) and `cd frontend; npm run lint; npm run build; cd ..` (frontend untouched, not re-run). Collect (network only with `--live`):
+  `cd backend; python -m app.data.qual.collect --tickers OGDC,HBL --days 30 [--live] [--only psx_results]`. Snapshot with qualitative items:
+  `python -m app.data.build_snapshot --name <name> --tickers-file <file> --start <d> --end <d> --qual [--live]`. **The API serves the newest snapshot by default, which is now the 5-ticker `qual-5tickers-2026-11`: set `SNAPSHOT_NAME=psx-12m-2026-11` for the 25-ticker prices, or `qual-5tickers-2026-11` for the qualitative endpoints.**
+- **Known problems:** the PSX results page is slow (timed out at 30 s once; loads at 90 s); all 30 live Dawn headlines were market-level, so ticker matching is untested on real company news; the payout-code legend and the Rs 10 face value are assumptions; one derived ex-date (OGDC 2026-11-11) fits the closure-start day better; the announcement dedupe keeps the earliest item even when a later one has the PDF (both links are in `sources`);
+  `backend/.env` is not readable by me: if it still carries the old single-entry `PRICE_LIMIT_SCHEDULE`, it overrides the D28 default. Starlette `httpx` deprecation warning and the 8 npm advisories remain.
+- **Exact next step:** Prompt 4b: read this block, `CLAUDE.md`, `docs/qual-quantization.md` (section 6 lists the fields the scorers get), D29 in `docs/decisions.md`; score the cached items (Loughran-McDonald, optional FinBERT, LLM rubric through `app/llm`) into `qual_score` signal cards; first decide with the user the PSX and Dawn points above.
 
 ---
 
@@ -146,3 +136,19 @@
 - Offline reproducibility: a cache-only rebuild gave the same item count (14,139), the same `items_sha256` (`5b136d57cb0a62ed7851d9aaf230ef61e7cf677f4008c994062460caadae4d5d`) and the same raw file hashes.
 - Bug found by a test and fixed: moving averages were left in adjusted prices on dates before a later split (now rescaled to the prices printed on that date). Bug found in the live run and fixed:
   the USD/PKR cache entry ignored the requested range.
+
+### Prompt 4a: collect PSX qualitative evidence (2026-11-12)
+
+**Done**
+- Step 0 on its own: price-limit schedule from the PSX notice (7.5 % stepping to 10 %, D28); the cached histories fit it (52 moves at 7.5 % before 2024-05-27, 144 at 10 % since 2024-07-22).
+- Terms and robots.txt of every source read first (helper agents, 2026-11-12) and recorded in `docs/data-sources.md` and D29: PSX used under D3/D7 (terms forbid robots), Dawn used with a flag, GDELT used with citation; Tribune, Business Recorder, Profit, Mettis, The News and FIPI/LIPI skipped.
+- Announcements (with PSX's tab as category), results (EPS, payout, book closure, derived ex-dividend date), Dawn news, GDELT tone; alias matching with the matched alias on each item; de-duplication; as-of tests; snapshot `--qual`; three endpoints; copied `pdf_extract` and `reports` with tests.
+
+**Not done**: see the Handoff block.
+
+**How checked**
+- `python -m pytest` in `backend/`: 512 passed (379 earlier + step 0 changes + the new tests). Earlier tests changed: `test_config.py` (price-limit default and one safe default), `test_build_snapshot.py` and `test_corporate_actions.py` (price-limit schedule), `test_schemas.py` (two new tests only).
+- Live check once (5 tickers, 2026-10-13 to 2026-11-12): see `docs/data-sources.md`; GDELT 429 stopped that source; the results table needed a second attempt with a longer timeout.
+- Offline reproducibility: `build_snapshot --qual` from the cache twice gave 387 items and the same `items_sha256` (`7ed23ddd3ad94f986ae4b803705d33f646a2013fdac9d7f2a7c404d5c08412d0`); a test does the same with fakes, including a build that a source partly refused. API smoke against the real snapshot: 200, 404, 422, 503 paths.
+- Bugs found and fixed on the way: a refusal threw away what the source had already collected (GDELT lost four queries); announcement repeats merged different notices three days apart; the stale-feed check counted a future-dated entry as fresh; "Systems Limited" would have matched the word "systems"; the per-source counts in the manifest were taken before merging.
+

@@ -52,3 +52,12 @@ uncertainty, scores: {lm, finbert, llm}, disagreement, expected_move_pct, n_case
 
 Stored as an `EvidenceItem` with `kind="qual_score"`, `value = expected_move_pct`, `sentiment = direction`,
 `credibility = credibility`, dated on the source item's date. Agents must cite card ids.
+
+## 6. What Prompt 4a delivers to the scoring step (Prompt 4b)
+
+Collected, dated, **not scored** items (D29). Fields the scorers can use, all on `EvidenceItem`: `kind` (`announcement`, `filing`, `news`, `tone`), `source` and its `credibility` default
+(PSX results 1.0, PSX announcements 0.95, Dawn 0.7, GDELT 0.5; `docs/data-sources.md`), `published_at`, `category` (PSX tab, may be None), `details["title"]` and `details["title_class"]`, `sources`
+(every report of a merged event, so **novelty** can count them), `matched_alias` (**relevance**: a ticker found by name or in capitals; MACRO items have none), and for filings the numbers in `value` / `values` (`eps`,
+`profit_after_tax_mn`, `dividend_cash_pct`, `bonus_pct`) and `details` (`book_closure_start`, `ex_dividend_date` **derived**, `agm_date`). `tone` items already are numbers (GDELT average tone, article count, dated the next
+trading day). Raw news carries only a headline and at most 200 characters, so LM / FinBERT / LLM scoring sees that and nothing more.
+

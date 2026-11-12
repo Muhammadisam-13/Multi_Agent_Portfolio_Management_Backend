@@ -134,3 +134,31 @@ def test_invalid_predictions_are_rejected(kw):
 def test_abstention_needs_no_citations():
     p = prediction(abstained=True, direction="flat", expected_move_pct=0.0, confidence=0.0, cited_ids=[])
     assert p.abstained
+
+
+# --- qualitative fields (D29) ------------------------------------------------------------------
+
+def test_published_at_must_carry_a_time_zone_and_an_item_cannot_be_dated_before_it_was_published():
+    from datetime import datetime, timedelta, timezone
+    pkt = timezone(timedelta(hours=5))
+    ok = EvidenceItem(id="A", ticker="OGDC", source="s", kind="news", date=date(2026, 11, 5), text="t", published_at=datetime(2026, 11, 5, 23, 30, tzinfo=pkt))
+    assert ok.published_at.utcoffset() == timedelta(hours=5)
+    with pytest.raises(ValueError, match="time zone"):
+        EvidenceItem(id="A", ticker="OGDC", source="s", kind="news", date=date(2026, 11, 5), text="t", published_at=datetime(2026, 11, 5, 9, 0))
+    with pytest.raises(ValueError, match="dated 2026-11-04"):
+        EvidenceItem(id="A", ticker="OGDC", source="s", kind="news", date=date(2026, 11, 4), text="t", published_at=datetime(2026, 11, 5, 0, 5, tzinfo=pkt))
+    # 22:00 UTC on the 4th is already the 5th in Pakistan: dated the 4th would be wrong
+    with pytest.raises(ValueError):
+        EvidenceItem(id="A", ticker="OGDC", source="s", kind="news", date=date(2026, 11, 4), text="t", published_at=datetime(2026, 11, 4, 22, 0, tzinfo=timezone.utc))
+
+
+def test_the_new_kinds_and_fields_are_optional_and_unknown_fields_are_still_refused():
+    from app.schemas import SourceRef
+    plain = EvidenceItem(id="A", ticker="OGDC", source="s", kind="price", date=date(2026, 11, 5), text="t")
+    assert plain.published_at is None and plain.category is None and plain.matched_alias is None and plain.details is None and plain.sources is None
+    tone = EvidenceItem(id="T", ticker="MACRO", source="gdelt_tone", kind="tone", date=date(2026, 11, 5), text="t", details={"query": "q", "utc_day": True},
+                        sources=(SourceRef(source="gdelt_tone", url="https://www.gdeltproject.org/"),))
+    assert EvidenceItem.model_validate_json(tone.model_dump_json()) == tone
+    assert EvidenceItem(id="F", ticker="MACRO", source="s", kind="flow", date=date(2026, 11, 5), text="t").kind == "flow"
+    with pytest.raises(ValueError):
+        EvidenceItem(id="A", ticker="OGDC", source="s", kind="news", date=date(2026, 11, 5), text="t", details={"nested": {"a": 1}})

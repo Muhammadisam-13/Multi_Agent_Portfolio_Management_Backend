@@ -76,6 +76,12 @@ class Settings(BaseSettings):
     usdpkr_lag_trading_days: int = Field(1, ge=0)    # SBP rate for day D is dated D + this many PSX trading days (D23)
     fred_enabled: bool = False                       # FRED terms forbid caching its data: stays off until the user decides (D24)
     yfinance_enabled: bool = False                   # optional EEM / FM proxies; may fail
+    # --- qualitative sources (app/data/qual, D29) ---
+    qual_disabled_sources: str = ""                  # comma-separated source ids switched off on top of the registry (never called)
+    qual_fetch_pdfs: bool = False                    # download PSX announcement PDFs (text stays local, git-ignored); off by default
+    qual_max_pdfs: int = Field(30, ge=0)             # most PDFs downloaded in one run
+    gdelt_min_interval_s: float = Field(10.0, ge=0)  # GDELT answered HTTP 429 at 5 s spacing in the first live check (2026-11-12)
+    qual_max_pages_per_ticker: int = Field(6, ge=1)  # announcement list pages (50 rows each) read per ticker
     snapshot_name: str = ""                          # snapshot the API serves; empty = the newest one in data/snapshots
 
     # --- storage and web ---
@@ -102,6 +108,10 @@ class Settings(BaseSettings):
     def price_limit_pct(self) -> float:
         """The current (newest) price limit percent."""
         return self.price_limit_schedule[-1][1]
+
+    @property
+    def disabled_sources(self) -> set[str]:
+        return {m.strip() for m in self.qual_disabled_sources.split(",") if m.strip()}
 
     @property
     def fallback_models(self) -> list[str]:

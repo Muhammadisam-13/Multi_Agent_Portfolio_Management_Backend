@@ -84,6 +84,18 @@ class SnapshotReader:
         c = [i for i in self.items if i.kind == "indicator" and i.ticker == ticker and i.date <= as_of]
         return max(c, key=lambda i: i.date, default=None)
 
+    def qual_items(self, kinds: tuple[str, ...], as_of: date, ticker: str | None = None, include_market: bool = False,
+                   limit: int = 20) -> list[EvidenceItem]:
+        """Qualitative items (D29) of the given kinds, newest first, nothing dated after as_of. Own ticker only unless
+        include_market; with no ticker, the market-level (MACRO) items."""
+        wanted = {ticker, MACRO} if (ticker and include_market) else {ticker if ticker else MACRO}
+        rows = [i for i in self.items if i.kind in kinds and i.date <= as_of and i.ticker in wanted]
+        rows.sort(key=lambda i: (i.date, i.published_at.isoformat() if i.published_at else "", i.id), reverse=True)
+        return rows[:limit]
+
+    def has_qual(self) -> bool:
+        return bool(self.manifest.get("qual", {}).get("included"))
+
     def macro_latest(self, as_of: date) -> list[EvidenceItem]:
         """For every macro series the newest item dated on or before as_of (id is MACRO-<KEY>-<observation date>)."""
         newest: dict[str, EvidenceItem] = {}

@@ -10,7 +10,7 @@ Hard rules enforced here (CLAUDE.md), so a bundle that breaks them cannot be con
   2. Ticker isolation: a bundle holds only its own ticker's items plus market-level (MACRO) items.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -24,7 +24,10 @@ MACRO = "MACRO"
 EvidenceKind = Literal[
     "price", "indicator", "fundamental", "news", "announcement", "filing",
     "insider", "social", "macro", "qual_score",
+    "tone", "flow",              # D29: daily global news tone (GDELT) and investor-flow series; both numeric, MACRO or per ticker
 ]
+
+PKT = timezone(timedelta(hours=5))   # Pakistan has no daylight saving time
 
 Direction = Literal["up", "down", "flat"]
 
@@ -34,6 +37,20 @@ def _plain_date(value: object, field_name: str) -> object:
     if isinstance(value, datetime):
         raise ValueError(f"{field_name} must be a date without a time, got a datetime")
     return value
+
+
+_Date = date      # the field named `date` below would shadow the type inside a class body
+
+
+class SourceRef(BaseModel):
+    """One place a de-duplicated event was reported (D29): the first one is the item's own source."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: str
+    url: str | None = None
+    title: str | None = None
+    date: _Date | None = None
 
 
 class EvidenceItem(BaseModel):
@@ -53,6 +70,26 @@ class EvidenceItem(BaseModel):
     values: dict[str, float] | None = None   # named numbers of a summary item (indicators: rsi_14, atr_14 ...); see D25
     sentiment: float | None = Field(default=None, ge=-1, le=1)
     credibility: float | None = Field(default=None, ge=0, le=1)
+    # D29, qualitative items. All optional, so earlier items are unchanged.
+    published_at: datetime | None = None     # when the source published it, timezone-aware (Pakistan time); `date` is its PKT day
+    category: str | None = None              # the source's own label (PSX tab "Financial Results", "Board Meetings", "Others")
+    matched_alias: str | None = None         # why a news item was linked to this ticker (the alias or ticker that matched)
+    details: dict[str, str | float | int | bool | None] | None = None   # structured facts: eps, ex_dividend_date, book_closure_start ...
+    sources: tuple[SourceRef, ...] | None = None    # every report of a de-duplicated event (first = this item's own source)
+
+    @field_validator("published_at")
+    @classmethod
+    def _published_at_aware(cls, v: datetime | None) -> datetime | None:
+        if v is not None and v.tzinfo is None:
+            raise ValueError("published_at must carry a time zone (use Pakistan time, UTC+05:00)")
+        return v
+
+    @model_validator(mode="after")
+    def _not_dated_before_publication(self) -> "EvidenceItem":
+        # An item cannot be dated earlier than the day it was published (that would be look-ahead the other way round).
+        if self.published_at is not None and self.published_at.astimezone(PKT).date() > self.date:
+            raise ValueError(f"item {self.id} is dated {self.date} but was published {self.published_at.isoformat()}")
+        return self
 
     @field_validator("date", mode="before")
     @classmethod

@@ -8,7 +8,7 @@ have not been read yet for this project: read them before the first live fetch a
 |---|---|---|---|---|
 | PSX Data Portal `dps.psx.com.pk`, `POST /historical` (daily OHLCV, per symbol, whole history) | PSX | quant | our `PsxDpsSource` (copied `PoliteClient` + `DpsSession`), or the `psxdata` package | **Used (Prompt 3).** 11 Nov: 20 of 20 stock fetches ok, identical rows from both implementations. Terms: see "Compliance" below |
 | PSX indices (KSE100, BKTI, OGTI) via the same `/historical` endpoint | PSX | quant | same | **Used, `psx_dps` only.** In the comparison run both sources' KSE100 and OGTI fetches were rejected by our validator (duplicate dates); BKTI was not probed. After the validator learned to drop identical duplicate rows, the build fetched all three through `psx_dps` (KSE100 2,478 rows from 2016-11-11, BKTI and OGTI 871 rows from 2021-10-25; the cache records the dropped duplicates: 1, 2 and 2). psxdata was never retried for an index |
-| PSX Data Portal announcements, company filings, financial results table | PSX | qual / quant | teammate's `DpsSession`, static HTML table, PDFs | Not built yet (Prompt 4); to check |
+| PSX Data Portal company announcements, company page tabs, financial results table | PSX | qual | `POST /announcements` through `DpsSession`; `GET /company/<T>`; static HTML table | **Used (Prompt 4a) under the D3/D7 exception**; the terms forbid robots, see "Qualitative sources" below |
 | Frankfurter API, provider SBP (`api.frankfurter.dev/v2/providers/sbp/rates`) | macro | quant | plain GET, `base=USD&quotes=PKR&from=&to=` | **Used.** 11 Nov: worked, but the newest SBP rate was 2026-10-30 (12 days old, reported as STALE) |
 | US Treasury daily par yield curve, 10 Yr (`home.treasury.gov/.../daily-treasury-rates.csv/<year>/all?type=daily_treasury_yield_curve...`) | global context | quant | keyless CSV, one file per calendar year | **Used (Prompt 3 fix).** Terms read 11 Nov: robots allows all, no restriction found. See "Macro and global sources" |
 | EIA Europe Brent spot price FOB (`www.eia.gov/dnav/pet/hist_xls/RBRTEd.xls`) | global context | quant | keyless Excel (.xls) file, read with `xlrd` | **Used.** Terms read 11 Nov: public domain with acknowledgement, no robots rule against `/dnav/`; the API needs a key and is not used |
@@ -18,10 +18,66 @@ have not been read yet for this project: read them before the first live fetch a
 | State Bank of Pakistan website (`www.sbp.org.pk`, `easydata.sbp.org.pk`) | macro | quant | pages / EasyData | **Not used.** Every automated fetch got HTTP 403 on 11 Nov; robots.txt and the disclaimer could not be read. Not retried, not worked around |
 | yfinance: EEM, FM (emerging / frontier proxies) | global context | quant | optional package, not in `requirements.txt` | Built, off by default (`YFINANCE_ENABLED`), allowed to fail. Never called live |
 | State Bank of Pakistan EasyData | PSX (macro) | quant | public download / API | not built; to check |
-| Business news sites, Reddit, YouTube, Bluesky | PSX | qual | RSS / free APIs | not built (Prompt 4); to check |
+| Dawn business RSS; GDELT DOC 2.0 tone | PSX / global | qual | RSS; keyless JSON API | **Used (Prompt 4a)**, see "Qualitative sources" below. Tribune, Business Recorder, Profit, Mettis, The News and the NCCPL / scstrade flows are skipped, with reasons there |
+| Reddit, YouTube, Bluesky | PSX | qual | free APIs | not built (social posts are not part of Prompt 4a) |
 
-Credibility defaults for qualitative sources (used by `docs/qual-quantization.md`) will be added here: exchange filings
-highest, anonymous social posts lowest.
+Credibility defaults for qualitative sources (used by `docs/qual-quantization.md`) are in "Qualitative sources" below.
+
+## Qualitative sources (Prompt 4a, read 2026-11-12, D29)
+
+Terms and robots.txt were read on 2026-11-12 through helper `web-fetch` agents (one request per URL, no retries). Where a page was
+truncated or a model summary stood in for text it is marked. This is a reading, not legal advice. `app/data/qual/registry.py` holds the
+same table in code: a source with `allowed=False` is never called (a test proves it), and `QUAL_DISABLED_SOURCES` switches any other off.
+
+| Source | Decision | What was read (2026-11-12) | Credibility default |
+|---|---|---|---|
+| PSX company announcements (`POST dps.psx.com.pk/announcements`) | **Used, under the D3/D7 exception** | The dps footer "Terms of Use" (read verbatim): no "spiders, robots, avatars, agents, tools or other devices ... except where you have prior written permission", no "systematic retrieval to create collections, compilations, databases", copying only "for your personal, non-commercial use", "PSX & CS prohibit caching" (Use of Links), data licences from marketdatarequest@psx.com.pk. dps.psx.com.pk/robots.txt: 404. www.psx.com.pk/psx/terms-of-use: first 39,952 characters verbatim, the rest a summary (same wording reported) | 0.95 |
+| PSX company page (`GET dps.psx.com.pk/company/<T>`), tabs Financial Results / Board Meetings / Others | **Used, same exception** | Same terms. Read only for the tab each announcement is listed under (PSX's category) | 0.95 |
+| PSX financial results table (`www.psx.com.pk/psx/announcement/financial-announcements`) | **Used, same exception** | `www.psx.com.pk/robots.txt`: `User-agent: *`, `Disallow:` (empty), `Disallow: /cgi-bin/`. Same Terms of Use. One page per refresh | 1.0 |
+| Dawn business RSS (`www.dawn.com/feeds/business`) | **Used, flagged** | robots.txt: no rule on feeds, no crawl delay. `dawn.com/terms/` (verbatim): "You shall not copy, reproduce, republish, disassemble, decompile, reverse engineer, download," ... "except for your own personal, non-commercial use. Any other use of the content of this website requires the prior written permission of DAWN." Nothing on feeds, scraping or robots. Feed fresh (newest item 2026-11-12); the descriptions hold the full article, so we cut them to 200 characters. **Risk: the republication clause. You should confirm, or ask Dawn.** | 0.7 |
+| Express Tribune business RSS | **Skipped** | `tribune.com.pk/copyrights` (verbatim): "Re-use of The Express Tribune content is NOT permitted without prior written consent"; footer: "This material may not be published, broadcast, rewritten, redistributed or derived from." The feed itself was reachable and fresh | - |
+| Business Recorder | **Skipped** | robots.txt read (no rule against feeds). The home page answered the automated fetch with HTTP 403; terms and feed not read; not retried | - |
+| Profit by Pakistan Today | **Skipped** | `/feed` returned 404, no RSS link, no terms page found; robots.txt allows `/` | - |
+| Mettis Global | **Skipped** | `/feed` returned 404, no RSS link, no terms page found | - |
+| The News International | **Skipped** | `/rss` lists feeds by category: no business or economy feed, only a general News feed. No terms page found. robots.txt blocks named AI crawlers, not our User-Agent | - |
+| FIPI / LIPI flows | **Skipped** | `nccpl.com.pk` answered HTTP 403 (its robots.txt carries content signals including `ai-train=no`); `pakistan.scstrade.com` does not exist in DNS (checked with nslookup); `www.scstrade.com/FIPILIPI.aspx` has no robots.txt (404) and no automated-access terms (only "Users are advised to use the data for the purpose of information only"), but its rows load by JavaScript from an undocumented endpoint, and we do not reverse-engineer one. `GET /market/flows` says so | - |
+| GDELT DOC 2.0 API (`api.gdeltproject.org/api/v2/doc/doc`) | **Used** (the API refused once, see below) | `gdeltproject.org/about.html` (verbatim): "available for unlimited and unrestricted use for any academic, commercial, or governmental use of any kind without fee"; "any use or redistribution of the data must include a citation to the GDELT Project and a link to this website". Every item's text carries "Source: The GDELT Project (https://www.gdeltproject.org/)". The 2017 DOC 2.0 post: last 3 months only; daily steps for spans over a week; no rate limit stated. `api.gdeltproject.org/robots.txt` could not be read (connection refused) | 0.5 |
+
+What is stored: for news, headline, link, date (Pakistan day of the pubDate), source and at most 200 characters of the feed's own description
+(`snippet_chars`: 200 for Dawn). For PSX: title, time, category, link to the PDF, and the table's numbers. No article and no PDF text in any item.
+PDFs are downloaded only with `QUAL_FETCH_PDFS=true` (default false, at most `QUAL_MAX_PDFS` per run), read with the copied extractor, and their text stays in
+`data/cache/qual/announcement_pdfs/` (git-ignored). The copied `reports.py` (narrative chunks of long reports) is **not wired in**: its chunks are document text.
+
+### Live check (once, 2026-11-12; OGDC, HBL, LUCK, FFC, HUBC; window 2026-10-13 to 2026-11-12; 5 s spacing)
+
+| Source | Result | Items kept (after merging) |
+|---|---|---|
+| psx_announcements | ok: 5 list requests and 5 company pages, no refusal | 47 announcements (OGDC 12, HUBC 11, FFC 10, LUCK 10, HBL 4); one repeated posting merged; 39 of 47 carry PSX's tab (Financial Results 11, Board Meetings 10, Others 18); the 8 without a tab are older than the few rows each tab shows |
+| psx_results | the first attempt **timed out** (30 s, with the client's retries); one more attempt with a 90 s timeout and no retries worked (1,342 rows, 2026-05-15 to 2026-11-11); the code now asks that page with a 90 s timeout | 10 filings (two per ticker: unconsolidated and consolidated, or "unspecified"); 531 rows of 403 companies outside the universe were counted, not guessed |
+| dawn_business | ok: one request, 30 entries, newest 2026-11-12 09:09 | 30 news items, **all MACRO**: none of the 30 headlines names one of the five tickers |
+| gdelt_tone | **refused: HTTP 429 on the fifth request** (the "IMF Pakistan" query), after the client's backoff retries; stopped, nothing else tried. GDELT now gets a 10 s gap (`GDELT_MIN_INTERVAL_S`), **untested live** | 27 tone items from the two queries that had finished: "Pakistan economy" 13, "State Bank of Pakistan" 14. "IMF Pakistan" and the five company queries were not fetched |
+| tribune, brecorder, profit, mettis, thenews, fipi_lipi | never called (registry) | 0 |
+
+Blocked or refused: GDELT (429); NCCPL (403) and the Business Recorder home page (403), both in the helper's read. Nothing was solved, bypassed or retried by another route.
+In total 114 qualitative items. The snapshot `qual-5tickers-2026-11` (5 tickers, 2026-10-13 to 2026-11-12) has 387 items with prices and indicators, `items_sha256` `7ed23ddd...`,
+rebuilt cache-only to the same hash.
+
+### Ex-dividend dates: derived, not shown
+
+PSX's results table shows the book closure ("12/11/2026 - 13/11/2026") but no ex-dividend date. The item stores `book_closure_start` / `book_closure_end` as shown and an
+`ex_dividend_date` that is **derived** (it says so in `ex_dividend_date_basis` and in its text): the last PSX trading day before the closure starts. Checked on 2026-11-12
+against the cached prices of 27 cash payouts of 18 tickers (the table has 29; two closures are too recent to have prices; percent of an assumed face value of Rs 10 gives the expected drop): on that day the median realised one-day move is
+0.85 times the expected dividend drop (22 of 27 at least half of it); on the other days, from 3 trading days before to 1 after, the median is between -0.32 and 0.01. So the rule fits; it is
+not proven. One payout (OGDC, closure from 2026-11-11) fits the closure-start day better; PSX's "XD" mark on the company page is not a clean test (EFERT and MCB still carried it eight days
+after their closures); and the face value of Rs 10 is assumed. The payout codes are read with an **assumed legend** (D cash, B bonus, R right, F final, i / ii / iii interim): PSX shows none.
+Percentages are of face value, so no per-share amount is computed from the table (the PDF text, when downloaded, may state it).
+
+### Known limits of the qualitative data
+
+- The results table covers about six months (from 2026-05-15). A 12-month window has no filings for the older half. The announcements list reaches back further (up to `QUAL_MAX_PAGES_PER_TICKER` pages of 50 rows).
+- A news feed holds only its newest entries: history builds up as the cache collects copies of the feed. The 12-month snapshot has no news history yet. GDELT reaches back 3 months at most.
+- Items are dated by the day the source published them in Pakistan time. As-of D means after the PSX close on D, so an announcement posted at 17:00 on D is visible at as_of D. Whether a decision is really taken after every such posting is an assumption.
+- Matching news to tickers is by name, ticker in capitals and a hand-written alias list (`app/data/universe.json`); misses are possible (all 30 live headlines were market-level).
 
 ## Price source comparison (run once, 2026-11-11, 17:12 to 17:14 UTC)
 

@@ -207,3 +207,45 @@ Source: PSX notice reported by ProPakistani on 2024-05-21 (7.5 % stepping up to 
 The 7.5 % before 27 May 2024 is the notice's "existing level"; no change after July 2024 has been checked (the exact +-10 % moves in the data
 support 10 % since then). Tests that assumed 10 % on every date were changed (config default, manifest, a dated-limit test). The committed
 snapshot manifests were written under the old single entry and were not rebuilt (every date they cover is after July 2024, so no item changes).
+
+## D29. Qualitative sources: what is used, what is skipped, how items are dated, merged and stored (Claude, 2026-11-12; user to confirm the points marked)
+- **Terms read first, source by source** (table in `docs/data-sources.md`, "Qualitative sources"). **Used:** PSX announcements, company page tabs and the financial results
+  table; Dawn business RSS; GDELT DOC 2.0. **Skipped:** Express Tribune (copyright page forbids re-use), Business Recorder (HTTP 403), Profit and Mettis (no feed), The News (no
+  business feed, no terms page), FIPI/LIPI (NCCPL 403; `pakistan.scstrade.com` does not exist; the `www.scstrade.com` page loads by JavaScript from an undocumented endpoint).
+- **PSX is the exception you must decide on.** Both PSX sites' terms forbid "spiders, robots ... agents", "systematic retrieval to create ... databases" and, for linking sites, caching, without
+  written permission. By your own rule (FRED, Cboe) that is a reason to skip. I did not skip it, because D3 and D7 (the team's decisions of 2026-10-13 and 2026-10-15, recorded in the
+  teammate's `docs/sources-and-compliance.md`) knowingly accept low-volume retrieval of exactly these pages with the page's own token, and your prompt names this fetcher and the files to copy.
+  The limits of D7 apply: 5 s spacing, project User-Agent, cache, `LIVE_FETCH` off by default, no CAPTCHA handling, no proxy, a second refusal stops every PSX source for the run, nothing raw committed.
+  **Open for you:** ask marketdatarequest@psx.com.pk for written permission, or set `QUAL_DISABLED_SOURCES=psx_announcements,psx_company_page,psx_results`.
+- **Dawn is used with a flag.** Its terms forbid copying and republishing except for personal non-commercial use and say nothing about feeds or automated access. We keep headline, link, date and
+  200 characters of its description (the description is the whole article). If you read that clause as forbidding this, switch `dawn_business` off.
+- **The terms switch is code:** `app/data/qual/registry.py` lists every source with the decision and the date read; `SourceGuard.check` raises before any request for a source with `allowed=False`, one
+  listed in `QUAL_DISABLED_SOURCES`, or one whose operator refused earlier in the run. A test counts the calls.
+- **Failure isolation.** Each source runs on its own; any failure is recorded in the manifest. A refusal (HTTP 401/403/429) keeps what the source had collected, stops that operator's other sources for the run
+  and is never retried by another route (the copied client backs off on 429 as in Prompt 3). GDELT answered 429 at 5 s spacing in the live check; it now gets a 10 s gap (`GDELT_MIN_INTERVAL_S`), untested live.
+- **Dates and as-of.** `date` is the Pakistan day the source published (the day PSX shows; the Pakistan day of an RSS pubDate); `published_at` carries the time zone when known. `EvidenceItem` refuses an item dated
+  before its `published_at`, so a date cannot lie early. As-of D means after the PSX close on D, so an item posted at 17:00 on D is visible at as_of D: **an assumption**, as in the teammate's notes. GDELT's value for UTC
+  day D is dated the next PSX trading day (D23 rule), a day that was not finished when fetched is dropped. A test builds a bundle for an as_of and checks that nothing dated later enters it.
+- **Schema change (logged on purpose):** `EvidenceItem` gains optional `published_at`, `category`, `matched_alias`, `details` (flat dict of str / number / bool: title, title_class, book closure, ex-dividend date, eps ...)
+  and `sources` (a tuple of `SourceRef`); `EvidenceKind` gains `tone` and `flow`. Nothing earlier changes. `app/data/qual/*` builds `announcement` (PSX list, corporate notices), `filing` (results table), `news`, `tone`; `flow` is
+  defined and served by `/market/flows` but nothing produces it (FIPI/LIPI skipped).
+- **Categories.** PSX's own category is its company-page tab (Financial Results / Board Meetings / Others) and only exists for the newest few rows of each tab; older items have `category=None`. `details["title_class"]` is a
+  separate, plain keyword classification of the title (board_meeting, financial_results, dividend_or_bonus, agm_egm, material_information, other).
+- **Linking news to tickers:** whole-phrase match of the company name or alias (case-insensitive, "&" = "and", "Limited" and similar dropped only while three words remain, so "Systems Limited" is not the word "systems") or the
+  ticker in capitals as a whole word; more than three companies in one headline is a market wrap and is MACRO; nothing matched is MACRO; the matched alias is stored on the item. Aliases are hand-written in `universe.json`.
+- **De-duplication.** News: same ticker, within 3 days, title token overlap (Jaccard) of at least 0.6 and at least 3 tokens: one event, earliest kept, all sources and links in `sources`, `details.reports`. Announcements: the same
+  normalised title on the same or the next day (a repeated posting), same treatment. Merged ids are in the manifest. A first version merged repeats within 5 days; two different "Material Information" notices three days apart
+  would have been merged, so it is 1 day. Results rows: a posting identical in every field but the time is dropped (copied rule), unconsolidated and consolidated rows are both kept.
+- **Ex-dividend dates are derived, not shown** (PSX shows book closure only): the last PSX trading day before the closure starts, labelled as derived in the item. Checked against 27 payouts' prices: median realised drop 0.85 times
+  the expected one on that day, about 0 on other days; one payout fits worse; the face value of Rs 10 and the payout-code legend (D cash, B bonus, R right, F final, i / ii / iii interim) are assumed. Prices are not adjusted in this prompt.
+- **Storage.** Headline, link, date, source and at most 200 characters (`snippet_chars` in the registry: 200 for Dawn) of the feed description; for PSX, the table's numbers and the title. No document text in any item.
+  PDFs only with `QUAL_FETCH_PDFS=true` (default off), text local and git-ignored. `reports.py` is copied but not wired in.
+- **Snapshots.** `build_snapshot --qual` (cache only unless `--live`) adds the items and a `qual` block to the manifest (per-source status, counts, merged ids, refusals, company names not in the universe; no item text). A qualitative source
+  that is not cached is a warning when other sources have items (so a build that a source partly refused can be rebuilt from its cache) and a missing input when nothing at all is cached. A news feed holds only its newest entries: the collector reads every
+  cached copy of the feed and merges them by link, so a cache-only rebuild gives the same items.
+- **API:** `GET /tickers/{t}/news`, `/tickers/{t}/announcements` (announcements and filings), `/market/flows`, all with `as_of`, `limit`; 404 unknown ticker, 422 bad parameters, 503 with a message when there is no snapshot, it was
+  built without `--qual`, or the ticker is not in it. Nothing fetches live (a test patches the client and sets `LIVE_FETCH=true`).
+- **New dependency:** `pymupdf==1.28.2` (AGPL-3.0 or a commercial licence; the teammate uses it; used only for the optional PDF text).
+- **Not done / open for you:** the PSX and Dawn decisions above; no FIPI/LIPI; GDELT's 429 and the new gap untested; a snapshot for the full 25-ticker universe was not built (the live check covered 5 tickers); results table history only about 6 months; no OCR;
+  the legend of the PSX payout codes and the face value are assumptions.
+

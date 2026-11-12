@@ -1,6 +1,6 @@
 # Copied from Multi_Agent_Portfolio_Management_Backend/mizan/fetcher/client.py (commit ac2b73f), adapted:
 # requests -> httpx (httpx.TimeoutException, httpx.HTTPError), FetchConfig -> app.core.config.Settings,
-# `params` support added, project User-Agent built from Settings (CONTACT_EMAIL only if set).
+# `params` support and a per-request `timeout` added (D29), project User-Agent built from Settings (CONTACT_EMAIL only if set).
 """Polite HTTP client: rate limit, identifying User-Agent, retries with backoff."""
 
 import time
@@ -64,8 +64,8 @@ class PoliteClient:
         self._sleep = sleep
         self.throttle = Throttle(settings.fetch_min_interval_s, sleep, clock)
 
-    def get_text(self, url: str, headers: dict | None = None, params: dict | None = None) -> str:
-        return self._request("GET", url, headers=headers, params=params).text
+    def get_text(self, url: str, headers: dict | None = None, params: dict | None = None, timeout: float | None = None) -> str:
+        return self._request("GET", url, headers=headers, params=params, timeout=timeout).text
 
     def get_bytes(self, url: str, headers: dict | None = None) -> bytes:
         return self._request("GET", url, headers=headers).content
@@ -74,7 +74,7 @@ class PoliteClient:
         return self._request("POST", url, data=data, headers=headers).text
 
     def _request(self, method: str, url: str, data: dict | None = None, headers: dict | None = None,
-                 params: dict | None = None):
+                 params: dict | None = None, timeout: float | None = None):
         if not self.live:
             raise LiveFetchDisabled(f"live fetching is off, refusing to request {url}")
 
@@ -85,7 +85,7 @@ class PoliteClient:
         for attempt in range(s.fetch_max_retries + 1):
             self.throttle.wait()
             try:
-                kwargs = {"headers": all_headers, "timeout": s.fetch_timeout_s}
+                kwargs = {"headers": all_headers, "timeout": timeout or s.fetch_timeout_s}
                 if params:
                     kwargs["params"] = params
                 if method == "POST":
@@ -93,7 +93,7 @@ class PoliteClient:
                 else:
                     resp = self.session.get(url, **kwargs)
             except httpx.TimeoutException:
-                failure = FetchTimeout(f"timed out after {s.fetch_timeout_s}s: {url}")
+                failure = FetchTimeout(f"timed out after {timeout or s.fetch_timeout_s}s: {url}")
             except httpx.HTTPError as exc:
                 failure = ServerError(f"connection failed for {url}: {exc}")
             else:

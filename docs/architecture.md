@@ -123,6 +123,35 @@ next to `/health`. Decisions: D14 to D21 in `docs/decisions.md`.
 | `data/build_snapshot.py`, `evidence/snapshot.py`, `evidence/reader.py` | snapshot CLI, writer and verifier (copied), read-only reader |
 | `api/quant.py` | the four endpoints; 404 / 422 / 503 as in D26 |
 
+## Qualitative data layer (`app/data/qual`, D29)
+
+```
+ PSX dps /announcements (token) + /company/<T> tabs   psx.com.pk results table   Dawn business RSS    GDELT DOC 2.0 (tone, counts)
+        │ category = PSX tab                                │ UCS / CS rows, payout, closure      │ headline, link, date,    │ 10 s gap, 3-month window,
+        │                                                   │ derived ex-date                      │ <=200 chars              │ one-day lag, citation
+        ▼                                                   ▼                                      ▼                          ▼
+  SourceGuard (registry.py): disallowed / switched-off / operator-refused sources are never called; every source runs on its own
+        │
+        ▼   per source: live switch -> PageCache (every copy kept, git-ignored) -> parse -> EvidenceItem
+  collect_qual: ticker isolation (only the run's tickers + MACRO) -> aliases.py (news -> tickers) -> dedupe.py (one event, all sources)
+        │
+        ▼
+  build_snapshot --qual (manifest: per-source status and counts, no text)  ->  SnapshotReader  ->  /tickers/{t}/news, /announcements, /market/flows
+```
+
+| File | Role |
+|---|---|
+| `registry.py` | every source with allowed / skipped, reason, date read, credibility, snippet length; `SourceGuard` |
+| `psx_announcements.py` | (copied) list parser, company-page tabs, items of kind `announcement`, optional PDF facts |
+| `psx_results.py` | (copied) results table to `filing` items (EPS, payout, book closure, derived ex-date) and notices to `announcement` |
+| `news_rss.py` | RSS 2.0 parser (DOCTYPE refused), snippet cut, freshness check, history from every cached copy, items of kind `news` |
+| `aliases.py` | company name / ticker / alias matching, the matched alias stored on the item |
+| `dedupe.py` | title normalisation, token-overlap clusters, repeated announcements, `sources` list |
+| `gdelt.py` | daily tone and article counts to `tone` items, dated the next trading day, GDELT cited |
+| `collect.py` | runs the sources behind the guard; CLI `python -m app.data.qual.collect --tickers OGDC,HBL --days 30 [--live]` |
+| `pdf_extract.py`, `reports.py` | (copied) PDF text; narrative chunks of long reports (not wired in) |
+| `api/qual.py` | the three endpoints |
+
 As-of semantics everywhere: `as_of = D` means after the PSX close on D (Pakistan time). Nothing in the API or the reader can fetch live.
 
 ## Separate testkit (not part of the app)

@@ -18,6 +18,7 @@ class TickerInfo:
     names: tuple[str, ...]     # every name the company has appeared under
     sector: str
     verified_on: str | None = None   # date symbol, name and sector were checked against the PSX company page; None = from memory
+    aliases: tuple[str, ...] = ()    # short names news items are matched on (D29); the ticker itself is matched separately
 
 
 @dataclass(frozen=True)
@@ -59,7 +60,8 @@ def load_universe(path: str | Path = UNIVERSE_PATH) -> Universe:
             raise ValueError(f"{path}: {ticker} needs a non-empty list of company names")
         if not isinstance(sector, str) or not sector.strip():
             raise ValueError(f"{path}: {ticker} needs a sector")
-        stocks.append(TickerInfo(ticker, names[0], tuple(names), sector.strip(), row.get("verified_on")))
+        stocks.append(TickerInfo(ticker, names[0], tuple(names), sector.strip(), row.get("verified_on"),
+                                 tuple(str(a) for a in row.get("aliases", []))))
     if len({s.ticker for s in stocks}) != len(stocks):
         raise ValueError(f"{path}: duplicate tickers")
 

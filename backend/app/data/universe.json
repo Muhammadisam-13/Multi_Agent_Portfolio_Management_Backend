@@ -15,7 +15,11 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 912.7
+      "median_traded_value_120d_mpkr": 912.7,
+      "aliases": [
+        "Oil and Gas Development",
+        "OGDCL"
+      ]
     },
     {
       "ticker": "PPL",
@@ -31,7 +35,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 821.9
+      "median_traded_value_120d_mpkr": 821.9,
+      "aliases": [
+        "Pakistan Petroleum"
+      ]
     },
     {
       "ticker": "POL",
@@ -47,7 +54,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 111.8
+      "median_traded_value_120d_mpkr": 111.8,
+      "aliases": [
+        "Pakistan Oilfields"
+      ]
     },
     {
       "ticker": "MARI",
@@ -64,7 +74,11 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 292.2
+      "median_traded_value_120d_mpkr": 292.2,
+      "aliases": [
+        "Mari Energies",
+        "Mari Petroleum"
+      ]
     },
     {
       "ticker": "PSO",
@@ -80,7 +94,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 629.4
+      "median_traded_value_120d_mpkr": 629.4,
+      "aliases": [
+        "Pakistan State Oil"
+      ]
     },
     {
       "ticker": "SNGP",
@@ -96,7 +113,11 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 171.5
+      "median_traded_value_120d_mpkr": 171.5,
+      "aliases": [
+        "Sui Northern Gas",
+        "SNGPL"
+      ]
     },
     {
       "ticker": "ATRL",
@@ -112,7 +133,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 510.5
+      "median_traded_value_120d_mpkr": 510.5,
+      "aliases": [
+        "Attock Refinery"
+      ]
     },
     {
       "ticker": "HUBC",
@@ -128,7 +152,11 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 478.9
+      "median_traded_value_120d_mpkr": 478.9,
+      "aliases": [
+        "Hub Power",
+        "Hubco"
+      ]
     },
     {
       "ticker": "LUCK",
@@ -144,7 +172,10 @@
         "last": "2026-11-11",
         "rows": 2473
       },
-      "median_traded_value_120d_mpkr": 484.6
+      "median_traded_value_120d_mpkr": 484.6,
+      "aliases": [
+        "Lucky Cement"
+      ]
     },
     {
       "ticker": "DGKC",
@@ -160,7 +191,11 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 705.2
+      "median_traded_value_120d_mpkr": 705.2,
+      "aliases": [
+        "DG Khan Cement",
+        "D G Khan Cement"
+      ]
     },
     {
       "ticker": "MLCF",
@@ -176,7 +211,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 949.6
+      "median_traded_value_120d_mpkr": 949.6,
+      "aliases": [
+        "Maple Leaf Cement"
+      ]
     },
     {
       "ticker": "FCCL",
@@ -192,7 +230,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 236.3
+      "median_traded_value_120d_mpkr": 236.3,
+      "aliases": [
+        "Fauji Cement"
+      ]
     },
     {
       "ticker": "FFC",
@@ -208,7 +249,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 479.9
+      "median_traded_value_120d_mpkr": 479.9,
+      "aliases": [
+        "Fauji Fertilizer"
+      ]
     },
     {
       "ticker": "EFERT",
@@ -224,7 +268,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 144.1
+      "median_traded_value_120d_mpkr": 144.1,
+      "aliases": [
+        "Engro Fertilizers"
+      ]
     },
     {
       "ticker": "FATIMA",
@@ -240,7 +287,10 @@
         "last": "2026-11-11",
         "rows": 2475
       },
-      "median_traded_value_120d_mpkr": 100.6
+      "median_traded_value_120d_mpkr": 100.6,
+      "aliases": [
+        "Fatima Fertilizer"
+      ]
     },
     {
       "ticker": "MCB",
@@ -256,7 +306,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 130.3
+      "median_traded_value_120d_mpkr": 130.3,
+      "aliases": [
+        "MCB Bank"
+      ]
     },
     {
       "ticker": "UBL",
@@ -272,7 +325,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 607.6
+      "median_traded_value_120d_mpkr": 607.6,
+      "aliases": [
+        "United Bank"
+      ]
     },
     {
       "ticker": "HBL",
@@ -288,7 +344,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 348.1
+      "median_traded_value_120d_mpkr": 348.1,
+      "aliases": [
+        "Habib Bank"
+      ]
     },
     {
       "ticker": "MEBL",
@@ -304,7 +363,10 @@
         "last": "2026-11-11",
         "rows": 2460
       },
-      "median_traded_value_120d_mpkr": 446.6
+      "median_traded_value_120d_mpkr": 446.6,
+      "aliases": [
+        "Meezan Bank"
+      ]
     },
     {
       "ticker": "NBP",
@@ -320,7 +382,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 435.7
+      "median_traded_value_120d_mpkr": 435.7,
+      "aliases": [
+        "National Bank of Pakistan"
+      ]
     },
     {
       "ticker": "AKBL",
@@ -336,7 +401,10 @@
         "last": "2026-11-11",
         "rows": 2477
       },
-      "median_traded_value_120d_mpkr": 204.4
+      "median_traded_value_120d_mpkr": 204.4,
+      "aliases": [
+        "Askari Bank"
+      ]
     },
     {
       "ticker": "BAFL",
@@ -352,7 +420,10 @@
         "last": "2026-11-11",
         "rows": 2477
       },
-      "median_traded_value_120d_mpkr": 121.5
+      "median_traded_value_120d_mpkr": 121.5,
+      "aliases": [
+        "Bank Alfalah"
+      ]
     },
     {
       "ticker": "SYS",
@@ -368,7 +439,10 @@
         "last": "2026-11-11",
         "rows": 2465
       },
-      "median_traded_value_120d_mpkr": 150.2
+      "median_traded_value_120d_mpkr": 150.2,
+      "aliases": [
+        "Systems Limited"
+      ]
     },
     {
       "ticker": "TRG",
@@ -384,7 +458,10 @@
         "last": "2026-11-11",
         "rows": 2478
       },
-      "median_traded_value_120d_mpkr": 171.2
+      "median_traded_value_120d_mpkr": 171.2,
+      "aliases": [
+        "TRG Pakistan"
+      ]
     },
     {
       "ticker": "ENGROH",
@@ -400,7 +477,11 @@
         "last": "2026-11-11",
         "rows": 2458
       },
-      "median_traded_value_120d_mpkr": 361.8
+      "median_traded_value_120d_mpkr": 361.8,
+      "aliases": [
+        "Engro Holdings",
+        "Engro Corporation"
+      ]
     }
   ],
   "excluded_for_liquidity": [
@@ -446,5 +527,6 @@
       "name": "KSE Oil & Gas Tradable Index",
       "role": "sector"
     }
-  ]
+  ],
+  "_aliases_note": "aliases: short names used to link news to a ticker (case-insensitive phrase match, '&' read as 'and'; the ticker itself matches only in capitals). Written by hand, 2026-11-12; to be audited via matched_alias on each item."
 }

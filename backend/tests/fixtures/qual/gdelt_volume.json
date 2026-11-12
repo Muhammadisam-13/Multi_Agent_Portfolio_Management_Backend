@@ -1,0 +1,7 @@
+{"query_details": {"title": "hand-written sample, not GDELT data"},
+ "timeline": [{"series": "Article Count", "data": [
+   {"date": "20261105T000000Z", "value": 10, "norm": 100000},
+   {"date": "20261106T000000Z", "value": 20, "norm": 100000},
+   {"date": "20261109T000000Z", "value": 4, "norm": 100000},
+   {"date": "20261110T000000Z", "value": 8, "norm": 100000},
+   {"date": "20261112T000000Z", "value": 5, "norm": 100000}]}]}
