@@ -171,4 +171,5 @@ def test_the_manifest_lists_corporate_action_events_and_the_limit_schedule(tmp_p
     luck.loc[165:, ["open", "high", "low", "close"]] = luck.loc[165:, ["open", "high", "low", "close"]].to_numpy() / 4.88
     _, folder, res, _ = build_test_snapshot(tmp_path, extra={"LUCK": luck})
     assert list(res.meta["corporate_actions"]) == ["LUCK"] and "adjusted by inferred factor 5" in res.meta["corporate_actions"]["LUCK"][0]
-    assert res.meta["price_limit_schedule"] == [["2023-11-11", 10.0]]
+    assert res.meta["price_limit_schedule"] == [["2023-11-11", 7.5], ["2024-05-27", 8.0], ["2024-06-10", 8.5], ["2024-06-24", 9.0],
+                                                ["2024-07-08", 9.5], ["2024-07-22", 10.0]]

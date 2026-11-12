@@ -186,13 +186,22 @@ is impossible inside the limit, so the factor is something else), SYS 2022-03-31
 ENGROH 2025-01-06, and sixteen drops of 11 to 17 % that are probably large cash dividends (POL x3, PPL x2, AKBL x3, BAFL x2, SNGP x2, NBP, MEBL, SYS, ENGROH 2023).
 Those are guesses about causes; the prices alone do not say.
 
-## Price limit (D27)
+## Price limit (D27, replaced by D28)
 
-`PRICE_LIMIT_SCHEDULE` (config, JSON list of `[start date, percent]`) replaces the single `PRICE_LIMIT_PCT`. It holds one entry,
-`["2023-11-11", 10]`: 10 % is what the data show (33 exact +-10.00 % moves in three years, none between 10.05 % and 11 %), and the start
-date is the start of the window that was checked, **not the date PSX introduced the limit**. Older limits are deliberately not guessed:
-for a date before the first entry the earliest value is used and the items say the limit for that date is not in the schedule.
-**You must confirm the 10 % and its start date, and any earlier values, against the PSX rulebook.**
+`PRICE_LIMIT_SCHEDULE` (config, JSON list of `[start date, percent]`) replaces the single `PRICE_LIMIT_PCT`. Default (D28):
+`[["2023-11-11", 7.5], ["2024-05-27", 8.0], ["2024-06-10", 8.5], ["2024-06-24", 9.0], ["2024-07-08", 9.5], ["2024-07-22", 10.0]]`.
+
+- **Source:** a PSX notice reported by ProPakistani on 2024-05-21 (the limit rises from 7.5 % to 10 % in five fortnightly steps, 27 May to
+  22 July 2024). We read the news report, not the notice itself.
+- **The 7.5 % before 27 May 2024 is the notice's "existing level".** Its start date, 2023-11-11, is only the start of the window we checked, **not
+  the date PSX introduced it**. Older values are not guessed: an earlier date uses 7.5 and the item text says the date is outside the schedule.
+- **No change after July 2024 has been checked.** What supports 10 % since then is the data. **Check against the cached histories of the
+  25 stocks and the earlier ones, 2026-11-12:** moves within 0.06 points of the limit in force: 52 at 7.5 % (2023-11-11 to 2024-05-26), 1 at 8, 9 at
+  8.5, 2 at 9, 0 at 9.5 (fortnights of few rows) and 144 at 10 % since 2024-07-22. Moves beyond the limit in force: 3 in the 7.5 % period
+  (AKBL -10.13 % on 2024-03-20, BAFL -9.83 % on 2024-03-13, EFERT -8.53 % on 2024-04-29; probably ex-dividend days, which the price alone does not
+  prove), none in the stepping fortnights, 11 under 10 % (the split and bonus events and large dividends listed under "Corporate actions").
+  So the data fit the schedule; they do not prove it.
+- Still for you: confirm the schedule against the PSX notice or rulebook.
 
 ## Compliance notes for this layer
 

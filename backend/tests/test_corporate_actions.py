@@ -193,9 +193,14 @@ def test_schedule_validation():
         PriceLimitSchedule([(date(2024, 1, 1), 0)])
 
 
-def test_settings_default_is_ten_percent_from_a_single_dated_entry_and_comes_from_the_environment(monkeypatch):
+def test_settings_default_is_the_psx_notice_schedule_stepping_from_7_5_to_10_percent(monkeypatch):
     s = Settings(_env_file=None)
-    assert s.price_limit_pct == 10.0 and len(s.price_limit_schedule) == 1
+    assert s.price_limit_pct == 10.0 and len(s.price_limit_schedule) == 6
+    sched = PriceLimitSchedule(s.price_limit_schedule)
+    assert sched.at(date(2024, 5, 26)) == (7.5, True)                          # "existing level" before the notice
+    assert sched.at(date(2024, 5, 27)) == (8.0, True) and sched.at(date(2024, 6, 21)) == (8.5, True)
+    assert sched.at(date(2024, 7, 21)) == (9.5, True) and sched.at(date(2024, 7, 22)) == (10.0, True)
+    assert sched.at(date(2026, 11, 11)) == (10.0, True) and sched.at(date(2023, 11, 10)) == (7.5, False)
     monkeypatch.setenv("PRICE_LIMIT_SCHEDULE", '[["2020-01-01", 7.5], ["2024-01-01", 10]]')
     s2 = Settings(_env_file=None)
     assert s2.price_limit_schedule == [(date(2020, 1, 1), 7.5), (date(2024, 1, 1), 10.0)] and s2.price_limit_pct == 10.0

@@ -200,3 +200,10 @@ Supersedes D24 (FRED) and changes D23 (lags) and the price-limit paragraph of D2
 - **USD/PKR.** Frankfurter kept with STALE and an explicit age (item text and API). No fresher official source found that automated access is allowed to use.
 - **Not done / open for you:** confirm the price limit and start date; decide whether to ask Cboe for permission (VIX) or leave it out; the EIA
   Thomson Reuters source is unverified and EIA wants a contact in the bot's User-Agent (`CONTACT_EMAIL` is your decision); read SBP's terms in a browser.
+
+## D28. Price limit schedule from the PSX notice (user, 2026-11-12; supersedes the price-limit bullet of D27)
+`PRICE_LIMIT_SCHEDULE` default is now `[["2023-11-11", 7.5], ["2024-05-27", 8.0], ["2024-06-10", 8.5], ["2024-06-24", 9.0], ["2024-07-08", 9.5], ["2024-07-22", 10.0]]`.
+Source: PSX notice reported by ProPakistani on 2024-05-21 (7.5 % stepping up to 10 % in five fortnightly steps, 27 May to 22 July 2024).
+The 7.5 % before 27 May 2024 is the notice's "existing level"; no change after July 2024 has been checked (the exact +-10 % moves in the data
+support 10 % since then). Tests that assumed 10 % on every date were changed (config default, manifest, a dated-limit test). The committed
+snapshot manifests were written under the old single entry and were not rebuilt (every date they cover is after July 2024, so no item changes).

@@ -61,11 +61,15 @@ class Settings(BaseSettings):
 
     # --- quantitative data (app/data/quant) ---
     price_source: PriceSourceName = "psx_dps"       # primary price source; the other one is the fallback (D22)
-    # PSX daily price limit as (start date, percent) entries; the newest entry started on or before a date applies. Only 10 % is
-    # evidenced (data of the last three years; the start date is the start of the window we checked, NOT when PSX introduced
-    # it). Older values are deliberately absent. THE USER MUST CONFIRM THIS AGAINST THE PSX RULEBOOK (D27). In .env as JSON:
-    # PRICE_LIMIT_SCHEDULE=[["2023-11-11", 10]]
-    price_limit_schedule: list[tuple[date, float]] = Field(default_factory=lambda: [(date(2023, 11, 11), 10.0)])
+    # PSX daily price limit as (start date, percent) entries; the newest entry started on or before a date applies.
+    # Source (D28): PSX notice reported by ProPakistani on 2024-05-21: 7.5 % stepping up to 10 % in five fortnightly steps, 27 May to
+    # 22 July 2024. The 7.5 % before 27 May 2024 is the notice's "existing level" (its own start date is 2023-11-11, the start of the
+    # window we checked, not the date PSX introduced it). No change after July 2024 has been checked; the exact +-10 % moves in the
+    # data support 10 % since then. Older values are deliberately absent. In .env as JSON:
+    # PRICE_LIMIT_SCHEDULE=[["2023-11-11", 7.5], ["2024-05-27", 8.0], ["2024-06-10", 8.5], ["2024-06-24", 9.0], ["2024-07-08", 9.5], ["2024-07-22", 10.0]]
+    price_limit_schedule: list[tuple[date, float]] = Field(default_factory=lambda: [
+        (date(2023, 11, 11), 7.5), (date(2024, 5, 27), 8.0), (date(2024, 6, 10), 8.5),
+        (date(2024, 6, 24), 9.0), (date(2024, 7, 8), 9.5), (date(2024, 7, 22), 10.0)])
     price_limit_near_fraction: float = Field(0.9, gt=0, le=1)   # "near the limit" = move >= this share of the limit
     jump_tolerance_pct: float = Field(1.0, ge=0)     # a close-to-close move beyond limit + tolerance is a suspected unadjusted event
     adjust_residual_pct: float = Field(5.0, ge=0)    # a jump is back-adjusted only if a clean ratio explains it to within this many % (D27)
