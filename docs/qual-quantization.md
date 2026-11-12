@@ -1,63 +1,154 @@
-# Qualitative quantization (skeleton, filled in a later prompt)
+# Qualitative quantization (Prompt 4b: final method)
 
-Qualitative information (news, announcements, filings, social posts) is turned into numbers **before** any agent sees
-it. Agents receive only **signal cards** and must cite card ids. **Public information only:** never seek, use or claim
-private inside information.
+Qualitative information (PSX announcements and results, news headlines, GDELT tone) is turned into numbers **before** any agent sees
+it. Agents receive **signal cards** (`kind="qual_score"`) and cite their ids. **Public information only:** nothing here seeks, uses
+or claims private inside information. Decisions and every assumption: D30 in `docs/decisions.md`. Results of the calibration and the
+usefulness check: `docs/signal-usefulness.md`.
 
-## 1. Per-item fields
+```
+ data/cache/qual (every cached copy)  --app.data.qual.history-->  EvidenceItems (announcement, filing, news, tone)
+        |  classify (rules, then LLM only for recent unclassified items and news)
+        |  scorers: rules-from-numbers | lexicon (| Loughran-McDonald, off) | LLM rubric (| FinBERT, off)
+        |  combine -> direction, magnitude, disagreement;  context -> relevance, credibility, novelty, uncertainty, effective day
+        v
+ ScoredEvent (as_of independent)  +  EventReturn (abnormal returns, window end)   -> data/cache/signals/<name>/   (app.signals.build)
+        |
+        |  read for an as_of:  calibration(as_of)  (only events whose window ended by as_of)  + decay(as_of) + sources dated <= as_of
+        v
+ SignalCard  QS-PSX-<TICKER>-<YYYYMMDD>-<n>   ->  /tickers/{t}/signals, /tickers/{t}/signal-summary, /signals/calibration
+```
 
-| Field | Range / type | Meaning | How (TBD) |
-|---|---|---|---|
-| `event_type` | fixed list (below) | what happened | rubric + keyword rules |
-| `direction` | -1 .. +1 | good or bad for the stock | scorers below |
-| `magnitude` | 1, 2, 3 | small / material / major | rubric |
-| `relevance` | 0 .. 1 | about this company, not only its sector or market | ticker / name match + rubric |
-| `source_credibility` | 0 .. 1 | exchange filing 1.0 … anonymous social post low | per-source table in `docs/data-sources.md` |
-| `novelty` | 0 .. 1 | new vs. a repeat of earlier items | similarity to earlier items for the ticker |
-| `uncertainty` | 0 .. 1 | hedged, rumoured, or disputed | hedging words + scorer disagreement |
-| `time_decay` | 0 .. 1 | weight at as_of | `exp(-age_days / half_life(event_type))` |
+## 1. Event types and the deterministic classifier
 
-Event types (initial list, fixed in code): `earnings_beat`, `earnings_miss`, `dividend`, `bonus_or_right_issue`,
-`guidance`, `capex_or_expansion`, `contract_or_order`, `management_change`, `regulatory_action`, `legal`,
-`rating_change`, `mna`, `insider_trade`, `macro_policy`, `commodity_price`, `other`.
+Fixed list (`app/data/qual/scoring/events.py`): `results`, `dividend_or_bonus`, `rights_issue`, `guidance_or_outlook`,
+`management_or_auditor_change`, `board_meeting_notice`, `insider_dealing`, `legal_or_regulatory`, `merger_or_acquisition`,
+`governance_problem`, `large_contract` (includes new hydrocarbon discoveries), `macro_or_policy`, `sector_news`, `rumour_or_opinion`, `other`.
+This list replaces the provisional one of the skeleton (beat and miss are now *outcomes* of `results`, computed from numbers).
 
-## 2. Scorers and disagreement
+- **Rules first, title first.** Ordered regular expressions on the title; the first match wins and its id is stored (`rule`). Old PSX rows
+  have no category, so title rules treat history and live items alike. PSX's tab ("Financial Results", "Board Meetings") is a fallback only
+  (`rule="category:<tab>"`). A results-table row is always `results` (`kind_filing`); a title that is only the company's name is `other`
+  (`title_is_company_name`). Report transmissions ("Transmission of Quarterly Report ...") are `other`, not a new results event.
+- **News** has its own rules (`news_macro_policy`, `news_sector`, `news_rumour`); every headline also goes to the LLM rubric for direction.
+- **Unclassified** (`rule="unmatched"`, e.g. "Material Information"): the LLM may type it (`classified_by="llm"`); without an LLM answer it
+  is `other` with `classified_by="default"`. Only items dated within `QUAL_LLM_RECENT_DAYS` (45) of the build end are sent: the 10-year
+  backfill is too large for the free budget, and a model judging 2016-2025 items may know what happened next (look-ahead through the
+  model's memory: Glasserman and Lin 2023; Gao, Jiang and Yan 2025). So **history is typed by rules only**.
 
-- **Loughran-McDonald word lists** (positive, negative, uncertainty, litigious): dictionary tone in -1..+1.
-- **FinBERT** (optional, local, free): -1..+1 with class probabilities.
-- **LLM rubric** (through `app/llm`): event type, direction, magnitude, uncertainty, with a quoted span.
-- Combined direction: credibility-weighted mean of available scorers. `disagreement` = standard deviation of scorer
-  directions. High disagreement raises `uncertainty` and is shown on the card. TBD: thresholds.
+## 2. Scorers (each returns direction in -1..+1 and magnitude 1..3, or abstains)
 
-## 3. Daily per-stock score
+**a. Rules from numbers** (`numbers.py`), for the PSX results table:
+- PSX periods are cumulative within the fiscal year (IQ 3, HYR 6, IIIQ 9, YR 12 months; checked on the cached table). Two comparisons,
+  each only against filings dated **before** this one, same basis (consolidated with consolidated; unconsolidated and "unspecified" together):
+  year-ago (same period one year earlier; preferred, rarely available because the table holds about six months) and run-rate (this quarter
+  alone against the average quarter of the previous cumulative figure, or the previous full year / 4 for a new year's IQ).
+- EPS only (profit after tax has different units in different rows of the PSX table). No comparison across an inferred split or bonus.
+- Change c -> direction: c >= +10 % -> +1, +3..10 % -> +0.5, within +-3 % -> 0, -3..-10 % -> -0.5, <= -10 % -> -1; magnitude: |c| < 10 % -> 1,
+  < 30 % -> 2, else 3. Outcome `beat` / `inline` / `miss` is **against the company's own earlier figures, not analysts' expectations** (no free
+  consensus source). No comparable filing: the scorer abstains (None, not 0).
+- Payouts: cash per share = payout % x an **assumed** Rs 10 face value; yield = that / the last close **strictly before** the announcement day
+  (magnitude: < 1 % -> 1, < 3 % -> 2, else 3); direction from the change against the previous payout of the same stage (final with final, interim
+  with interim): >= +10 % raised (+1), within +-10 % same (0), <= -10 % cut (-1); no earlier payout: no direction. Bonus shares: magnitude from the
+  percentage (<= 10 -> 1, <= 25 -> 2, else 3), no direction. The payout ratio (cash per share / the filing's EPS) is stored as a number.
+  A results filing with a payout gives two events: `results` and `dividend_or_bonus`.
 
-`S(ticker, day) = Σ direction × magnitude × relevance × credibility × novelty × time_decay × (1 - uncertainty)`
-over items dated <= day. TBD: normalisation.
+**b. Lexicon** (`lexicon.py`, written for this project, short so every word can be checked):
+- positive phrases: interim / final / cash dividend, bonus shares, bonus issue, record high, all-time high, upper circuit, profit(s) up, earnings up,
+  higher profit, net inflow, rate cut, cuts policy rate, new / gas / oil discovery; positive words: profit, growth, record, surge, rise, gain, jump,
+  higher, increase, improve, strong, beat, boost, rally, bullish, upgrade, expansion, discovery, award, win, recovery, rebound, surplus, inflow,
+  outperform, robust, upbeat, optimism, eases, approval (and inflections);
+- negative phrases: lower circuit, circuit breaker, profit(s) down, earnings down, lower profit, net outflow, rate hike, raises policy rate, sell-off,
+  trading halt, loss per share, circular debt; negative words: loss, decline, fall, drop, lower, decrease, weak, miss, cut, plunge, slump, bearish,
+  downgrade, default, deficit, outflow, shortage, crisis, slowdown, pressure, halt, suspended, shutdown, strike, penalty, fine, ban, curb,
+  devaluation, slide, tumble, worst, concern, fear, crash, underperform, pessimism;
+- **neutral PSX phrases** (removed before scoring): book closure, closed / close period, board meeting, general meeting, corporate briefing;
+- hedging: may, might, could, uncertain, likely, expected, possible, reportedly, considering, proposed, plans, mulls, tentative, volatile, unclear,
+  risk, speculation, rumour, sources, unconfirmed, if; litigation: court, lawsuit, litigation, petition, tribunal, appeal, verdict, judgment,
+  injunction, arbitration, contempt, prosecution, show-cause, stay.
+- direction = (pos - neg) / (pos + neg); a sentiment word within two tokens after not / no / never / without counts the other way; no
+  sentiment word: abstain. magnitude = hits, capped at 3. uncertainty = min(1, 0.3 x hedges).
+- **Loughran-McDonald** (Loughran and McDonald 2011) behind `QUAL_LM_PATH` (off): the user's own downloaded CSV, never copied here. Its page
+  (sraf.nd.edu, read 2026-11-12): "free for use in academic research. For commercial licenses, please contact us". Only positive years
+  count (a negative year marks a removed word).
 
-**Attention** = count of items (and distinct sources) in a window vs. the ticker's own baseline.
-**Disagreement** across items = spread of item directions on the same day.
+**c. LLM rubric** (`llm_rubric.py`, through `app/llm`, Groq `openai/gpt-oss-120b` in this build): one fixed prompt (`rubric-v1-2026-11-12`)
+asking for event type, direction, magnitude, relevance to the named ticker, uncertainty, a quote and a one-sentence reason; strict JSON schema;
+temperature 0.2; batches of 8; **per-item cache** (`data/cache/qual_scores/llm/`); hard per-run budget (`QUAL_LLM_MAX_CALLS` 10,
+`QUAL_LLM_MAX_TOKENS` 40,000) checked **before** each call with the token limiter's estimate; the quote must occur in the text sent or the answer
+is rejected; quota or availability errors stop the run. The model sees the stored headline and at most 200 characters, nothing else.
+**FinBERT** is optional and off (`QUAL_FINBERT`): the `TextScorer` interface is open; turning it on without an implementation fails loudly.
 
-## 4. Event-study calibration
+**Combination.** direction = weighted mean of the scorers that answered (rules 1.0, LLM 0.8, FinBERT 0.6, lexicon 0.5, LM 0.5);
+`disagreement` = (max - min) / 2 of the answering directions (0 with fewer than two; >= 0.5 flags `scorers_disagree`); magnitude from the first
+answering scorer in the order rules, LLM, FinBERT, lexicon, LM, else a per-type default. Disagreement lowers the weight (below).
 
-For each `event_type`, on our own PSX price history: abnormal return over the horizon after the event date (vs. the
-KSE-100, or a market model), giving `expected_move_pct` with `n_cases` and a range. Event types with too few cases
-say so (`n_cases` shown; no number invented). Calibration uses only events dated before the as_of it is applied to.
+## 3. Context fields
+
+| Field | Rule |
+|---|---|
+| `effective_day` | first PSX close at which the item could have been traded on: published before `QUAL_CLOSE_CUTOFF_PKT` (13:00 Pakistan time) on a trading day -> that day; otherwise, or with no known time -> the next trading day |
+| `relevance` | own PSX filing or announcement 1.0; news linked by the ticker in capitals 0.9, by name or alias 0.8; averaged with the LLM's relevance when there is one; MACRO items: the LLM's relevance (to Pakistani stocks), else 0.5 |
+| `credibility` | psx_results 1.0, psx_announcements 0.9, dawn_business (major newspaper) 0.7, gdelt_tone 0.5, social 0.2 (`QUAL_CREDIBILITY`) |
+| `novelty` | news: an earlier headline of the same ticker and type with title overlap >= 0.8 within 10 days -> 0 (counts once), >= 0.5 within 5 days -> 0.5 (titles of at least 3 tokens). Results: the table row, its consolidated twin and PSX's "Financial Results" announcement within one day are **one** event (standalone filing primary, the others 0). PSX notices are otherwise new: each has its own document, and identical generic titles are different notices. Repeated postings were already merged in 4a (`dedupe.py`) |
+| `uncertainty` | max(lexicon hedging, LLM uncertainty) |
+| `decay` | `exp(-ln 2 x age_days / half_life(event_type))`, age from the item date to as_of. Half-lives (calendar days, assumptions): results 10, dividend_or_bonus 10, rights_issue 15, guidance 15, management 10, board meeting 3, insider dealing 5, legal 15, M&A 20, governance 20, contract 10, macro 5, sector 5, rumour 2, other 5 |
+| `weight` | relevance x credibility x novelty x (1 - 0.5 x disagreement) x decay |
+
+## 4. Event study and calibration(as_of)
+
+- **Data:** PSX announcements back-filled for the 25 tickers (calendar-year windows from 2012, see `docs/data-sources.md`), the results table
+  (about six months), raw daily closes and the KSE-100 from the price cache (from 2016-11-11; older events have no prices).
+- **Abnormal return** over k = 1, 2, 5 PSX trading days: `(close[t0+k]/close[t0] - 1) - (KSE100[t0+k]/KSE100[t0] - 1)` in %, t0 = effective day.
+  A window with a one-day move beyond the price limit + 1 point (split, bonus or large ex-dividend drop) or a missing price is left out.
+  Dividend windows can still cross an ex-dividend date smaller than the limit (prices are not adjusted for cash dividends), which biases dividend
+  events downwards.
+- **Events:** one per (ticker, effective day, type, outcome bucket); repeats (novelty 0) and MACRO items are not events.
+- **Look-ahead guard:** `calibration(as_of)` uses only events whose whole 5-day window ended on or before as_of, only rule-typed events, never
+  MACRO. Each event's return uses only prices inside its own window, so calibration is a filter plus aggregation; a test appends later events and
+  rewrites every later price and checks the result is identical (`tests/test_signals_event_study.py`), and another reads cards for a past date
+  from two stores, one with later events (`tests/test_signals_cards.py`). LLM-typed cards use the rule-typed calibration of their type.
+- **Statistics:** n, number of event days, mean, median, share above zero, 90 % bootstrap interval of the mean resampling **event days** (several
+  companies often report the same day), seeded. Fewer than 20 cases (`SIGNALS_MIN_CASES`): "not enough history", no expected move.
 
 ## 5. Signal card (what agents see)
 
-```
-id, ticker, market, date, event_type, summary, quote, direction, magnitude, relevance, credibility, novelty,
-uncertainty, scores: {lm, finbert, llm}, disagreement, expected_move_pct, n_cases, sources: [evidence ids / urls]
-```
+`SignalCard` (`app/signals/cards.py`): id `QS-PSX-<TICKER>-<YYYYMMDD>-<n>` (stable: an append-only map), ticker, date, effective_day, event_type,
+rule, classified_by, outcome, summary (our own words, one line), quote (at most 200 characters of the stored text, only for sources whose
+registry entry allows it: PSX and Dawn, under the same open terms decision as D29; GDELT none), direction, magnitude, relevance, credibility,
+novelty, uncertainty, disagreement, decay, weight, scores per scorer (None = abstained) with their details, `expected_move_pct` for 1d / 2d / 5d
+(mean, median, 90 % interval, n_cases) from `calibration(as_of)` or null, `calibration_key`, `calibration_status`, `calibration_as_of`, sources
+(name, url, published, fetched; only reports dated <= as_of), source_item_id, linked_to, flags. `card_to_item` gives the `EvidenceItem` (kind
+`qual_score`, `value` = expected 1-day move, all numbers in `values` (D25), `sentiment` = direction) that an `EvidenceBundle` accepts.
 
-Stored as an `EvidenceItem` with `kind="qual_score"`, `value = expected_move_pct`, `sentiment = direction`,
-`credibility = credibility`, dated on the source item's date. Agents must cite card ids.
+## 6. Daily per-stock summary
 
-## 6. What Prompt 4a delivers to the scoring step (Prompt 4b)
+`qual_score` = sum over the ticker's own cards in the last 90 days of direction x magnitude x weight (weight includes decay and the
+disagreement factor); `attention_count` = own items whose effective day is as_of, `attention_z` against the previous 60 trading days (null with
+fewer than 20 or no variation), `attention_flag` above 2; `disagreement` (weighted mean), `direction_spread` of the day's cards; GDELT tone for
+"Pakistan economy" (newest item <= as_of); MACRO cards reported apart (`market_cards`, `market_score`), not in `qual_score`; top five cards by weight.
 
-Collected, dated, **not scored** items (D29). Fields the scorers can use, all on `EvidenceItem`: `kind` (`announcement`, `filing`, `news`, `tone`), `source` and its `credibility` default
-(PSX results 1.0, PSX announcements 0.95, Dawn 0.7, GDELT 0.5; `docs/data-sources.md`), `published_at`, `category` (PSX tab, may be None), `details["title"]` and `details["title_class"]`, `sources`
-(every report of a merged event, so **novelty** can count them), `matched_alias` (**relevance**: a ticker found by name or in capitals; MACRO items have none), and for filings the numbers in `value` / `values` (`eps`,
-`profit_after_tax_mn`, `dividend_cash_pct`, `bonus_pct`) and `details` (`book_closure_start`, `ex_dividend_date` **derived**, `agm_date`). `tone` items already are numbers (GDELT average tone, article count, dated the next
-trading day). Raw news carries only a headline and at most 200 characters, so LM / FinBERT / LLM scoring sees that and nothing more.
+## 7. Usefulness
 
+`app/signals/usefulness.py`: Spearman IC of event-level signals (per type) and of the daily score against the next 1- and 5-day abnormal
+returns, with n and a bootstrap interval over event days. In-sample, small, many types at once: **not evidence of predictive power**.
+Report: `docs/signal-usefulness.md`.
+
+## References
+
+- Lopez-Lira, A. and Tang, Y. (2023). *Can ChatGPT Forecast Stock Price Movements? Return Predictability and Large Language Models.* arXiv:2304.07619.
+  (LLM headline scoring; our rubric asks the same direction question.)
+- Li, G., Qiao, D. and Zheng, M. (2025). *Structured Event Representation and Stock Return Predictability.* arXiv:2512.19484. (Events as
+  structured records validated after extraction; our fixed event schema and post-hoc quote check.)
+- Wang, H., Xiao, W., Han, S. and Huang, H. (2025). *StockMem: An Event-Reflection Memory Framework for Stock Forecasting.* arXiv:2512.02720.
+  (Event taxonomy and memory of past event-price outcomes; our calibration of each type on its own past.)
+- NeurIPS 2025 workshop paper named in the brief: **not identified** in a search on 2026-11-12, so not cited by title. The look-ahead points it
+  presumably concerns are covered by Glasserman, P. and Lin, C. (2023), *Assessing Look-Ahead Bias in Stock Return Predictions Generated by GPT
+  Sentiment Analysis*, arXiv:2309.17322, and Gao, Jiang and Yan (2025), *Detecting Lookahead Bias in LLM Forecasts*, arXiv:2512.23847 (why
+  history is typed by rules, not by the LLM).
+- StockTwits attention study: most likely Cookson, J. A., Lu, R., Mullins, W. and Niessner, M. (2024), *The Social Signal*, Journal of Financial
+  Economics (attention, measured as message counts, predicts next-day returns negatively; sentiment positively). Our attention z-score follows
+  the idea of attention as item counts against the stock's own baseline. Identification of the intended paper not confirmed.
+- Xiao, Y., Sun, E., Luo, D. and Wang, W. (2024). *TradingAgents: Multi-Agents LLM Financial Trading Framework.* arXiv:2412.20138. (Agents that
+  read analyst reports; here they read scored cards instead of raw text.)
+- Loughran, T. and McDonald, B. (2011). *When Is a Liability Not a Liability? Textual Analysis, Dictionaries, and 10-Ks.* Journal of Finance 66(1).
+- MacKinlay, A. C. (1997). *Event Studies in Economics and Finance.* Journal of Economic Literature 35(1). (Market-adjusted abnormal returns.)

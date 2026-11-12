@@ -19,7 +19,8 @@ have not been read yet for this project: read them before the first live fetch a
 | yfinance: EEM, FM (emerging / frontier proxies) | global context | quant | optional package, not in `requirements.txt` | Built, off by default (`YFINANCE_ENABLED`), allowed to fail. Never called live |
 | State Bank of Pakistan EasyData | PSX (macro) | quant | public download / API | not built; to check |
 | Dawn business RSS; GDELT DOC 2.0 tone | PSX / global | qual | RSS; keyless JSON API | **Used (Prompt 4a)**, see "Qualitative sources" below. Tribune, Business Recorder, Profit, Mettis, The News and the NCCPL / scstrade flows are skipped, with reasons there |
-| Reddit, YouTube, Bluesky | PSX | qual | free APIs | not built (social posts are not part of Prompt 4a) |
+| Reddit, YouTube, Bluesky | PSX | qual | free APIs | not built (social posts are not part of Prompt 4a or 4b; the credibility table has `social` 0.2 ready) |
+| Loughran-McDonald master dictionary (sraf.nd.edu) | - | word lists | your own download | **Not used by default** (`QUAL_LM_PATH`). Page read 2026-11-12: "free for use in academic research. For commercial licenses, please contact us"; no redistribution terms, so it is never copied into the repository |
 
 Credibility defaults for qualitative sources (used by `docs/qual-quantization.md`) are in "Qualitative sources" below.
 
@@ -78,6 +79,43 @@ Percentages are of face value, so no per-share amount is computed from the table
 - A news feed holds only its newest entries: history builds up as the cache collects copies of the feed. The 12-month snapshot has no news history yet. GDELT reaches back 3 months at most.
 - Items are dated by the day the source published them in Pakistan time. As-of D means after the PSX close on D, so an announcement posted at 17:00 on D is visible at as_of D. Whether a decision is really taken after every such posting is an assumption.
 - Matching news to tickers is by name, ticker in capitals and a hand-written alias list (`app/data/universe.json`); misses are possible (all 30 live headlines were market-level).
+
+## Announcement backfill for the event study (Prompt 4b, 2026-11-12)
+
+Command: `python -m app.data.qual.backfill --tickers-file app/data/universe.json --from-year 2012 --end 2026-11-12 --live` (from `backend/`).
+One calendar year per request window, 50 rows a page, 5 s apart, project User-Agent, PSX's own token, stop on any refusal, going back stops after two empty years.
+A past year is cached once and never fetched again. Same D3/D7 exception and the same open decision as D29 (PSX's terms forbid robots and database building
+without written permission); this run is far larger than the 4a check, see the numbers below.
+
+Run on 2026-11-12, 07:43 to 08:28 UTC, after one probe request (07:43, OGDC from 2000) to see how far PSX goes back: **459 live list requests, no refusal, no 429, no failure.** 14,369 announcements (after per-ticker de-duplication by
+PSX document id) for the 25 tickers, oldest 2012-01-02. PSX shows more: OGDC has 743 announcements from 2000 on, so 2012 is our choice, not PSX's limit;
+prices start on 2016-11-11, so nothing older can enter the event study anyway. Per ticker (items, oldest): OGDC 613 (2012-01-03), PPL 677, POL 482, MARI 694,
+PSO 373, SNGP 673, ATRL 466, HUBC 598, LUCK 580, DGKC 280 (2012-04-10), MLCF 416, FCCL 472, FFC 829, EFERT 652 (2014-01-20; nothing in 2012-2013), FATIMA 488,
+MCB 605, UBL 1,049, HBL 1,025, MEBL 669, NBP 343, AKBL 408, BAFL 1,023, SYS 405 (2015-03-12), TRG 402, **ENGROH 147 (2025-01-06 only: earlier history is under the
+old symbol ENGRO, not fetched)**. The report is `data/cache/qual/backfill-2026-11-12.json` (git-ignored). Old rows have no PSX category (the tabs show only the newest
+few), so the classifier works from the title; many old titles are only the company's name or "Material Information" and cannot be typed (see `docs/signal-usefulness.md`).
+
+**The results table was not back-filled:** it is one static page holding about six months (from 2026-05-15 on 2026-11-12), with no archive link. EPS history
+before May 2026 is therefore not available from PSX's table; daily runs add to it from now on (every cached copy is read).
+
+## Daily collection (Prompt 4b)
+
+`python -m app.data.qual.collect_daily --live` (from `backend/`, with the virtual environment active). One run asks: PSX announcements of the 25 tickers for the
+last 30 days and their company pages (about 50 requests), the results table (1), Dawn business RSS (1) and GDELT for "Pakistan economy", "State Bank of Pakistan" and
+"IMF Pakistan" (6 requests, 10 s apart); `--gdelt-companies` adds two GDELT requests per ticker. About 60 requests, roughly 6 minutes. Everything is appended to
+`data/cache/qual/` and a log is written to `data/cache/logs/collect-<date>.json`. A refusal stops that operator's sources for the run. Without `--live` (and with
+`LIVE_FETCH=false`) it fetches nothing. Then rebuild the signal store from the cache: `python -m app.signals.build --name sig-<date> --tickers-file app/data/universe.json
+--start 2016-11-11 --end <date> [--llm]`.
+
+Windows Task Scheduler (nothing is scheduled by the code; these are the steps if you want it):
+1. Open Task Scheduler, Action > Create Task. General: name `FaithfulTrader daily collect`, "Run only when user is logged on".
+2. Triggers > New: Daily, at 18:00 (after the PSX close and the evening announcements), Enabled.
+3. Actions > New: Program `powershell.exe`, Arguments
+   `-NoProfile -ExecutionPolicy Bypass -Command "Set-Location C:\dev\faithful-trader\backend; ..\.venv\Scripts\python.exe -m app.data.qual.collect_daily --live"`,
+   Start in `C:\dev\faithful-trader\backend`.
+4. Conditions: tick "Start only if the following network connection is available: Any connection". Settings: "Stop the task if it runs longer than 1 hour",
+   "Do not start a new instance" if one is running.
+5. Check the log file of the day in `data/cache/logs/`; exit code 2 means a source refused (look at `blocked` in the log).
 
 ## Price source comparison (run once, 2026-11-11, 17:12 to 17:14 UTC)
 

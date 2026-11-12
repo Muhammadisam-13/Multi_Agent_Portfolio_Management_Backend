@@ -84,6 +84,26 @@ class Settings(BaseSettings):
     qual_max_pages_per_ticker: int = Field(6, ge=1)  # announcement list pages (50 rows each) read per ticker
     snapshot_name: str = ""                          # snapshot the API serves; empty = the newest one in data/snapshots
 
+    # --- qualitative scoring and signal cards (Prompt 4b, D30; every value below is an assumption written down there) ---
+    qual_llm_max_calls: int = Field(10, ge=0)            # hard per-run cap on LLM calls by the rubric scorer
+    qual_llm_max_tokens: int = Field(40000, ge=0)        # hard per-run cap on tokens (estimated before each call); Groq free tier ~200,000/day
+    qual_llm_batch_size: int = Field(8, ge=1)            # items per rubric call
+    qual_llm_max_output_tokens: int = Field(2400, ge=1)  # answer size asked of the model for one batch (a reasoning model needs room)
+    qual_llm_recent_days: int = Field(45, ge=0)          # only items this recent (vs the build end) go to the LLM; history is rules only
+    qual_lm_path: str = ""                               # your own Loughran-McDonald CSV (academic research use only); empty = off
+    qual_finbert: bool = False                           # optional FinBERT scorer (heavy install); not built in, off
+    qual_close_cutoff_pkt: str = "13:00"                 # published before this (Pakistan time) on a trading day: tradable at that day's close
+    qual_half_life_days: dict[str, float] = Field(default_factory=lambda: {
+        "results": 10, "dividend_or_bonus": 10, "rights_issue": 15, "guidance_or_outlook": 15, "management_or_auditor_change": 10,
+        "board_meeting_notice": 3, "insider_dealing": 5, "legal_or_regulatory": 15, "merger_or_acquisition": 20,
+        "governance_problem": 20, "large_contract": 10, "macro_or_policy": 5, "sector_news": 5, "rumour_or_opinion": 2, "other": 5})
+    qual_credibility: dict[str, float] = Field(default_factory=lambda: {
+        "psx_results": 1.0, "psx_announcements": 0.9, "dawn_business": 0.7, "gdelt_tone": 0.5, "social": 0.2})
+    signals_min_cases: int = Field(20, ge=1)             # fewer events of a type: "not enough history", no expected move
+    signals_bootstrap_draws: int = Field(2000, ge=100)   # bootstrap resamples for the 90 % interval (seeded)
+    signals_lookback_days: int = Field(90, ge=1)         # cards older than this (calendar days) leave the daily summary
+    signals_store: str = ""                              # signal store the API serves (data/cache/signals/<name>); empty = newest
+
     # --- storage and web ---
     data_dir: Path = REPO_ROOT / "data"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"])

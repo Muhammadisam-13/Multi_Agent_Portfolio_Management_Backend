@@ -43,7 +43,7 @@
 | Data | `app/data/quant`, `app/data/qual` | public sources or `data/cache` | `EvidenceItem`s | polite fetching, `LIVE_FETCH=false` by default |
 | Evidence store | `app/evidence` | items | verified snapshots in `data/snapshots` | snapshots never overwritten |
 | As-of bundle | `app/evidence` | ticker, as_of | `EvidenceBundle` | no look-ahead, ticker isolation (enforced in `app/schemas.py`) |
-| Qualitative scoring | `app/evidence` (scorers) | qual items | signal cards (`kind="qual_score"`) | agents never see unscored qual text |
+| Qualitative scoring | `app/data/qual/scoring`, `app/signals` | qual items, cached prices | signal cards (`kind="qual_score"`), daily summary, calibration | agents never see unscored qual text; expected moves from `calibration(as_of)` only |
 | Debate | `app/agents` | signal cards + quant items | bull, bear, judge outputs, `Prediction` | cite only ids in the bundle |
 | Faithfulness | `app/faithfulness` | debate transcript + bundle | four scores, flags | thresholds in `Settings` |
 | Portfolio | `app/portfolio` | user profile, holdings, predictions | orders and portfolio forecast | PSX lots, fees, max loss per trade / day, Shariah and sector filters |
@@ -153,6 +153,34 @@ next to `/health`. Decisions: D14 to D21 in `docs/decisions.md`.
 | `api/qual.py` | the three endpoints |
 
 As-of semantics everywhere: `as_of = D` means after the PSX close on D (Pakistan time). Nothing in the API or the reader can fetch live.
+
+## Qualitative scoring and signals (`app/data/qual/scoring`, `app/signals`, D30)
+
+```
+ data/cache/qual (every cached copy)  ->  history.py (union by stable ids; never fetches)
+        -> events.classify (rules; LLM only for recent unclassified items and news)
+        -> numbers.py | lexicon.py (| LM) | llm_rubric.py (budget, per-item cache, quote check) (| finbert: off)
+        -> context.py (combine, effective day, relevance, credibility, novelty, decay)   -> ScoredEvent
+        -> event_study.event_returns (abnormal returns vs KSE-100, own window only)       -> EventReturn
+  app.signals.build  ->  data/cache/signals/<name>/ (events, returns, tone, calendar, card ids, manifest with hashes)
+  SignalStore (no source, no model)  ->  cards(t, as_of) / summary(t, as_of) / calibration(as_of)
+        ->  /tickers/{t}/signals, /tickers/{t}/signal-summary, /signals/calibration
+```
+
+| File | Role |
+|---|---|
+| `data/qual/backfill.py` | PSX announcements by calendar year back to 2012 (closed years cached once), stop on refusal |
+| `data/qual/history.py` | every cached copy of every qualitative source, merged; GDELT earliest complete copy per day |
+| `data/qual/collect_daily.py` | the daily live run (not scheduled), dated log in `data/cache/logs/` |
+| `data/qual/scoring/events.py` | fixed event types, ordered title rules, rule id stored |
+| `data/qual/scoring/numbers.py` | EPS run-rate / year-ago comparisons, payout yield and change |
+| `data/qual/scoring/lexicon.py` | own finance lexicon; optional Loughran-McDonald loader (off) |
+| `data/qual/scoring/llm_rubric.py` | rubric prompt, strict schema, batches, per-run budget, per-item cache, quote check |
+| `data/qual/scoring/context.py`, `pipeline.py`, `models.py` | combination, context fields, novelty; `ScoredEvent` |
+| `signals/event_study.py` | abnormal returns, `calibration(as_of)` (look-ahead guard), bootstrap over event days |
+| `signals/cards.py`, `store.py` | `SignalCard` at read time, `card_to_item`, daily summary, attention; the store |
+| `signals/usefulness.py`, `build.py` | IC report; the build CLI |
+| `api/signals.py` | the three endpoints |
 
 ## Separate testkit (not part of the app)
 

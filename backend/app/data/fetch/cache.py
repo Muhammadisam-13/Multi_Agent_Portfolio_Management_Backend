@@ -47,6 +47,16 @@ class PageCache:
             path=path,
         )
 
+    def copies(self, namespace_glob: str) -> list[CachedPage]:
+        """Every cached copy in every namespace folder matching the glob (e.g. "announcements/OGDC_*"), oldest fetch first.
+        Prompt 4b: history is the union of all copies (backfill windows and daily windows), like the news feed (D29)."""
+        out = []
+        for folder in sorted(p for p in self.root.glob(namespace_glob) if p.is_dir()):
+            for path in sorted(p for p in folder.glob(f"*{self.suffix}") if not p.name.endswith(".meta.json")):
+                meta = json.loads(path.with_name(path.stem + ".meta.json").read_text(encoding="utf-8"))
+                out.append(CachedPage(path.read_text(encoding="utf-8"), meta["url"], datetime.fromisoformat(meta["fetched_utc"]), path))
+        return sorted(out, key=lambda p: (p.fetched_utc, str(p.path)))
+
     def put(self, namespace: str, text: str, url: str, fetched_utc: datetime) -> CachedPage:
         folder = self.root / namespace
         folder.mkdir(parents=True, exist_ok=True)
@@ -59,8 +69,11 @@ class PageCache:
 
 def load_cached(namespace: str, source: str, settings: Settings, live: bool, cache: PageCache,
                 fetch: Callable[[], str], validate: Callable[[str], object],
-                now: datetime | None = None) -> tuple[CachedPage, str | None]:
+                now: datetime | None = None, max_age_hours: float | None = None) -> tuple[CachedPage, str | None]:
     """Return (page, warning). Uses the cache unless live fetching is on and the copy is stale.
+
+    `max_age_hours` overrides FETCH_MAX_AGE_HOURS for this call (Prompt 4b: a closed past window, e.g. last year's announcements,
+    passes float("inf") so a cached copy is never fetched again).
 
     - live off: the newest cached copy, or CacheMiss if there is none.
     - live on, fresh copy cached: the cached copy (no request).
@@ -78,7 +91,8 @@ def load_cached(namespace: str, source: str, settings: Settings, live: bool, cac
             raise CacheMiss(f"nothing cached for '{namespace}' and live fetching is off")
         return cached, None
 
-    if cached is not None and now - cached.fetched_utc <= timedelta(hours=settings.fetch_max_age_hours):
+    max_age = settings.fetch_max_age_hours if max_age_hours is None else max_age_hours
+    if cached is not None and (max_age == float("inf") or now - cached.fetched_utc <= timedelta(hours=max_age)):
         return cached, None
 
     try:

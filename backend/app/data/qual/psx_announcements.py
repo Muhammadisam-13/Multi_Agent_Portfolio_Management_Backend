@@ -67,6 +67,7 @@ class AnnResult:
     missing: list[str] = field(default_factory=list)       # things a cache-only run did not find
     failed: dict[str, str] = field(default_factory=dict)   # ticker -> why it failed
     pdfs_downloaded: int = 0
+    requests: int = 0                                      # list pages fetched live in this run (cache hits not counted)
     blocked: str | None = None                             # set when PSX refused a request: nothing more was asked
 
 
@@ -225,14 +226,35 @@ class PsxAnnouncements:
         self.pdf_facts = pdf_facts
         self.pdf_text_dir = Path(cache_root) / "announcement_pdfs"
 
-    def collect(self, tickers: Sequence[str], start: date, end: date) -> AnnResult:
+    def collect(self, tickers: Sequence[str], start: date, end: date, by_year: bool = False, categories: bool = True,
+                max_pages: int | None = None, stop_after_empty_years: int | None = None) -> AnnResult:
+        """`by_year` (Prompt 4b, history): ask PSX one calendar year at a time ([Jan 1, Dec 31], the current year up to `end`) so a
+        past year is a closed window whose cached pages never change and are never fetched again; rows are then cut to [start, end].
+        `stop_after_empty_years` (backfill only) stops going back for a ticker after that many consecutive empty years.
+        `categories=False` skips the company page (its tabs hold only the newest rows, useless for history)."""
         if start > end:
             raise ValueError("start must not be after end")
         res = AnnResult()
         for ticker in dict.fromkeys(t.upper() for t in tickers):
             try:
-                rows = self._list_rows(ticker, start, end, res)
-                categories = self._categories(ticker, res)
+                if by_year:
+                    rows, empty_run = [], 0
+                    for year in range(end.year, start.year - 1, -1):
+                        lo, hi = date(year, 1, 1), min(date(year, 12, 31), end)
+                        try:
+                            part = self._list_rows(ticker, lo, hi, res, closed=hi < end and hi == date(year, 12, 31), max_pages=max_pages)
+                        except CacheMiss as exc:           # cache-only: this year is not cached; the other years still count
+                            res.missing.append(f"announcements {ticker} {year}: {exc}")
+                            continue
+                        rows += [r for r in part if start <= r.day <= end]
+                        empty_run = 0 if part else empty_run + 1
+                        if stop_after_empty_years and empty_run >= stop_after_empty_years:
+                            res.warnings.append(f"{ticker}: no announcements in {stop_after_empty_years} consecutive years up to {year}; "
+                                                f"stopped going back")
+                            break
+                else:
+                    rows = self._list_rows(ticker, start, end, res, max_pages=max_pages)
+                categories = self._categories(ticker, res) if categories else {}
                 seen: set[str] = set()
                 for row in rows:
                     key = row.doc_id or f"{row.day}|{row.time}|{row.title}"
@@ -254,16 +276,22 @@ class PsxAnnouncements:
                 res.warnings.append(f"{ticker}: no announcements between {start} and {end}")
         return res
 
-    def _list_rows(self, ticker: str, start: date, end: date, res: AnnResult) -> list[AnnouncementRow]:
+    def _list_rows(self, ticker: str, start: date, end: date, res: AnnResult, closed: bool = False,
+                   max_pages: int | None = None) -> list[AnnouncementRow]:
         rows: list[AnnouncementRow] = []
         offset = 0
-        for _ in range(self.settings.qual_max_pages_per_ticker):
+        pages = max_pages or self.settings.qual_max_pages_per_ticker
+        for _ in range(pages):
             payload = {"type": "C", "symbol": ticker, "query": "", "count": self.page_size, "offset": offset,
                        "date_from": start.isoformat(), "date_to": end.isoformat(), "page": "annc"}
             namespace = f"announcements/{ticker}_{start}_{end}_{offset}"
+            before = self.cache.latest(namespace)
             page, warning = load_cached(namespace, f"POST {BASE}/announcements", self.settings, self.live, self.cache,
                                         fetch=lambda p=payload: self.session.post_form("/announcements", p),
-                                        validate=parse_announcements_page, now=self.now)
+                                        validate=parse_announcements_page, now=self.now,
+                                        max_age_hours=float("inf") if closed else None)
+            if before is None or page.fetched_utc != before.fetched_utc:
+                res.requests += 1
             if warning:
                 res.warnings.append(warning)
             parsed, total, problems = parse_announcements_page(page.text)
@@ -273,7 +301,7 @@ class PsxAnnouncements:
             if offset >= total or not parsed:
                 break
         else:
-            res.warnings.append(f"{ticker}: stopped after {self.settings.qual_max_pages_per_ticker} pages ({len(rows)} rows); more exist on PSX")
+            res.warnings.append(f"{ticker}: stopped after {pages} pages ({len(rows)} rows); more exist on PSX")
         kept = []
         for r in rows:
             if r.symbol != ticker:

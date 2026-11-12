@@ -174,12 +174,12 @@ class NewsCollector:
             day = pkt_day(e.published)
             if not start <= day <= end:
                 continue
-            out.items += self._items(e, day, feed, src)
+            out.items += self._items(e, day, feed, src, fetched)
         if undated:
             out.warnings.append(f"{feed.source_id}: {undated} entries without a readable pubDate were dropped (cannot be dated)")
         return out
 
-    def _items(self, e: FeedEntry, day: date, feed: Feed, src: QualSource) -> list[EvidenceItem]:
+    def _items(self, e: FeedEntry, day: date, feed: Feed, src: QualSource, fetched: datetime | None = None) -> list[EvidenceItem]:
         snip = snippet(e.description, src.snippet_chars)
         body = f"{e.title}" + (f" - {snip}" if snip else "")
         digest = hashlib.sha1(e.guid.encode("utf-8")).hexdigest()[:10]
@@ -188,6 +188,8 @@ class NewsCollector:
         common = dict(source=feed.source_id, source_url=e.link, kind="news", date=day, text=text, credibility=src.credibility,
                       published_at=e.published.astimezone(PKT))
         base_details = {"title": e.title, "feed": feed.url}
+        if fetched is not None:                      # first cached copy that held the entry (Prompt 4b: cards show the fetch date)
+            base_details["fetched_utc"] = fetched.isoformat()
         if not matches:
             return [EvidenceItem(id=f"{MACRO}-NEWS-{digest}", ticker=MACRO, details=base_details, **common)]
         return [EvidenceItem(id=f"{m.ticker}-NEWS-{digest}", ticker=m.ticker, matched_alias=m.alias, details=base_details, **common)

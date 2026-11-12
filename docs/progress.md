@@ -2,23 +2,30 @@
 
 ## Handoff
 
-- **Status:** Prompt 4a (collect PSX qualitative evidence) done and committed; next: **Prompt 4b** (score the items into numbers, `docs/qual-quantization.md`). Still **your decisions**: (1) PSX's Terms of Use
-  forbid robots and database building, I used PSX under the D3/D7 exception (D29): ask marketdatarequest@psx.com.pk or switch it off; (2) Dawn's republication clause (flagged); (3) the earlier D27 points (VIX, SBP, EIA contact
-  `CONTACT_EMAIL`); (4) confirm the price-limit schedule of D28 against the PSX notice.
-- **Current prompt:** none in progress. Two commits: `fix: dated PSX price limit schedule from the 2024 notice (7.5% stepping to 10%)` (D28, on its own first) and `feat: PSX qualitative sources - announcements, news, flows, global tone` (D29).
-- **Done (4a):** `app/data/qual/`: `registry.py` (terms switch), `psx_announcements.py`, `psx_results.py`, `news_rss.py`, `aliases.py`, `dedupe.py`, `gdelt.py`, `collect.py` (CLI), copied `pdf_extract.py` and `reports.py` (not wired in);
-  `EvidenceItem` gained `published_at`, `category`, `matched_alias`, `details`, `sources` and the kinds `tone`, `flow`; `universe.json` has `aliases`; `build_snapshot --qual`; endpoints `/tickers/{t}/news`, `/tickers/{t}/announcements`, `/market/flows`;
-  config `QUAL_*` and `GDELT_MIN_INTERVAL_S`. Live check (5 tickers, 30 days): 47 announcements, 10 filings, 30 news (all MACRO), 27 tone items; GDELT refused with 429 after four requests. Snapshot `qual-5tickers-2026-11` (387 items), rebuilt from the cache to the same `items_sha256` `7ed23ddd...`.
-- **Half-done:** nothing. **Not done:** FIPI/LIPI (skipped: NCCPL 403, scstrade page is JavaScript); Tribune, Business Recorder, Profit, Mettis, The News (terms / no feed / 403); GDELT "IMF Pakistan" and per-company queries (429; the 10 s gap is untested live); a qualitative snapshot of the full
-  25-ticker universe; news history (feeds hold only their newest entries: the cache accumulates copies); financial results older than about six months; PDF text (off by default, never exercised live); scoring (4b); price adjustment for ex-dividends (the dates are stored, derived and labelled).
-- **Files touched:** see the commit. New: `app/data/qual/*`, `app/api/qual.py`, `tests/test_qual_{psx,news,gdelt,collect}.py`, `tests/qual_helpers.py`, `tests/test_pdf_extract.py`, `tests/test_reports.py`, `tests/fixtures/qual/*`,
-  `data/snapshots/qual-5tickers-2026-11/manifest.json`; edits: `schemas.py`, `core/config.py`, `data/tickers.py`, `data/universe.json`, `data/build_snapshot.py`, `data/fetch/client.py` (per-request `timeout`), `evidence/reader.py`, `main.py`, `requirements.txt` (`pymupdf==1.28.2`), docs.
-- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (512 passed) and `cd frontend; npm run lint; npm run build; cd ..` (frontend untouched, not re-run). Collect (network only with `--live`):
-  `cd backend; python -m app.data.qual.collect --tickers OGDC,HBL --days 30 [--live] [--only psx_results]`. Snapshot with qualitative items:
-  `python -m app.data.build_snapshot --name <name> --tickers-file <file> --start <d> --end <d> --qual [--live]`. **The API serves the newest snapshot by default, which is now the 5-ticker `qual-5tickers-2026-11`: set `SNAPSHOT_NAME=psx-12m-2026-11` for the 25-ticker prices, or `qual-5tickers-2026-11` for the qualitative endpoints.**
-- **Known problems:** the PSX results page is slow (timed out at 30 s once; loads at 90 s); all 30 live Dawn headlines were market-level, so ticker matching is untested on real company news; the payout-code legend and the Rs 10 face value are assumptions; one derived ex-date (OGDC 2026-11-11) fits the closure-start day better; the announcement dedupe keeps the earliest item even when a later one has the PDF (both links are in `sources`);
-  `backend/.env` is not readable by me: if it still carries the old single-entry `PRICE_LIMIT_SCHEDULE`, it overrides the D28 default. Starlette `httpx` deprecation warning and the 8 npm advisories remain.
-- **Exact next step:** Prompt 4b: read this block, `CLAUDE.md`, `docs/qual-quantization.md` (section 6 lists the fields the scorers get), D29 in `docs/decisions.md`; score the cached items (Loughran-McDonald, optional FinBERT, LLM rubric through `app/llm`) into `qual_score` signal cards; first decide with the user the PSX and Dawn points above.
+- **Status:** Prompt 4b (qualitative scoring, event-study calibration, signal cards) done and committed; next: **Prompt 5**. Still **your decisions**: (1) PSX's Terms of Use forbid robots and
+  database building; 4b added a 459-request announcement backfill under the same D3/D7 exception (D29, D30): ask marketdatarequest@psx.com.pk or switch PSX off; (2) Dawn's republication clause
+  now also covers 200-character quotes on cards; (3) the D27 points (VIX, SBP, EIA `CONTACT_EMAIL`); (4) the D28 price-limit schedule; (5) every D30 assumption (half-lives, credibility,
+  thresholds, the 13:00 close cutoff, the 20-case rule).
+- **Current prompt:** none in progress. Commit: `feat: qualitative scoring, event study calibration and signal cards`.
+- **Done (4b):** `app/data/qual/scoring/` (events, numbers, lexicon, llm_rubric, finbert stub, context, pipeline, models), `app/signals/` (event_study, cards, store, usefulness, build),
+  `app/data/qual/{backfill,history,collect_daily}.py`, `app/api/signals.py`; `load_cached(max_age_hours=)`, `PageCache.copies()`, announcements `by_year`, news items carry `fetched_utc`, registry `quote_chars`;
+  settings `QUAL_LLM_*`, `QUAL_LM_PATH`, `QUAL_FINBERT`, `QUAL_CLOSE_CUTOFF_PKT`, `QUAL_HALF_LIFE_DAYS`, `QUAL_CREDIBILITY`, `SIGNALS_*`. Live: backfill of 25 tickers (459 requests, no refusal,
+  14,369 announcements from 2012); store `data/cache/signals/sig-2026-11-12` (10,035 scored events, 9,209 with abnormal returns); LLM 8 calls, 21,882 tokens (Groq gpt-oss-120b).
+- **Half-done:** nothing. **Not done:** FinBERT (interface only); Loughran-McDonald never run with the real file; no IC for news (one day of news history); results beat / miss buckets all under 20
+  cases (the PSX results table holds about six months); year-ago EPS comparisons almost never possible; ENGRO's old-symbol history not fetched (ENGROH starts 2025-01-06); no PSX hours check
+  behind the 13:00 cutoff; dividends not price-adjusted in the event study; the daily collection was not run live (it is a command for you); frontend untouched.
+- **Files touched:** see the commit. New: `app/data/qual/scoring/*`, `app/signals/*`, `app/data/qual/{backfill,history,collect_daily}.py`, `app/api/signals.py`, `tests/test_scoring_rules.py`,
+  `tests/test_scoring_llm.py`, `tests/test_signals_event_study.py`, `tests/test_signals_cards.py`, `tests/test_qual_history.py`, `tests/signals_helpers.py`, `docs/signal-usefulness.md`; edits:
+  `core/config.py`, `.env.example`, `data/fetch/cache.py`, `data/qual/{psx_announcements,news_rss,registry}.py`, `main.py`, `tests/test_config.py` (safe-defaults list), docs.
+- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (586 passed). Build the store (cache only; `--llm` spends tokens within the budget):
+  `cd backend; python -m app.signals.build --name sig-<date> --tickers-file app/data/universe.json --start 2016-11-11 --end <date> [--llm] [--usefulness-report ..\docs\signal-usefulness.md]`.
+  Daily collection: `python -m app.data.qual.collect_daily --live`. Backfill (resumable): `python -m app.data.qual.backfill --tickers-file app/data/universe.json --from-year 2012 --live`.
+  The API serves the newest store in `data/cache/signals` (or `SIGNALS_STORE`).
+- **Known problems:** 1,092 titles no rule matches (mostly "Material Information") stay `other` by default and are out of the calibration; company-name-only titles are `other` by rule; insider and management
+  events have a constant signal (no IC); `rumour_or_opinion` 1-day interval excludes zero (n = 48, likely chance among many tests); the daily-score IC interval is too narrow (overlapping windows);
+  card ids are stable only through `data/cache/signals/card_ids.json` (delete it and ids are renumbered); Starlette `httpx` warning and the 8 npm advisories remain.
+- **Exact next step:** Prompt 5: read this block, `CLAUDE.md`, `docs/qual-quantization.md`, `docs/signal-usefulness.md`, D30; agents read `SignalStore.cards(ticker, as_of)` through `card_to_item` into an
+  `EvidenceBundle` and cite card ids; first decide with the user the PSX and Dawn points above.
 
 ---
 
@@ -152,3 +159,20 @@
 - Offline reproducibility: `build_snapshot --qual` from the cache twice gave 387 items and the same `items_sha256` (`7ed23ddd3ad94f986ae4b803705d33f646a2013fdac9d7f2a7c404d5c08412d0`); a test does the same with fakes, including a build that a source partly refused. API smoke against the real snapshot: 200, 404, 422, 503 paths.
 - Bugs found and fixed on the way: a refusal threw away what the source had already collected (GDELT lost four queries); announcement repeats merged different notices three days apart; the stale-feed check counted a future-dated entry as fresh; "Systems Limited" would have matched the word "systems"; the per-source counts in the manifest were taken before merging.
 
+
+### Prompt 4b: qualitative scoring, event-study calibration and signal cards (2026-11-12)
+
+**Done**
+- Advisor consulted before the design (look-ahead: expected moves at read time from `calibration(as_of)`, rules-only history, effective day everywhere, closed-year backfill windows) and at the end (leak review).
+- Announcement backfill for the 25 tickers by calendar year (459 requests, no refusal; 14,369 items, oldest 2012-01-02); the results table cannot be back-filled (one page, about six months).
+- Event schema and deterministic classifier with stored rule ids; three scorers (numbers, lexicon, LLM rubric with budget, cache and quote check; LM and FinBERT behind off switches); context fields;
+  event study with `calibration(as_of)`; signal cards; daily summary; IC report; daily collection command; three endpoints; docs.
+
+**Not done**: see the Handoff block.
+
+**How checked**
+- `python -m pytest` in `backend/`: 586 passed (512 earlier + 74 new). Earlier test changed: `test_config.py` (new safe defaults in the list).
+- Look-ahead: a test appends later events and rewrites every later price and gets an identical `calibration(as_of)`; another reads past cards from two stores (with and without later events) and gets identical cards; bundles refuse a card dated after as_of.
+- Real runs: backfill (live), three builds of `sig-2026-11-12` (LLM: 6 + 2 + 0 calls, 21,882 tokens in total, confirmed by `data/cache/llm_usage.json`), API smoke on the real store (200 / 404 / 422; calibration as of 2020-06-30 uses 2,451 events vs 8,185 as of 2026-11-12).
+- Bugs found and fixed on the way: "UNCONSOLIDATED" contains "CONSOLIDATED" (primary filing pick); the build crashed printing a non-breaking hyphen on the Windows console; 10 of 44 LLM answers were rejected for "..."-shortened quotes (now accepted only if every fragment is in the text, in order);
+  results-table cards quoted our own generated title (now no quote for that source); a cache miss of one year skipped a whole ticker in cache-only reads.

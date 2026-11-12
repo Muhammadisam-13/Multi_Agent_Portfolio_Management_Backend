@@ -249,3 +249,41 @@ snapshot manifests were written under the old single entry and were not rebuilt 
 - **Not done / open for you:** the PSX and Dawn decisions above; no FIPI/LIPI; GDELT's 429 and the new gap untested; a snapshot for the full 25-ticker universe was not built (the live check covered 5 tickers); results table history only about 6 months; no OCR;
   the legend of the PSX payout codes and the face value are assumptions.
 
+
+## D30. Qualitative scoring, event-study calibration and signal cards (Claude, 2026-11-12; every number below is an assumption, user to confirm)
+- **Where things live.** Scoring: `backend/app/data/qual/scoring/` (events, numbers, lexicon, llm_rubric, finbert, context, pipeline, models). Signals:
+  `backend/app/signals/` (event_study, cards, store, usefulness, build). Store: `data/cache/signals/<name>/` (git-ignored: it holds PSX titles and
+  quotes; only `docs/` carries results). API: `app/api/signals.py`. Nothing in the store or the API holds a data source or a model.
+- **Expected moves are attached at read time**, never stored: a stored event has no as_of. `calibration(as_of)` uses only events whose 5-day window
+  ended on or before as_of (advisor review, 2026-11-12). Each event's return uses only prices inside its window, including the jump check.
+- **History is typed by rules only.** The LLM sees only news and unclassified announcements dated within `QUAL_LLM_RECENT_DAYS` = 45 of the build end;
+  LLM-typed events never enter the calibration (they borrow the rule-typed calibration of their type). Reasons: the backfill (~15,000 titles) does not fit
+  the free budget, and an LLM may remember what happened after an old item.
+- **Timing.** `QUAL_CLOSE_CUTOFF_PKT` = 13:00: published before it on a trading day -> tradable at that day's close; otherwise, on a closed day or with no
+  time -> the next trading day's close. 13:00 is earlier than the regular PSX close; PSX hours on Fridays, in Ramadan and over ten years were **not
+  checked**, so the cutoff is chosen to be early (conservative: it can only delay t0).
+- **Thresholds.** EPS change: +-3 % in line, +-10 % a full step (direction 0.5 / 1), magnitude 10 % / 30 %. Dividend change +-10 %. Yield bands 1 % / 3 %.
+  Bonus bands 10 % / 25 %. Face value Rs 10 (D29). Basis: unconsolidated and "unspecified" compared together. EPS only (PAT units vary in the PSX table).
+  No comparison across a price break (inferred split / bonus). Results beat / miss are against the company's own earlier figures (no consensus data).
+- **Scorer weights** rules 1.0, LLM 0.8, FinBERT 0.6, lexicon 0.5, LM 0.5. Disagreement = (max - min) / 2 of answering scorers; weight x (1 - 0.5 x disagreement);
+  a flag at 0.5. Abstentions (None) are not zeros.
+- **Credibility** (`QUAL_CREDIBILITY`): psx_results 1.0, psx_announcements 0.9 (4a stored 0.95 on the items; the scoring table follows the brief), dawn_business 0.7,
+  gdelt_tone 0.5, social 0.2. **Relevance:** own PSX item 1.0, ticker match 0.9, name / alias 0.8, MACRO 0.5 without an LLM answer.
+- **Novelty:** news repeats (title Jaccard >= 0.8 within 10 days -> 0; >= 0.5 within 5 days -> 0.5; at least 3 tokens). Results row + consolidated twin + "Financial Results"
+  announcement within one day = one event. PSX notices otherwise novel (each its own document; generic identical titles such as "Material Information" are different notices,
+  as found in 4a).
+- **Half-lives** (calendar days, `QUAL_HALF_LIFE_DAYS`): results 10, dividend_or_bonus 10, rights_issue 15, guidance_or_outlook 15, management_or_auditor_change 10,
+  board_meeting_notice 3, insider_dealing 5, legal_or_regulatory 15, merger_or_acquisition 20, governance_problem 20, large_contract 10, macro_or_policy 5, sector_news 5,
+  rumour_or_opinion 2, other 5. Not fitted to data.
+- **20-case rule** (`SIGNALS_MIN_CASES`): fewer rule-typed primary events with a complete window -> "not enough history", no expected move. Bootstrap: 2,000 draws over event
+  days, seeded from the key. Daily summary lookback 90 days; attention against the previous 60 trading days, at least 20, flag above z = 2.
+- **Event-type list** replaces the skeleton's: beat / miss are outcomes of `results`; discoveries count as `large_contract`; report transmissions, AGMs, briefings and
+  routine notices are `other` with their own rule id. MACRO items are not events (no stock-minus-index return) and are reported apart in the summary.
+- **Quotes** at most 200 characters, per-source flag `quote_chars` in the registry: PSX and Dawn 200 (the same open terms decision as D29), GDELT 0.
+- **LLM budget per run:** 10 calls, 40,000 tokens, batches of 8, 2,400 output tokens a batch (gpt-oss is a reasoning model), temperature 0.2, per-item cache.
+- **Loughran-McDonald** behind `QUAL_LM_PATH` (off; academic research use only per its page; never copied). **FinBERT** off, interface only.
+- **Backfill.** `python -m app.data.qual.backfill` asks PSX one calendar year per request window; past years are cached once and never fetched again (`load_cached(max_age_hours=inf)`).
+  The results table cannot be back-filled (one page, about six months, no archive). History reading (`app.data.qual.history`) is the union of every cached copy, because cache keys
+  depend on the window a run asked for. GDELT: the earliest complete copy of a day wins (point-in-time).
+- **Daily collection** `python -m app.data.qual.collect_daily --live` (not scheduled; Task Scheduler steps in `docs/data-sources.md`). GDELT company queries only with `--gdelt-companies`.
+- **Not done / open:** the PSX terms decision (D29) now also covers a ~400-request backfill; Dawn's clause covers quotes; FinBERT not installed; LM not tried with the real file.

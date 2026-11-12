@@ -9,7 +9,12 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "FETCH_MIN_INTERVAL_S": "5", "FETCH_TIMEOUT_S": "30", "FETCH_MAX_RETRIES": "3", "FETCH_BACKOFF_S": "2",
                        "FETCH_MAX_AGE_HOURS": "24", "PRICE_SOURCE": "psx_dps", "PRICE_LIMIT_SCHEDULE": '[["2023-11-11", 7.5], ["2024-05-27", 8.0], ["2024-06-10", 8.5], ["2024-06-24", 9.0], ["2024-07-08", 9.5], ["2024-07-22", 10.0]]', "ADJUST_RESIDUAL_PCT": "5.0",
                        "PRICE_LIMIT_NEAR_FRACTION": "0.9", "JUMP_TOLERANCE_PCT": "1.0", "USDPKR_LAG_TRADING_DAYS": "1",
-                       "FRED_ENABLED": "false", "QUAL_FETCH_PDFS": "false", "YFINANCE_ENABLED": "false"}
+                       "FRED_ENABLED": "false", "QUAL_FETCH_PDFS": "false", "YFINANCE_ENABLED": "false",
+                       # Prompt 4b scoring defaults (non-secret, D30)
+                       "QUAL_LLM_MAX_CALLS": "10", "QUAL_LLM_MAX_TOKENS": "40000", "QUAL_LLM_BATCH_SIZE": "8",
+                       "QUAL_LLM_MAX_OUTPUT_TOKENS": "2400", "QUAL_LLM_RECENT_DAYS": "45", "QUAL_FINBERT": "false",
+                       "QUAL_CLOSE_CUTOFF_PKT": "13:00", "SIGNALS_MIN_CASES": "20", "SIGNALS_BOOTSTRAP_DRAWS": "2000",
+                       "SIGNALS_LOOKBACK_DAYS": "90"}
 
 
 def read_example() -> dict[str, str]:

@@ -24,6 +24,8 @@ class QualSource:
     terms_read_on: str | None
     decision: str              # one-line reason, shown in the manifest and docs
     snippet_chars: int = 0     # most characters of the source's own description we keep (0 = headline, link and date only)
+    quote_chars: int = 0       # Prompt 4b: most characters a signal card may quote from this source's stored text (0 = no quote).
+                               # PSX and Dawn: 200, under the same open terms decision as D29 (the API already serves that text)
 
 
 READ = "2026-11-12"
@@ -34,15 +36,15 @@ _PSX_TERMS = ("Terms of Use (dps.psx.com.pk footer and psx.com.pk/psx/terms-of-u
               "can be requested from marketdatarequest@psx.com.pk. Switch off with QUAL_DISABLED_SOURCES.")
 
 SOURCES: dict[str, QualSource] = {s.id: s for s in [
-    QualSource("psx_announcements", "PSX Data Portal company announcements", "psx", True, 0.95, READ, _PSX_TERMS),
+    QualSource("psx_announcements", "PSX Data Portal company announcements", "psx", True, 0.95, READ, _PSX_TERMS, quote_chars=200),
     QualSource("psx_company_page", "PSX Data Portal company page (announcement tabs)", "psx", True, 0.95, READ,
                "Same terms and the same D3/D7 exception as psx_announcements; read only for the tab each announcement is listed under."),
     QualSource("psx_results", "PSX financial results table (psx.com.pk)", "psx", True, 1.0, READ,
-               "robots.txt allows everything but /cgi-bin/; same Terms of Use and the same D3 exception; one page per refresh."),
+               "robots.txt allows everything but /cgi-bin/; same Terms of Use and the same D3 exception; one page per refresh."),   # no quote: the item title is ours
     QualSource("dawn_business", "Dawn business RSS", "dawn", True, 0.7, READ,
                "robots.txt does not mention feeds; the terms forbid copying and republishing content except for personal "
                "non-commercial use and say nothing about feeds or automated access. We keep the headline, link, date and at most "
-               "200 characters of the feed description. RISK: you should confirm this, or ask Dawn.", snippet_chars=200),
+               "200 characters of the feed description. RISK: you should confirm this, or ask Dawn.", snippet_chars=200, quote_chars=200),
     QualSource("tribune_business", "Express Tribune business RSS", "tribune", False, 0.7, READ,
                "SKIPPED: tribune.com.pk/copyrights says re-use of its content is not permitted without prior written consent, and the "
                "footer says the material may not be rewritten, redistributed or derived from."),
