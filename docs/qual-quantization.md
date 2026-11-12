@@ -33,7 +33,11 @@ This list replaces the provisional one of the skeleton (beat and miss are now *o
 - **Unclassified** (`rule="unmatched"`, e.g. "Material Information"): the LLM may type it (`classified_by="llm"`); without an LLM answer it
   is `other` with `classified_by="default"`. Only items dated within `QUAL_LLM_RECENT_DAYS` (45) of the build end are sent: the 10-year
   backfill is too large for the free budget, and a model judging 2016-2025 items may know what happened next (look-ahead through the
-  model's memory: Glasserman and Lin 2023; Gao, Jiang and Yan 2025). So **history is typed by rules only**.
+  model's memory: Glasserman and Lin 2023; Gao, Jiang and Yan 2025). So **history is typed by rules only**. An answer once cached is read
+  for that item by every later build (with or without `--llm`), so an item keeps its type, card id and calibration when the build date moves;
+  the 45-day window limits only what is *sent*. Events carry a plain `llm_not_scored` flag; why (budget, history, invalid answer ...) is in the manifest.
+- **PSX status tags** ("REVOKED", "REVISED": 162 and 27 cached rows) sit inside the title cell but are added by PSX after posting. The parser takes
+  them out of the title, so they never reach scored text, quotes or cards (they are kept apart in `details["psx_tags_seen_at_fetch_not_at_posting"]`).
 
 ## 2. Scorers (each returns direction in -1..+1 and magnitude 1..3, or abstains)
 
@@ -89,7 +93,7 @@ answering scorer in the order rules, LLM, FinBERT, lexicon, LM, else a per-type 
 | `effective_day` | first PSX close at which the item could have been traded on: published before `QUAL_CLOSE_CUTOFF_PKT` (13:00 Pakistan time) on a trading day -> that day; otherwise, or with no known time -> the next trading day |
 | `relevance` | own PSX filing or announcement 1.0; news linked by the ticker in capitals 0.9, by name or alias 0.8; averaged with the LLM's relevance when there is one; MACRO items: the LLM's relevance (to Pakistani stocks), else 0.5 |
 | `credibility` | psx_results 1.0, psx_announcements 0.9, dawn_business (major newspaper) 0.7, gdelt_tone 0.5, social 0.2 (`QUAL_CREDIBILITY`) |
-| `novelty` | news: an earlier headline of the same ticker and type with title overlap >= 0.8 within 10 days -> 0 (counts once), >= 0.5 within 5 days -> 0.5 (titles of at least 3 tokens). Results: the table row, its consolidated twin and PSX's "Financial Results" announcement within one day are **one** event (standalone filing primary, the others 0). PSX notices are otherwise new: each has its own document, and identical generic titles are different notices. Repeated postings were already merged in 4a (`dedupe.py`) |
+| `novelty` | news: an earlier headline of the same ticker and type with title overlap >= 0.8 within 10 days -> 0 (counts once), >= 0.5 within 5 days -> 0.5 (titles of at least 3 tokens). Results: the table row, its consolidated twin and PSX's "Financial Results" announcement within one day are **one** event: the primary is dated on the group's first day (the standalone filing if it is on that day), the others get 0. A later member never lowers an earlier one's novelty (that would be look-ahead). PSX notices are otherwise new: each has its own document, and identical generic titles are different notices. Repeated postings were already merged in 4a (`dedupe.py`) |
 | `uncertainty` | max(lexicon hedging, LLM uncertainty) |
 | `decay` | `exp(-ln 2 x age_days / half_life(event_type))`, age from the item date to as_of. Half-lives (calendar days, assumptions): results 10, dividend_or_bonus 10, rights_issue 15, guidance 15, management 10, board meeting 3, insider dealing 5, legal 15, M&A 20, governance 20, contract 10, macro 5, sector 5, rumour 2, other 5 |
 | `weight` | relevance x credibility x novelty x (1 - 0.5 x disagreement) x decay |
@@ -106,7 +110,8 @@ answering scorer in the order rules, LLM, FinBERT, lexicon, LM, else a per-type 
 - **Look-ahead guard:** `calibration(as_of)` uses only events whose whole 5-day window ended on or before as_of, only rule-typed events, never
   MACRO. Each event's return uses only prices inside its own window, so calibration is a filter plus aggregation; a test appends later events and
   rewrites every later price and checks the result is identical (`tests/test_signals_event_study.py`), and another reads cards for a past date
-  from two stores, one with later events (`tests/test_signals_cards.py`). LLM-typed cards use the rule-typed calibration of their type.
+  from two stores, one with later events (`tests/test_signals_cards.py`, `tests/test_signals_leaks.py`). On the real data, stores built to 2026-10-28 and to
+  2020-06-30 gave the same cards (ids included), summaries and calibration as the full store (`docs/signal-usefulness.md`). LLM-typed cards use the rule-typed calibration of their type.
 - **Statistics:** n, number of event days, mean, median, share above zero, 90 % bootstrap interval of the mean resampling **event days** (several
   companies often report the same day), seeded. Fewer than 20 cases (`SIGNALS_MIN_CASES`): "not enough history", no expected move.
 
@@ -126,6 +131,7 @@ novelty, uncertainty, disagreement, decay, weight, scores per scorer (None = abs
 disagreement factor); `attention_count` = own items whose effective day is as_of, `attention_z` against the previous 60 trading days (null with
 fewer than 20 or no variation), `attention_flag` above 2; `disagreement` (weighted mean), `direction_spread` of the day's cards; GDELT tone for
 "Pakistan economy" (newest item <= as_of); MACRO cards reported apart (`market_cards`, `market_score`), not in `qual_score`; top five cards by weight.
+`summary_to_item` gives the citable item `QSUM-PSX-<TICKER>-<YYYYMMDD>` (kind `qual_score`, dated as_of, numbers in `values`, the top card ids in details).
 
 ## 7. Usefulness
 
@@ -135,7 +141,9 @@ Report: `docs/signal-usefulness.md`.
 
 ## References
 
-- Lopez-Lira, A. and Tang, Y. (2023). *Can ChatGPT Forecast Stock Price Movements? Return Predictability and Large Language Models.* arXiv:2304.07619.
+Bibliographic details checked by web search on 2026-11-12 (arXiv / journal records); the papers' contents were not re-read in full.
+
+- Lopez-Lira, A. and Tang, Y. (2023, latest version 2025). *Can ChatGPT Forecast Stock Price Movements? Return Predictability and Large Language Models.* arXiv:2304.07619.
   (LLM headline scoring; our rubric asks the same direction question.)
 - Li, G., Qiao, D. and Zheng, M. (2025). *Structured Event Representation and Stock Return Predictability.* arXiv:2512.19484. (Events as
   structured records validated after extraction; our fixed event schema and post-hoc quote check.)
@@ -145,10 +153,10 @@ Report: `docs/signal-usefulness.md`.
   presumably concerns are covered by Glasserman, P. and Lin, C. (2023), *Assessing Look-Ahead Bias in Stock Return Predictions Generated by GPT
   Sentiment Analysis*, arXiv:2309.17322, and Gao, Jiang and Yan (2025), *Detecting Lookahead Bias in LLM Forecasts*, arXiv:2512.23847 (why
   history is typed by rules, not by the LLM).
-- StockTwits attention study: most likely Cookson, J. A., Lu, R., Mullins, W. and Niessner, M. (2024), *The Social Signal*, Journal of Financial
-  Economics (attention, measured as message counts, predicts next-day returns negatively; sentiment positively). Our attention z-score follows
-  the idea of attention as item counts against the stock's own baseline. Identification of the intended paper not confirmed.
-- Xiao, Y., Sun, E., Luo, D. and Wang, W. (2024). *TradingAgents: Multi-Agents LLM Financial Trading Framework.* arXiv:2412.20138. (Agents that
+- StockTwits attention study: most likely Cookson, J. A., Lu, R., Mullins, W. and Niessner, M. (2024), *The social signal*, Journal of Financial
+  Economics 158, 103870, doi:10.1016/j.jfineco.2024.103870 (StockTwits, Twitter and Seeking Alpha, 2012-2021; attention, measured as message counts, predicts next-day returns negatively; sentiment positively). Our attention z-score follows
+  the idea of attention as item counts against the stock's own baseline. That this is the study the brief means is our reading.
+- Xiao, Y., Sun, E., Luo, D. and Wang, W. (2024, revised 2025). *TradingAgents: Multi-Agents LLM Financial Trading Framework.* arXiv:2412.20138. (Agents that
   read analyst reports; here they read scored cards instead of raw text.)
 - Loughran, T. and McDonald, B. (2011). *When Is a Liability Not a Liability? Textual Analysis, Dictionaries, and 10-Ks.* Journal of Finance 66(1).
 - MacKinlay, A. C. (1997). *Event Studies in Economics and Finance.* Journal of Economic Literature 35(1). (Market-adjusted abnormal returns.)

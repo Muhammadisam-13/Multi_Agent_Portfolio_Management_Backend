@@ -90,14 +90,18 @@ def _summary(item: EvidenceItem, event_type: str, direction: float, ns: NumberSc
     return f"{item.ticker} PSX announcement of {item.date.isoformat()} typed as {LABEL[event_type]}; scored {_word(direction)}."
 
 
-def _llm_inputs(items: list[EvidenceItem], classes: dict, universe: Universe, build_end: date, recent_days: int) -> list[RubricInput]:
-    out = []
+def _llm_inputs(items: list[EvidenceItem], classes: dict, universe: Universe, build_end: date,
+                recent_days: int) -> tuple[list[RubricInput], set[str]]:
+    """(every item the rubric may score: news and unclassified announcements of any date; the keys recent enough to be SENT)."""
+    out, recent = [], set()
     for i in items:
-        if (build_end - i.date).days > recent_days or (i.kind != "news" and classes[i.id].event_type is not None):
+        if i.kind != "news" and classes[i.id].event_type is not None:
             continue
         info = universe.get(i.ticker) if i.ticker != MACRO else None
         out.append(RubricInput(i.id, i.ticker, info.company_name if info else "the Pakistani stock market", scored_text(i)))
-    return out
+        if (build_end - i.date).days <= recent_days:
+            recent.add(i.id)
+    return out, recent
 
 
 def score_evidence(items: list[EvidenceItem], settings: Settings, calendar: TradingCalendar, universe: Universe,
@@ -112,10 +116,13 @@ def score_evidence(items: list[EvidenceItem], settings: Settings, calendar: Trad
     lm = load_lm(settings.qual_lm_path) if settings.qual_lm_path else None
     finbert = finbert_scorer(settings)                         # None unless switched on (raises if on and not installed)
 
-    inputs = _llm_inputs(cands, classes, universe, build_end, settings.qual_llm_recent_days)
-    run.llm_requested = len(inputs)
+    inputs, recent = _llm_inputs(cands, classes, universe, build_end, settings.qual_llm_recent_days)
+    run.llm_requested = len(recent)
     run.budget = LLMBudget(settings.qual_llm_max_calls, settings.qual_llm_max_tokens)
-    run.llm = rubric_score(llm, inputs, run.budget, cache_dir, settings.qual_llm_batch_size, settings.qual_llm_max_output_tokens)
+    # cached answers are read for every eligible item (also without --llm), so a later build gives an item the answer it got before;
+    # the recent-days window limits only what may be SENT
+    run.llm = rubric_score(llm, inputs, run.budget, cache_dir, settings.qual_llm_batch_size, settings.qual_llm_max_output_tokens,
+                           model=settings.llm_model.strip() or None, allow_new=recent)
     cutoff = ctx.parse_cutoff(settings.qual_close_cutoff_pkt)
 
     filings_by_ticker: dict[str, list[EvidenceItem]] = defaultdict(list)
@@ -143,7 +150,7 @@ def score_evidence(items: list[EvidenceItem], settings: Settings, calendar: Trad
                                                   f"uncertainty {ans.uncertainty})"))
         flags = []
         if item.id in run.llm.rejected:
-            flags.append("llm_not_scored: " + run.llm.rejected[item.id][:100])
+            flags.append("llm_not_scored")    # the reason (budget, history, ...) depends on the run: it goes to the manifest, not the event
         event_type = cls.event_type or (ans.event_type if ans else "other")
         classified_by = "rules" if cls.event_type else "llm" if ans else "default"
         rule = cls.rule if cls.event_type or not ans else "llm_rubric"
@@ -196,10 +203,14 @@ def apply_novelty(events: list[ScoredEvent]) -> list[ScoredEvent]:
         for g in groups:
             if len(g) < 2:
                 continue
-            filings = [e for e in g if e.kind == "filing"]
-            standalone = [e for e in filings if "-CONSOLIDATED-" not in e.source_item_id] or filings or g
-            primary = sorted(standalone, key=lambda e: (e.date, e.published_at or _MAX, e.key))[0]
-            out[primary.key] = out[primary.key].model_copy(update={"effective_day": min(e.effective_day for e in g)})
+            # the primary is dated on the group's FIRST day (a later member never lowers an earlier one's novelty: that would be
+            # look-ahead); on that day the standalone filing is preferred, because it carries the numbers
+            first_day = min(e.date for e in g)
+            today = [e for e in g if e.date == first_day]
+            filings = [e for e in today if e.kind == "filing"]
+            standalone = [e for e in filings if "-CONSOLIDATED-" not in e.source_item_id] or filings or today
+            primary = sorted(standalone, key=lambda e: (e.published_at or _MAX, e.key))[0]
+            out[primary.key] = out[primary.key].model_copy(update={"effective_day": min(e.effective_day for e in today)})
             for e in g:
                 if e.key != primary.key:
                     out[e.key] = out[e.key].model_copy(update={"novelty": 0.0, "linked_to": primary.key,

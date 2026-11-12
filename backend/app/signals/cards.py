@@ -190,3 +190,24 @@ def attention(daily_counts: dict[date, int], trading_days: list[date], as_of: da
     if sd == 0:
         return today, None, f"no variation in the previous {len(prior)} trading days (mean {mean:.2f})"
     return today, round((today - mean) / sd, 4), f"against the previous {len(prior)} trading days (mean {mean:.2f}, sd {sd:.2f})"
+
+
+def summary_to_item(s: DailySummary) -> EvidenceItem:
+    """The daily summary as a citable EvidenceItem (kind "qual_score", id QSUM-PSX-<TICKER>-<YYYYMMDD>), dated as_of. Numbers in
+    `values`; the top card ids in details, so an agent can cite the summary and the cards behind it."""
+    values = {"qual_score": s.qual_score, "cards_used": float(s.cards_used), "attention_count": float(s.attention_count),
+              "market_cards": float(s.market_cards), "market_score": s.market_score}
+    for k in ("attention_z", "disagreement", "direction_spread"):
+        if getattr(s, k) is not None:
+            values[k] = float(getattr(s, k))
+    tone = s.gdelt_tone_pakistan or {}
+    if tone.get("tone") is not None:
+        values["gdelt_tone_pakistan"] = float(tone["tone"])
+    details = {"top_card_ids": ",".join(c.id for c in s.top_cards) or None, "attention_flag": s.attention_flag,
+               "attention_note": s.attention_note, "gdelt_tone_item_id": tone.get("id"), "notes": " | ".join(s.notes)}
+    z = f"{s.attention_z:+.2f}" if s.attention_z is not None else "n/a"
+    text = (f"Qualitative summary for {s.ticker} after the close on {s.as_of.isoformat()}: score {s.qual_score:+.2f} from {s.cards_used} cards "
+            f"(market-level cards apart: {s.market_cards}, score {s.market_score:+.2f}); attention {s.attention_count} items, z {z}; "
+            f"top cards {', '.join(c.id for c in s.top_cards) or 'none'}.")
+    return EvidenceItem(id=f"QSUM-PSX-{s.ticker}-{s.as_of.strftime('%Y%m%d')}", ticker=s.ticker, kind="qual_score", source="faithfultrader_scoring",
+                        date=s.as_of, text=text, value=s.qual_score, values=values, details={k: v for k, v in details.items() if v is not None})

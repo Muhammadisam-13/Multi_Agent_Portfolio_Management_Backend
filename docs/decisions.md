@@ -286,4 +286,7 @@ snapshot manifests were written under the old single entry and were not rebuilt 
   The results table cannot be back-filled (one page, about six months, no archive). History reading (`app.data.qual.history`) is the union of every cached copy, because cache keys
   depend on the window a run asked for. GDELT: the earliest complete copy of a day wins (point-in-time).
 - **Daily collection** `python -m app.data.qual.collect_daily --live` (not scheduled; Task Scheduler steps in `docs/data-sources.md`). GDELT company queries only with `--gdelt-companies`.
-- **Not done / open:** the PSX terms decision (D29) now also covers a ~400-request backfill; Dawn's clause covers quotes; FinBERT not installed; LM not tried with the real file.
+- **Final review fixes (advisor, 2026-11-12):** results-group primary dated on the group's first day (no forward novelty); cached LLM answers read for every eligible item and
+  the recent-days gate only on new calls (no build-date dependence); a plain `llm_not_scored` flag; PSX "REVOKED" / "REVISED" tags removed from titles (added after posting);
+  `summary_to_item` (citable daily summary). Checked on the real data with stores truncated to 2026-10-28 and 2020-06-30: identical cards, ids, summaries and calibration.
+- **Not done / open:** the PSX terms decision (D29) now also covers a 459-request backfill; Dawn's clause covers quotes; FinBERT not installed; LM not tried with the real file.

@@ -45,7 +45,7 @@ def test_call_budget_stops_the_run_and_says_why(tmp_path):
     fake = FakeLLM([{"items": [answer("i1", "reserves rise")]}])
     run = score_items(fake, inputs(3), LLMBudget(max_calls=1, max_tokens=100000), tmp_path, batch_size=1)
     assert len(fake.calls) == 1 and len(run.scores) == 1
-    assert all("call budget" in run.rejected[k] for k in ("MACRO-NEWS-1", "MACRO-NEWS-2"))
+    assert all(run.rejected[k] == "budget" and "call budget" in run.detail[k] for k in ("MACRO-NEWS-1", "MACRO-NEWS-2"))
 
 
 def test_token_budget_is_checked_before_the_call_so_the_llm_is_never_called(tmp_path):
@@ -71,7 +71,7 @@ def test_fake_llm_reports_no_tokens_so_the_estimate_is_counted(tmp_path):
 def test_a_quote_that_is_not_in_the_text_rejects_the_answer(tmp_path):
     fake = FakeLLM([{"items": [answer("i1", "oil prices crash"), answer("i9", "reserves rise")]}])
     run = score_items(fake, inputs(1), LLMBudget(10, 100000), tmp_path)
-    assert run.scores == {} and "quote not found" in run.rejected["MACRO-NEWS-0"]
+    assert run.scores == {} and run.rejected["MACRO-NEWS-0"] == "quote_mismatch" and "quote not found" in run.detail["MACRO-NEWS-0"]
     assert quote_ok("RESERVES  rise", "Headline says reserves rise") and not quote_ok("", "x")
 
 

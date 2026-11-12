@@ -6,26 +6,26 @@
   database building; 4b added a 459-request announcement backfill under the same D3/D7 exception (D29, D30): ask marketdatarequest@psx.com.pk or switch PSX off; (2) Dawn's republication clause
   now also covers 200-character quotes on cards; (3) the D27 points (VIX, SBP, EIA `CONTACT_EMAIL`); (4) the D28 price-limit schedule; (5) every D30 assumption (half-lives, credibility,
   thresholds, the 13:00 close cutoff, the 20-case rule).
-- **Current prompt:** none in progress. Commit: `feat: qualitative scoring, event study calibration and signal cards`.
+- **Current prompt:** none in progress. Commits: `feat: qualitative scoring, event study calibration and signal cards` and `fix: look-ahead leaks found in the final review of the signal cards`.
 - **Done (4b):** `app/data/qual/scoring/` (events, numbers, lexicon, llm_rubric, finbert stub, context, pipeline, models), `app/signals/` (event_study, cards, store, usefulness, build),
   `app/data/qual/{backfill,history,collect_daily}.py`, `app/api/signals.py`; `load_cached(max_age_hours=)`, `PageCache.copies()`, announcements `by_year`, news items carry `fetched_utc`, registry `quote_chars`;
   settings `QUAL_LLM_*`, `QUAL_LM_PATH`, `QUAL_FINBERT`, `QUAL_CLOSE_CUTOFF_PKT`, `QUAL_HALF_LIFE_DAYS`, `QUAL_CREDIBILITY`, `SIGNALS_*`. Live: backfill of 25 tickers (459 requests, no refusal,
-  14,369 announcements from 2012); store `data/cache/signals/sig-2026-11-12` (10,035 scored events, 9,209 with abnormal returns); LLM 8 calls, 21,882 tokens (Groq gpt-oss-120b).
+  14,369 announcements from 2012); store `data/cache/signals/sig-2026-11-12` (9,966 scored events, 9,201 with abnormal returns); LLM 8 calls, 21,882 tokens (Groq gpt-oss-120b).
 - **Half-done:** nothing. **Not done:** FinBERT (interface only); Loughran-McDonald never run with the real file; no IC for news (one day of news history); results beat / miss buckets all under 20
   cases (the PSX results table holds about six months); year-ago EPS comparisons almost never possible; ENGRO's old-symbol history not fetched (ENGROH starts 2025-01-06); no PSX hours check
   behind the 13:00 cutoff; dividends not price-adjusted in the event study; the daily collection was not run live (it is a command for you); frontend untouched.
 - **Files touched:** see the commit. New: `app/data/qual/scoring/*`, `app/signals/*`, `app/data/qual/{backfill,history,collect_daily}.py`, `app/api/signals.py`, `tests/test_scoring_rules.py`,
   `tests/test_scoring_llm.py`, `tests/test_signals_event_study.py`, `tests/test_signals_cards.py`, `tests/test_qual_history.py`, `tests/signals_helpers.py`, `docs/signal-usefulness.md`; edits:
   `core/config.py`, `.env.example`, `data/fetch/cache.py`, `data/qual/{psx_announcements,news_rss,registry}.py`, `main.py`, `tests/test_config.py` (safe-defaults list), docs.
-- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (586 passed). Build the store (cache only; `--llm` spends tokens within the budget):
+- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (592 passed). Build the store (cache only; `--llm` spends tokens within the budget):
   `cd backend; python -m app.signals.build --name sig-<date> --tickers-file app/data/universe.json --start 2016-11-11 --end <date> [--llm] [--usefulness-report ..\docs\signal-usefulness.md]`.
   Daily collection: `python -m app.data.qual.collect_daily --live`. Backfill (resumable): `python -m app.data.qual.backfill --tickers-file app/data/universe.json --from-year 2012 --live`.
   The API serves the newest store in `data/cache/signals` (or `SIGNALS_STORE`).
-- **Known problems:** 1,092 titles no rule matches (mostly "Material Information") stay `other` by default and are out of the calibration; company-name-only titles are `other` by rule; insider and management
+- **Known problems:** 1,084 titles no rule matches (mostly "Material Information") stay `other` by default and are out of the calibration; company-name-only titles are `other` by rule; insider and management
   events have a constant signal (no IC); `rumour_or_opinion` 1-day interval excludes zero (n = 48, likely chance among many tests); the daily-score IC interval is too narrow (overlapping windows);
-  card ids are stable only through `data/cache/signals/card_ids.json` (delete it and ids are renumbered); Starlette `httpx` warning and the 8 npm advisories remain.
-- **Exact next step:** Prompt 5: read this block, `CLAUDE.md`, `docs/qual-quantization.md`, `docs/signal-usefulness.md`, D30; agents read `SignalStore.cards(ticker, as_of)` through `card_to_item` into an
-  `EvidenceBundle` and cite card ids; first decide with the user the PSX and Dawn points above.
+  card ids are stable only through `data/cache/signals/card_ids.json` (delete it and ids are renumbered); the daily summary item (`summary_to_item`) exists but no endpoint returns it as an item yet; Starlette `httpx` warning and the 8 npm advisories remain.
+- **Exact next step:** Prompt 5: read this block, `CLAUDE.md`, `docs/qual-quantization.md`, `docs/signal-usefulness.md`, D30; agents read `SignalStore.cards(ticker, as_of)` through `card_to_item`, and
+  `summary_to_item(SignalStore.summary(ticker, as_of))`, into an `EvidenceBundle` and cite their ids; first decide with the user the PSX and Dawn points above.
 
 ---
 
@@ -171,8 +171,11 @@
 **Not done**: see the Handoff block.
 
 **How checked**
-- `python -m pytest` in `backend/`: 586 passed (512 earlier + 74 new). Earlier test changed: `test_config.py` (new safe defaults in the list).
+- `python -m pytest` in `backend/`: 592 passed (512 earlier + 80 new). Earlier test changed: `test_config.py` (new safe defaults in the list).
 - Look-ahead: a test appends later events and rewrites every later price and gets an identical `calibration(as_of)`; another reads past cards from two stores (with and without later events) and gets identical cards; bundles refuse a card dated after as_of.
-- Real runs: backfill (live), three builds of `sig-2026-11-12` (LLM: 6 + 2 + 0 calls, 21,882 tokens in total, confirmed by `data/cache/llm_usage.json`), API smoke on the real store (200 / 404 / 422; calibration as of 2020-06-30 uses 2,451 events vs 8,185 as of 2026-11-12).
+- Real runs: backfill (live), five builds of `sig-2026-11-12` (LLM: 6 + 2 calls, then cached answers only; 21,882 tokens in total, confirmed by `data/cache/llm_usage.json`), API smoke on the real store (200 / 404 / 422; calibration as of 2020-06-30 uses 2,450 events vs 8,179 as of 2026-11-12).
 - Bugs found and fixed on the way: "UNCONSOLIDATED" contains "CONSOLIDATED" (primary filing pick); the build crashed printing a non-breaking hyphen on the Windows console; 10 of 44 LLM answers were rejected for "..."-shortened quotes (now accepted only if every fragment is in the text, in order);
   results-table cards quoted our own generated title (now no quote for that source); a cache miss of one year skipped a whole ticker in cache-only reads.
+- Found by the advisor's final leak review and fixed in a follow-up commit: a later results row could make an earlier "Financial Results" announcement a repeat (forward novelty);
+  LLM answers depended on the build date (items left the 45-day window and lost their cached answer); PSX's "REVOKED" / "REVISED" tags, added after posting, were inside 128 scored titles;
+  event flags carried run-specific text. After the fixes, stores truncated to 2026-10-28 and 2020-06-30 give the same cards (9,724 and 2,904, ids included), summaries and calibration as the full store.

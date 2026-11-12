@@ -119,7 +119,8 @@ def main(argv=None, settings: Settings | None = None, llm=None) -> int:
                "from_cache": run.llm.cached, "calls": run.llm.calls, "prompt_tokens": run.llm.prompt_tokens,
                "completion_tokens": run.llm.completion_tokens, "budget_tokens_counted": run.budget.tokens if run.budget else 0,
                "budget_stopped": run.budget.stopped if run.budget else None,
-               "not_scored": dict(Counter(v.split(":")[0] if "budget" not in v else "budget" for v in run.llm.rejected.values()))}
+               "not_scored": dict(Counter(run.llm.rejected.values())),
+               "not_scored_detail": dict(Counter(v for k, v in run.llm.detail.items() if run.llm.rejected.get(k) != "history_rules_only"))}
     meta = {"created_utc": datetime.now(timezone.utc).isoformat(), "tickers": tickers, "window": [a.start.isoformat(), a.end.isoformat()],
             "sources": {k: {"status": v.status, "items": v.items, "by_kind": v.by_kind} for k, v in hist.sources.items()},
             "items_by_kind": dict(Counter(i.kind for i in hist.items)),

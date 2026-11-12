@@ -143,13 +143,7 @@ def test_combine_ignores_abstentions_and_measures_disagreement():
     assert ctx.combine([], "merger_or_acquisition")[:2] == (0.0, 3)
 
 
-def test_disagreement_lowers_the_weight():
-    st = make_settings()
-    run = score_evidence([news("OGDC", D, "OGDC profit up but loss widens at unit", "x", alias="OGDC")], st, calendar(), load_universe())
-    e = run.events[0]
-    agree = e.model_copy(update={"disagreement": 0.0})
-    assert e.weight == pytest.approx(agree.weight) if e.disagreement == 0 else e.weight < agree.weight
-    assert e.model_copy(update={"disagreement": 1.0}).weight == pytest.approx(agree.weight * 0.5)
+# real scorer disagreement and its weight: tests/test_signals_leaks.py::test_real_scorer_disagreement_lowers_the_weight
 
 
 def test_novelty_repeated_news_counts_once_and_results_group_is_one_event():

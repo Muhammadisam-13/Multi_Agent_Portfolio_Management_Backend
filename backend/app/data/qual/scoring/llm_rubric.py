@@ -86,7 +86,8 @@ class LLMBudget:
 @dataclass
 class RubricRun:
     scores: dict[str, RubricOut] = field(default_factory=dict)        # item key -> accepted answer
-    rejected: dict[str, str] = field(default_factory=dict)            # item key -> why there is no LLM score
+    rejected: dict[str, str] = field(default_factory=dict)            # item key -> fixed code: why there is no LLM score
+    detail: dict[str, str] = field(default_factory=dict)              # item key -> the run's own words (manifest only, never on an event)
     cached: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -132,21 +133,32 @@ def user_message(batch: list[tuple[str, RubricInput]]) -> str:
     return "Items:\n" + json.dumps(rows, ensure_ascii=False, indent=0)
 
 
+CODES = ("llm_off", "history_rules_only", "budget", "provider_error", "invalid_output", "no_answer", "quote_mismatch")
+
+
 def score_items(llm: LLM | None, inputs: list[RubricInput], budget: LLMBudget, cache_dir: Path, batch_size: int = 8,
-                max_output_tokens: int = 2400) -> RubricRun:
-    run = RubricRun(model=getattr(llm, "model", "") if llm else "")
+                max_output_tokens: int = 2400, model: str | None = None, allow_new: set[str] | None = None) -> RubricRun:
+    """`model`: whose cached answers to read when `llm` is None (a build without --llm still reads them). `allow_new`: keys that may
+    be SENT (None = all). A cached answer is used for any input, so a later build gives an older item the answer it got before."""
+    run = RubricRun(model=getattr(llm, "model", "") if llm else (model or ""))
     todo: list[RubricInput] = []
+
+    def reject(key: str, code: str, why: str) -> None:
+        run.rejected[key], run.detail[key] = code, why
+
     for inp in inputs:
-        path = cache_path(cache_dir, run.model, inp) if llm else None
+        path = cache_path(cache_dir, run.model, inp) if run.model else None
         if path and path.exists():
             ans = RubricOut.model_validate(json.loads(path.read_text(encoding="utf-8"))["answer"])
             run.scores[inp.key] = ans
             run.cached += 1
+        elif allow_new is not None and inp.key not in allow_new:
+            reject(inp.key, "history_rules_only", "older than QUAL_LLM_RECENT_DAYS and never scored: rules only")
         else:
             todo.append(inp)
     if llm is None:
         for inp in todo:
-            run.rejected[inp.key] = "LLM scoring off for this run"
+            reject(inp.key, "llm_off", "LLM scoring off for this run")
         return run
     schema_json = json.dumps(RubricBatch.model_json_schema())
     for start in range(0, len(todo), batch_size):
@@ -155,7 +167,7 @@ def score_items(llm: LLM | None, inputs: list[RubricInput], budget: LLMBudget, c
         est = estimate_tokens(SYSTEM, user, schema_json, max_output_tokens=max_output_tokens)
         if not budget.allows(est):
             for _, inp in batch + [(None, i) for i in todo[start + batch_size:]]:
-                run.rejected[inp.key] = f"not scored by the LLM: {budget.stopped}"
+                reject(inp.key, "budget", f"not scored by the LLM: {budget.stopped}")
             break
         budget.calls += 1
         run.calls += 1
@@ -164,13 +176,13 @@ def score_items(llm: LLM | None, inputs: list[RubricInput], budget: LLMBudget, c
         except BadOutput as exc:
             budget.tokens += est
             for _, inp in batch:
-                run.rejected[inp.key] = f"LLM answer invalid: {str(exc)[:120]}"
+                reject(inp.key, "invalid_output", f"LLM answer invalid: {str(exc)[:120]}")
             continue
         except LLMError as exc:                       # quota, rate limit, unreachable: stop asking for this run
             budget.tokens += est
             budget.stopped = f"{type(exc).__name__}: {str(exc)[:160]}"
             for _, inp in batch + [(None, i) for i in todo[start + batch_size:]]:
-                run.rejected[inp.key] = f"not scored by the LLM: {budget.stopped}"
+                reject(inp.key, "provider_error", f"not scored by the LLM: {budget.stopped}")
             break
         used = (res.meta.prompt_tokens or 0) + (res.meta.completion_tokens or 0)
         budget.tokens += used if used > 0 else est
@@ -180,10 +192,10 @@ def score_items(llm: LLM | None, inputs: list[RubricInput], budget: LLMBudget, c
         for lid, inp in batch:
             a = answers.get(lid)
             if a is None:
-                run.rejected[inp.key] = "LLM gave no answer for this item"
+                reject(inp.key, "no_answer", "LLM gave no answer for this item")
                 continue
             if not quote_ok(a.quote, inp.text):
-                run.rejected[inp.key] = f"LLM quote not found in the text sent ({a.quote[:60]!r}): answer rejected"
+                reject(inp.key, "quote_mismatch", f"LLM quote not found in the text sent ({a.quote[:60]!r}): answer rejected")
                 continue
             ans = a.model_copy(update={"id": inp.key})
             run.scores[inp.key] = ans

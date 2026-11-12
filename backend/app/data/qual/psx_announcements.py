@@ -58,6 +58,7 @@ class AnnouncementRow:
     name: str
     title: str
     doc_id: str | None
+    tags_at_fetch: tuple[str, ...] = ()     # PSX status tags in the title cell ("REVOKED", "REVISED"), added AFTER posting (Prompt 4b)
 
 
 @dataclass
@@ -91,6 +92,9 @@ def parse_announcements_page(html: str, max_skipped_fraction: float = 0.05) -> t
     body = table.find("tbody")
     for tr in (body.find_all("tr") if body else []):
         cells = tr.find_all("td")
+        # PSX marks some notices "REVOKED" / "REVISED" with a tag inside the title cell. The tag is added later than the posting, so
+        # it is taken OUT of the title (a reader on the posting day could not have seen it) and kept apart in `tags_at_fetch`.
+        tags = tuple(t.extract().get_text(" ", strip=True) for t in (cells[4].find_all(class_="tag") if len(cells) > 4 else []))
         text = [" ".join(c.get_text(" ", strip=True).split()) for c in cells]
         try:
             if len(cells) != 6:
@@ -100,7 +104,7 @@ def parse_announcements_page(html: str, max_skipped_fraction: float = 0.05) -> t
             problems.append(f"skipped announcement row ({exc}): {' | '.join(text)[:100]}")
             continue
         link = DOC_LINK.search(str(cells[5]))
-        rows.append(AnnouncementRow(day, text[1], text[2].upper(), text[3], text[4], link.group(1) if link else None))
+        rows.append(AnnouncementRow(day, text[1], text[2].upper(), text[3], text[4], link.group(1) if link else None, tuple(t for t in tags if t)))
 
     if problems and len(problems) / (len(rows) + len(problems)) > max_skipped_fraction:
         raise StructureChangedError(f"{len(problems)} of {len(rows) + len(problems)} announcement rows unreadable")
@@ -201,6 +205,8 @@ def row_to_item(row: AnnouncementRow, category: str | None, doc_status: str | No
         details["periodic_report"] = True
     if doc_status:
         details["pdf_status"] = doc_status
+    if row.tags_at_fetch:     # known only when fetched, not when posted: never in the text, never read by the scoring step
+        details["psx_tags_seen_at_fetch_not_at_posting"] = ",".join(row.tags_at_fetch)
     details.update(extra or {})
     return EvidenceItem(id=item_id, ticker=ticker, source=SOURCE, source_url=url, kind="announcement", date=row.day, text=text,
                         credibility=0.95, published_at=published_at(row.day, row.time), category=category, details=details)
