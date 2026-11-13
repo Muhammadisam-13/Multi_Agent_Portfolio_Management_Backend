@@ -50,3 +50,21 @@ def test_before_the_snapshot_starts_only_signal_cards_exist(store):
     b = build_bundle(store, "OGDC", date(2025, 6, 30))
     assert b.items and all(i.date <= date(2025, 6, 30) for i in b.items)
     assert {i.kind for i in b.items} == {"qual_score"}
+
+
+SNAP12 = DATA / "snapshots" / "psx-12m-2026-11"
+
+
+@pytest.mark.skipif(not (SNAP12 / "items.jsonl").exists(), reason="the 12-month snapshot is not on this machine")
+def test_the_12_month_snapshot_gives_usdpkr_and_the_global_series_with_their_age_at_as_of():
+    """`qual-5tickers-2026-11` (the default snapshot) has only the three indices; the series are in the 12-month snapshot."""
+    st = EvidenceStore.load(Settings(_env_file=None, snapshot_name=SNAP12.name))
+    as_of = date(2026, 10, 30)
+    b = build_bundle(st, "OGDC", as_of)
+    series = {i.id.split("-")[1] for i in b.items if i.kind == "macro"}
+    assert {"KSE100", "OGTI", "USDPKR", "BRENT", "US10Y", "USD_BROAD"} <= series and "BKTI" not in series
+    lines = {s.item.id.split("-")[1]: s.line for s in select_context(b, 100000).selected if s.item.kind == "macro"}
+    usd = next(i for i in b.items if i.id.startswith("MACRO-USDPKR-"))
+    age = (as_of - date.fromisoformat(usd.id.split("-", 2)[2])).days
+    assert "visible from" in usd.text and (age == 0 or f"[age at as_of {as_of}: {age} days]" in lines["USDPKR"])
+    assert all(i.date <= as_of for i in b.items)

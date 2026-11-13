@@ -8,7 +8,7 @@ paraphrase with the exact wording, and fill the blanks marked *to be added*, fro
 | **Who gave it** | PSX, through our supervisor (name not recorded here: *to be added*) | Dawn (person or desk: *to be added*) |
 | **When** | Received by email on 2026-11-12 | Written permission by email; date *to be added* |
 | **Form** | Written (email) | Written (email) |
-| **Scope, as relayed** | "We may use their API / data as we please, with no end date, in an app or project." | "We may use its articles in our app." |
+| **Scope, as relayed** | PSX said we may use their API / data as we please, with no end date, in an app or project (paraphrase, not a quotation) | Dawn said we may use its articles in our app (paraphrase, not a quotation) |
 | **Conditions, as relayed** | None stated | None stated |
 | **Public launch** | Possible under this wording, but we will not make the app public for now | Not stated |
 | **Used for** | Prices and indices (`dps.psx.com.pk` `/historical`), announcements, company page tabs, the financial results table | Business RSS: headline, link, date, source and at most 200 characters of the description; "Source: Dawn" on every item and card |

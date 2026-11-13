@@ -126,3 +126,16 @@ def test_dates_match_the_item_date_publication_and_dates_in_details_or_text():
     bad = result("announced on 2026-10-29", FIL)
     assert not bad.ok and bad.mismatches[0].value == date(2026, 10, 29)
     assert result("published 30 October 2026", FIL).ok and result("no date at all", FIL).dates == ()
+
+
+def test_low_precision_claims_do_not_match_by_rounding_alone():
+    for claim in ("a return of 0%", "RSI of 1", "a gain of 5%", "up 4 PKR", "volatility 9%"):
+        assert not result(claim).ok, claim                      # 0, 1, 5, 4 and 9 are not within 5 % of any of the item's numbers
+    assert result("RSI of 50").ok                               # 50 is within 1 % of 50.1
+    assert result("a 5-day return of 2.9%").ok and result("a 5-day return of 3%").ok      # 3 is within 5 % of 2.9
+
+
+def test_clock_times_are_not_numbers_and_loose_matches_are_listed():
+    assert [n.value for n in extract_numbers("announced at 12:32:26 and again at 2:18 PM for 13.60")] == [13.6]
+    r = result("it fell 0.19% and one-day return of -0.2%")
+    assert r.ok and {n.match for n in r.loose} == {"sign_ignored", "rounded"} and result("close 306.78").loose == []

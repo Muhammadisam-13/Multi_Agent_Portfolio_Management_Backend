@@ -1,3 +1,5 @@
+# Adapted from Multi_Agent_Portfolio_Management_Backend/mizan/retrieval/store.py (commit ac2b73f): the by-id lookup, the ticker count and the
+# duplicate-id check of SnapshotStore, as a class of its own with ticker and date indexes and the numeric-field helpers the grounding checks need.
 """One index over evidence items, keyed by stable id, with ticker and date indexes (Prompt 5).
 
 `EvidenceIndex` is used twice: by the store over everything in the frozen snapshot, and by the grounding checks of Prompt 7 over the items one

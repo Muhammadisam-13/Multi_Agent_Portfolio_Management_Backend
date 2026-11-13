@@ -299,8 +299,8 @@ Those are guesses about causes; the prices alone do not say.
 ## Compliance notes for this layer
 
 - PSX's Terms of Use restrict automated retrieval without written permission (teammate's reading, 13 Oct, in
-  `Multi_Agent_Portfolio_Management_Backend/docs/sources-and-compliance.md`); the team's decisions D3 and D7 accept low-volume
-  retrieval with the page's own token. This layer follows those limits: low volume (about 35 requests in the whole of Prompt 3),
+  `Multi_Agent_Portfolio_Management_Backend/docs/sources-and-compliance.md`); the teammate repo's decisions D3 and D7 accepted low-volume
+  retrieval with the page's own token (**superseded for PSX prices too by PSX's written permission of 2026-11-12, as relayed: `docs/permissions.md`**). This layer keeps those limits: low volume (about 35 requests in the whole of Prompt 3),
   5 s spacing, project User-Agent, cache first, `LIVE_FETCH=false` by default, no CAPTCHA handling, no proxies, stop on refusal.
 - **Finding:** psxdata's default User-Agent imitates Chrome, which is not what D7 allows ("project-identifying User-Agent").
   It is overridden to the project's in `PsxdataSource`; a test asserts it.

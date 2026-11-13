@@ -165,3 +165,27 @@ def test_every_tone_series_contributes_only_its_latest_value(tmp_path):
     st = EvidenceStore(snapshot_items() + sbp, signals, "synthetic")
     assert sorted(i.id for i in kinds(build_bundle(st, "OGDC", LAST), "tone")) == ["MACRO-TONE-PAKECON-2026-11-09", "MACRO-TONE-SBP-2026-11-01"]
     assert [i.id for i in kinds(build_bundle(st, "OGDC", date(2026, 10, 30)), "tone")] == ["MACRO-TONE-SBP-2026-10-27"]
+
+
+def test_the_daily_summary_names_only_cards_that_are_in_the_bundle(store):
+    named = 0
+    for as_of in (date(2026, 9, 25), date(2026, 10, 2), date(2026, 10, 23), date(2026, 11, 4), LAST):
+        b = build_bundle(store, "OGDC", as_of)
+        summary = next(i for i in b.items if i.id.startswith("QSUM-PSX-OGDC-"))
+        top = [c for c in (summary.details or {}).get("top_card_ids", "").split(",") if c]
+        assert all(card_id in b.ids() for card_id in top), (as_of, top)
+        named += bool(top)
+    assert named >= 3                                                                      # the check is not vacuous
+
+
+def test_invariants_hold_for_dates_across_the_whole_history_on_the_full_store(store):
+    """Date and isolation invariants for seeded random dates over the whole year and beyond (before the data, on weekends, after the end)."""
+    rng = random.Random(99)
+    span = (date(2026, 12, 31) - date(2025, 12, 1)).days
+    for n in range(40):
+        as_of = date(2025, 12, 1).fromordinal(date(2025, 12, 1).toordinal() + rng.randrange(span))
+        for ticker in ("OGDC", "HBL"):
+            b = build_bundle(store, ticker, as_of)
+            assert all(i.date <= as_of for i in b.items), (ticker, as_of)
+            assert {i.ticker for i in b.items} <= {ticker, MACRO} and len(b.ids()) == len(b.items)
+            assert all(store.get(i.id, as_of) == i for i in b.items if i.id.startswith(("QSUM-", "OGDC-PX", "HBL-PX")))

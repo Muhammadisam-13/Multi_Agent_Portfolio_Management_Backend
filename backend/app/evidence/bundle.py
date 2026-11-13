@@ -14,7 +14,8 @@ What a bundle holds (`docs/decisions.md` D33):
   * the ticker's announcements, filings and news of the last `window_days` calendar days;
   * market context: the newest value of every macro series (KSE-100, the ticker's sector index, USD/PKR with its age, the global series, each with
     the one-day lag it was dated with), the newest value of each GDELT tone series, and market news of the window;
-  * signal cards of the ticker and market-level cards of the window, and the daily qualitative summary of the ticker as of `as_of`.
+  * signal cards of the ticker and market-level cards of the window, and the daily qualitative summary of the ticker as of `as_of` over the same window
+    (so the top cards it names are cards of the bundle; a budget cut can still drop them: only ids shown in the rendered context are citable).
 Items older than the window are dropped unless they are the latest value of a series.
 """
 
@@ -99,7 +100,7 @@ def build_bundle(store: EvidenceStore, ticker: str, as_of: date, window_days: in
     items += [i for i in store.index.for_ticker(MACRO, as_of) if i.kind in ("news", "flow", "announcement", "filing") and in_window(i)]
     if ticker in store.signals.tickers():
         items += [card_to_item(c) for c in store.signals.cards(ticker, as_of, limit=MAX_OWN_CARDS, lookback_days=window_days)]
-        items.append(summary_to_item(store.signals.summary(ticker, as_of, store.summary_lookback_days)))
+        items.append(summary_to_item(store.signals.summary(ticker, as_of, window_days)))
     items += [card_to_item(c) for c in store.signals.cards(MACRO, as_of, limit=MAX_MARKET_CARDS, lookback_days=window_days)]
 
     unique: dict[str, EvidenceItem] = {}

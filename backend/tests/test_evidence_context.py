@@ -77,7 +77,7 @@ def test_budget_is_never_exceeded_and_used_tokens_is_the_sum_of_rendered_line_co
         for cpt in (3.0, 4.0):
             sel = select_context(make_bundle(), budget, None, cpt)
             assert sel.used_tokens <= budget
-            assert sel.used_tokens == sum(line_cost(render_line(i), cpt) for i in sel.items) == sum(s.tokens for s in sel.selected)
+            assert sel.used_tokens == sum(line_cost(render_line(i, AS_OF), cpt) for i in sel.items) == sum(s.tokens for s in sel.selected)
             assert len(sel.selected) + len(sel.dropped) == len(make_bundle().items)
     assert select_context(make_bundle(), 0).selected == ()
     with pytest.raises(ValueError):
@@ -129,9 +129,9 @@ def test_bm25_search_helper():
 
 def test_every_line_is_id_date_kind_source_text_on_one_line_and_cards_carry_their_label():
     sel = select_context(make_bundle(), 100000)
-    for line in render_context(sel.items).split("\n"):
+    for line in render_context(sel.items, AS_OF).split("\n"):
         assert LINE.match(line)
-    assert sel.text == render_context(sel.items)
+    assert sel.text == render_context(sel.items, AS_OF)
     lines = {s.item.id: s.line for s in sel.selected}
     assert "reliability supported" in lines["QS-PSX-OGDC-20261028-1"] and "reliability weak" in lines["QS-PSX-OGDC-20261030-2"]
     bare = item("QS-PSX-OGDC-20261029-9", "qual_score", text="no label in the text", source="faithfultrader_scoring", details={"reliability": "weak"})
@@ -173,6 +173,8 @@ def test_every_number_on_a_rendered_line_is_one_of_the_item_s_numbers(store):
         known = list(numeric_fields_of(s.item).values()) + [n.value for n in extract_numbers(s.item.text)]
         body = LINE.match(s.line).group("text")
         for n in extract_numbers(body):
+            if n.duration:                                                              # "[age at as_of ...: 100 days]" is a window, not a value
+                continue
             assert any(math.isclose(abs(n.value), abs(k), rel_tol=0.01, abs_tol=1e-6) for k in known) or n.value in (1.0,), (s.item.id, n.raw)
 
 
@@ -181,3 +183,11 @@ def test_group_of_covers_every_kind_in_a_real_shaped_bundle(store):
     groups = {i.id: group_of(i) for i in bundle.items}
     assert groups[f"OGDC-IND-{LAST}"] == 0 and groups[f"OGDC-PXCTX-{LAST}-20D"] == 1 and groups[f"MACRO-KSE100-{LAST}"] == 2
     assert all(g in range(6) for g in groups.values())
+
+
+def test_macro_lines_say_how_old_the_value_is_at_as_of(store):
+    bundle = build_bundle(store, "OGDC", LAST)
+    lines = {s.item.id: s.line for s in select_context(bundle, 100000).selected}
+    assert f"[age at as_of {LAST}: 100 days]" in lines["MACRO-BRENT-2026-08-03"]                    # the item's own text gives the age on its visible-from date
+    assert "age at as_of" not in lines[f"MACRO-KSE100-{LAST}"]                                      # a value of the as_of day needs no age
+    assert render_line(bundle.items[0]) == render_line(bundle.items[0], None)

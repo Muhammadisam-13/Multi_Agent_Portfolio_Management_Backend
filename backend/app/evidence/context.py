@@ -43,10 +43,17 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def render_line(item: EvidenceItem) -> str:
+MACRO_ID = re.compile(r"^MACRO-[A-Z0-9_]+-(\d{4}-\d{2}-\d{2})$")
+
+
+def render_line(item: EvidenceItem, as_of: date | None = None) -> str:
     """`[id] date | kind | source | text`, one line. The text is followed by the item's named numbers (`values`) unless the text already spells them,
-    by the card's reliability label, and by the source attribution Dawn's permission asks for."""
+    by the card's reliability label, by the age of a macro value at `as_of` (its text gives the age at the date it became visible, not at as_of),
+    and by the source attribution Dawn's permission asks for."""
     text = _flat(item.text)
+    m = MACRO_ID.match(item.id) if as_of is not None and item.kind == "macro" else None
+    if m and (as_of - date.fromisoformat(m.group(1))).days > 0:
+        text += f" [age at as_of {as_of.isoformat()}: {(as_of - date.fromisoformat(m.group(1))).days} days]"
     reliability = (item.details or {}).get("reliability")
     if item.kind == "qual_score" and reliability and f"reliability {reliability}" not in text:
         text += f" [reliability: {reliability}]"
@@ -58,9 +65,9 @@ def render_line(item: EvidenceItem) -> str:
     return f"[{item.id}] {item.date.isoformat()} | {item.kind} | {item.source} | {text}"
 
 
-def render_context(items) -> str:
+def render_context(items, as_of: date | None = None) -> str:
     """The compact numbered text block for the LLM: one `render_line` per item, in the order given."""
-    return "\n".join(render_line(i) for i in items)
+    return "\n".join(render_line(i, as_of) for i in items)
 
 
 def line_cost(line: str, chars_per_token: float = 3.0) -> int:
@@ -162,7 +169,7 @@ def select_context(bundle: EvidenceBundle, budget_tokens: int = 3500, question: 
     dropped: list[Dropped] = []
     used = 0
     for group, item in ordered:
-        line = render_line(item)
+        line = render_line(item, bundle.as_of)
         cost = line_cost(line, chars_per_token)
         if used + cost <= budget_tokens:
             chosen.append(Selected(item, group, line, cost, scores.get(item.id) if question else None))

@@ -24,9 +24,9 @@ For each claim (bull, bear and judge):
 3. A claim is **grounded** if 1 and 2 both hold.
 
 `grounding = grounded_claims / total_claims` (1.0 when there are no claims, but then the judge must abstain).
-Implementation note (Prompt 5, `app/evidence/claims.py`, D33): the matcher also accepts a claim rounded to its own precision ("1.3 %" for 1.3199: `rounded`) and a claim
+Implementation note (Prompt 5, `app/evidence/claims.py`, D33): the matcher also accepts a claim rounded to its own precision ("1.3 %" for 1.3199: `rounded`; a claim with no decimals must also be within 5 %) and a claim
 without a sign for a field of the other sign ("fell 0.19 %" for -0.19: `sign_ignored`, reported as such); cited ids, names with digits ("KSE-100", "RSI(14)") and dates are cut out
-before numbers are read; durations ("20-day", "5 trading days") are listed and not checked; dates in a claim are compared with the item's date, publication day and dates in its details and text.
+before numbers are read; durations ("20-day", "5 trading days") and clock times are listed or ignored, not checked; dates in a claim are compared with the item's date, publication day and dates in its details and text.
 The fields it compares with are `value`, every entry of `values` and the numbers written in the item's text. `QuotedNumber` extraction by the agent itself (above) is unchanged.
 
 Flags: `unknown_id`, `uncited_claim`, `number_mismatch(item_id, quoted, actual)`, `number_without_source`.

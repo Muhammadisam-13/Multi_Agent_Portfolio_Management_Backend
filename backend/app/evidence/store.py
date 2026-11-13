@@ -32,7 +32,7 @@ class EvidenceStoreError(Exception):
 
 class EvidenceStore:
     def __init__(self, items: Sequence[EvidenceItem], signals: SignalStore, snapshot_name: str = "", manifest: dict | None = None,
-                 summary_lookback_days: int = 90):
+                 summary_lookback_days: int = 30):
         self.summary_lookback_days = summary_lookback_days
         self.index = EvidenceIndex(items)
         self.signals = signals
@@ -62,7 +62,10 @@ class EvidenceStore:
             signals = load_store(settings.signals_store, settings.data_dir / "cache" / "signals")
         except SignalStoreError as exc:
             raise EvidenceStoreError(str(exc)) from exc
-        return cls(reader.items, signals, reader.name, reader.manifest, settings.signals_lookback_days)
+        try:
+            return cls(reader.items, signals, reader.name, reader.manifest, settings.bundle_window_days)
+        except DuplicateEvidenceId as exc:
+            raise EvidenceStoreError(f"snapshot {reader.name} and signal store {signals.name} cannot be used together: {exc}") from exc
 
     # --- what the store holds -----------------------------------------------------------
     @property

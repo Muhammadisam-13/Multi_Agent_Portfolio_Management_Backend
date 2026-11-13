@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
 from app.evidence.snapshot import write_snapshot
+from app.schemas import EvidenceItem
 from app.main import create_app
 from tests.evidence_helpers import LAST, snapshot_items
 from tests.signals_helpers import make_settings
@@ -123,3 +124,13 @@ def test_the_api_never_fetches_or_calls_a_model(api, monkeypatch):
     monkeypatch.setattr(llm_pkg, "get_llm", lambda *a, **k: (_ for _ in ()).throw(AssertionError("LLM called")))
     monkeypatch.setattr(client_mod.PoliteClient, "get_text", lambda *a, **k: (_ for _ in ()).throw(AssertionError("fetch")))
     assert api.get("/tickers/OGDC/bundle").status_code == 200 and api.get("/evidence/OGDC-IND-2026-10-23").status_code == 200
+
+
+def test_a_snapshot_whose_item_id_clashes_with_a_card_id_is_a_503_not_a_500(tmp_path):
+    st, store_, _ = build_store(tmp_path / "data" / "cache")
+    st = st.model_copy(update={"data_dir": tmp_path / "data"})
+    card_id = next(iter(store_.card_ids.values()))
+    clash = EvidenceItem(id=card_id, ticker="OGDC", source="s", kind="announcement", date=LAST, text="clash")
+    write_snapshot(snapshot_items() + [clash], tmp_path / "data" / "snapshots" / "syn", meta={})
+    r = client_for(st).get("/tickers/OGDC/bundle")
+    assert r.status_code == 503 and "duplicate evidence id" in r.json()["detail"]

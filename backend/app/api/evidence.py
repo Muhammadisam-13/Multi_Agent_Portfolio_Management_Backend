@@ -31,7 +31,7 @@ def get_evidence_store(request: Request, settings: Settings = Depends(get_settin
     try:
         snap = resolve_snapshot_folder(settings.snapshot_name, settings.data_dir / "snapshots")
         sig = resolve_store(settings.signals_store, settings.data_dir / "cache" / "signals")
-        key = (snap, sig, (snap / "manifest.json").stat().st_mtime_ns, (sig / "manifest.json").stat().st_mtime_ns, settings.signals_lookback_days)
+        key = (snap, sig, (snap / "manifest.json").stat().st_mtime_ns, (sig / "manifest.json").stat().st_mtime_ns, settings.bundle_window_days)
         cache = request.app.state.evidence_cache
         if cache.get("key") != key:
             cache.clear()

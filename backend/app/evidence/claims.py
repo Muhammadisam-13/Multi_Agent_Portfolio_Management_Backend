@@ -3,7 +3,8 @@
 Rules (docs/faithfulness.md, grounding step 2):
   * a number matches a field when |claimed - field| <= tolerance_pct / 100 * max(|field|, 1e-9);
   * thousands separators, "%" and the suffixes k / m / bn / b / million / billion / lakh / crore are normalised first;
-  * rounding is accepted too: "1.3 %" matches a field of 1.3199 because the claim's own precision is one decimal (match = "rounded");
+  * rounding is accepted too: "1.3 %" matches a field of 1.3199 because the claim's own precision is one decimal (match = "rounded"), but a claim with no
+    decimals must also be within 5 % of the field, so "0", "1" or "5" do not match any field that happens to round to them;
   * a claimed number without a sign may match a field of the opposite sign ("fell 2.3 %" against -2.3): match = "sign_ignored", reported, not hidden;
   * the fields are the item's `value`, every entry of its `values`, and the numbers written in its text.
 
@@ -25,11 +26,13 @@ _MONTHS["sept"] = 9
 
 _ID = re.compile(r"\b[A-Z][A-Z0-9]+(?:-[A-Za-z0-9]+)+\b")                 # QS-PSX-OGDC-20261030-1, OGDC-PRICE-2026-11-11, KSE-100, MACRO-NEWS-72a18f3023
 _NAME_WITH_DIGITS = re.compile(r"\b[A-Z]{2,}(?:\(\d+\)|\d+\b)")             # RSI(14), ATR(14), SMA20, KSE100
+_TIME = re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AaPp][Mm])?")                      # 12:32:26, 2:18 PM: clock times are not values
 _ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _DMY = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b")
 _MDY = re.compile(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b")
 _NUM = re.compile(r"(?<![\w.])([+\-−]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(%|percent|per cent|k|m|bn|b|million|billion|lakh|crore)(?![\w]))?", re.I)
 _DURATION = re.compile(r"^\s*-?\s*(?:day|days|week|weeks|month|months|year|years|session|sessions|trading[- ]days?|d)\b", re.I)
+ROUNDING_CAP_PCT = 5.0
 _SCALE = {"k": 1e3, "m": 1e6, "million": 1e6, "bn": 1e9, "b": 1e9, "billion": 1e9, "lakh": 1e5, "crore": 1e7}
 
 
@@ -71,6 +74,11 @@ class ClaimCheck:
         return all(n.ok or n.skipped for n in self.numbers) and all(d.ok for d in self.dates)
 
     @property
+    def loose(self) -> list[NumberCheck]:
+        """Matches that needed rounding or ignored a sign: ok, but weaker than an exact or within-tolerance match (Prompt 7 may count them)."""
+        return [n for n in self.numbers if n.ok and n.match in ("rounded", "sign_ignored")]
+
+    @property
     def mismatches(self) -> list[NumberCheck | DateCheck]:
         return [n for n in self.numbers if not (n.ok or n.skipped)] + [d for d in self.dates if not d.ok]
 
@@ -106,7 +114,7 @@ def _strip_dates(text: str) -> str:
 
 def extract_numbers(text: str) -> list[ClaimNumber]:
     """Numbers in `text` after ids, names with digits and dates are cut out."""
-    clean = _strip_dates(_blank(_NAME_WITH_DIGITS, _blank(_ID, text)))
+    clean = _strip_dates(_blank(_TIME, _blank(_NAME_WITH_DIGITS, _blank(_ID, text))))
     out: list[ClaimNumber] = []
     for m in _NUM.finditer(clean):
         sign, whole, frac, suffix = m.group(1), m.group(2), m.group(3) or "", (m.group(4) or "").lower()
@@ -135,7 +143,7 @@ def numeric_fields_of(item: EvidenceItem) -> dict[str, float]:
 
 
 def text_numbers_of(item: EvidenceItem) -> list[float]:
-    return [n.value for n in extract_numbers(item.text)]
+    return [n.value for n in extract_numbers(item.text) if not n.duration]       # "1-day", "20-day": windows, not values
 
 
 def item_dates(item: EvidenceItem) -> dict[str, date]:
@@ -159,9 +167,9 @@ def _match(n: ClaimNumber, field: float, tol: float) -> str | None:
         return "exact"
     if abs(q - field) <= tol / 100 * max(abs(field), 1e-9):
         return "tolerance"
-    if round(field, n.decimals) == q:
+    if round(field, n.decimals) == q and (n.decimals >= 1 or abs(q - field) <= ROUNDING_CAP_PCT / 100 * abs(field)):
         return "rounded"
-    if not n.signed and (abs(q - abs(field)) <= tol / 100 * max(abs(field), 1e-9) or round(abs(field), n.decimals) == q):
+    if not n.signed and field < 0 and _match(n, -field, tol):          # the same rules against the field's magnitude
         return "sign_ignored"
     return None
 
