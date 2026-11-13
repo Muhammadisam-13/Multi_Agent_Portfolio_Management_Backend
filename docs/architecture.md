@@ -182,6 +182,36 @@ As-of semantics everywhere: `as_of = D` means after the PSX close on D (Pakistan
 | `signals/usefulness.py`, `build.py` | IC report; the build CLI |
 | `api/signals.py` | the three endpoints |
 
+## Evidence store, as-of bundles and context (`app/evidence`, D33)
+
+```
+ frozen snapshot (SnapshotReader, hash checked)        signal store (SignalStore: events, returns, card ids)
+        |  prices, indicators, macro, announcements, filings, news, tone       |  cards / summary / calibration are built FOR an as_of
+        v                                                                      v
+  EvidenceIndex  (id, ticker and date indexes; duplicate ids = error)   +   card ids, QSUM-... and ...-PXCTX-... ids (derived on request)
+        \______________________  EvidenceStore.get(id, as_of) / exists(id)  ______________________/
+                                   |
+  build_bundle(store, ticker, as_of, window_days=30, price_days=20)  ->  EvidenceBundle (refuses later dates and other tickers)
+        latest indicator | 20-day price context (one item) | announcements, filings, news of the window | KSE-100, sector index, USD/PKR, global series
+        (each with its lag and age) | latest tone per series | cards of the window | daily qualitative summary
+                                   |
+  select_context(bundle, budget_tokens=3500, question=None)  ->  ContextSelection (used tokens, every dropped item with its reason)
+        priority: indicator, price context, market, summary, supported cards, then the rest (BM25 to the question, weight, recency)
+                                   |
+  render_context(items)  ->  one line per item:  [id] date | kind | source | text   (+ named numbers, reliability label, "Source: Dawn")
+```
+
+| File | Role |
+|---|---|
+| `evidence/index.py` | `EvidenceIndex`: `get`, `exists`, `numeric_fields`, `date`, `text_numbers`, `dates_of`, ticker and date lookups; wraps a bundle for the grounding checks (`from_bundle`) |
+| `evidence/store.py` | `EvidenceStore` (snapshot + signal store, `fingerprint`, `get(id, as_of)`); `EvidenceStoreError` (becomes the API's 503 text) |
+| `evidence/bundle.py` | `build_bundle`, `price_context_item`, the sector-index map |
+| `evidence/context.py` | `select_context`, `render_line`, `render_context`, `line_cost` |
+| `evidence/search.py` | BM25 (`rank_bm25`), copied and adapted |
+| `evidence/claims.py` | numbers and dates in a claim against the cited item (written now, used by Prompt 7) |
+| `evidence/attribution.py` | attribution lines a source's permission asks for ("Source: Dawn") |
+| `api/evidence.py` | `GET /tickers/{t}/bundle?as_of=&budget=&question=`, `GET /evidence/{id}?as_of=`: 404 unknown ticker or id, 422 bad date or budget, 503 snapshot or signal store not usable |
+
 ## Separate testkit (not part of the app)
 
 `testkit/` compares the app's suggestions with plain chat models (Claude, ChatGPT) given the same holdings, money and

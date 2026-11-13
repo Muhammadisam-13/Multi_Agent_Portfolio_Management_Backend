@@ -104,6 +104,12 @@ class Settings(BaseSettings):
     signals_lookback_days: int = Field(90, ge=1)         # cards older than this (calendar days) leave the daily summary
     signals_store: str = ""                              # signal store the API serves (data/cache/signals/<name>); empty = newest
 
+    # --- evidence store, as-of bundles and context selection (Prompt 5, D33) ---
+    context_budget_tokens: int = Field(3500, ge=1)       # default token budget of select_context (the rendered lines are costed)
+    context_chars_per_token: float = Field(3.0, gt=0)    # token estimate = characters / this (3 = pessimistic for number-heavy text)
+    bundle_window_days: int = Field(30, ge=1)            # announcements, news, tone and cards older than this (calendar days) are left out of a bundle
+    price_context_days: int = Field(20, ge=1)            # trading days in the one compact price-context item
+
     # --- storage and web ---
     data_dir: Path = REPO_ROOT / "data"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"])

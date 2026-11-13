@@ -2,30 +2,19 @@
 
 ## Handoff
 
-- **Status:** Prompt 4b (qualitative scoring, event-study calibration, signal cards) done and committed; next: **Prompt 5**. Still **your decisions**: (1) PSX's Terms of Use forbid robots and
-  database building; 4b added a 459-request announcement backfill under the same D3/D7 exception (D29, D30): ask marketdatarequest@psx.com.pk or switch PSX off; (2) Dawn's republication clause
-  now also covers 200-character quotes on cards; (3) the D27 points (VIX, SBP, EIA `CONTACT_EMAIL`); (4) the D28 price-limit schedule; (5) every D30 assumption (half-lives, credibility,
-  thresholds, the 13:00 close cutoff, the 20-case rule).
-- **Current prompt:** none in progress. Commits: `feat: qualitative scoring, event study calibration and signal cards` and `fix: look-ahead leaks found in the final review of the signal cards`.
-- **Done (4b):** `app/data/qual/scoring/` (events, numbers, lexicon, llm_rubric, finbert stub, context, pipeline, models), `app/signals/` (event_study, cards, store, usefulness, build),
-  `app/data/qual/{backfill,history,collect_daily}.py`, `app/api/signals.py`; `load_cached(max_age_hours=)`, `PageCache.copies()`, announcements `by_year`, news items carry `fetched_utc`, registry `quote_chars`;
-  settings `QUAL_LLM_*`, `QUAL_LM_PATH`, `QUAL_FINBERT`, `QUAL_CLOSE_CUTOFF_PKT`, `QUAL_HALF_LIFE_DAYS`, `QUAL_CREDIBILITY`, `SIGNALS_*`. Live: backfill of 25 tickers (459 requests, no refusal,
-  14,369 announcements from 2012); store `data/cache/signals/sig-2026-11-12` (9,966 scored events, 9,201 with abnormal returns); LLM 8 calls, 21,882 tokens (Groq gpt-oss-120b).
-- **Half-done:** nothing. **Not done:** FinBERT (interface only); Loughran-McDonald never run with the real file; no IC for news (one day of news history); results beat / miss buckets all under 20
-  cases (the PSX results table holds about six months); year-ago EPS comparisons almost never possible; ENGRO's old-symbol history not fetched (ENGROH starts 2025-01-06); no PSX hours check
-  behind the 13:00 cutoff; dividends not price-adjusted in the event study; the daily collection was not run live (it is a command for you); frontend untouched.
-- **Files touched:** see the commit. New: `app/data/qual/scoring/*`, `app/signals/*`, `app/data/qual/{backfill,history,collect_daily}.py`, `app/api/signals.py`, `tests/test_scoring_rules.py`,
-  `tests/test_scoring_llm.py`, `tests/test_signals_event_study.py`, `tests/test_signals_cards.py`, `tests/test_qual_history.py`, `tests/signals_helpers.py`, `docs/signal-usefulness.md`; edits:
-  `core/config.py`, `.env.example`, `data/fetch/cache.py`, `data/qual/{psx_announcements,news_rss,registry}.py`, `main.py`, `tests/test_config.py` (safe-defaults list), docs.
-- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (592 passed). Build the store (cache only; `--llm` spends tokens within the budget):
-  `cd backend; python -m app.signals.build --name sig-<date> --tickers-file app/data/universe.json --start 2016-11-11 --end <date> [--llm] [--usefulness-report ..\docs\signal-usefulness.md]`.
-  Daily collection: `python -m app.data.qual.collect_daily --live`. Backfill (resumable): `python -m app.data.qual.backfill --tickers-file app/data/universe.json --from-year 2012 --live`.
-  The API serves the newest store in `data/cache/signals` (or `SIGNALS_STORE`).
-- **Known problems:** 1,084 titles no rule matches (mostly "Material Information") stay `other` by default and are out of the calibration; company-name-only titles are `other` by rule; insider and management
-  events have a constant signal (no IC); `rumour_or_opinion` 1-day interval excludes zero (n = 48, likely chance among many tests); the daily-score IC interval is too narrow (overlapping windows);
-  card ids are stable only through `data/cache/signals/card_ids.json` (delete it and ids are renumbered); the daily summary item (`summary_to_item`) exists but no endpoint returns it as an item yet; Starlette `httpx` warning and the 8 npm advisories remain.
-- **Exact next step:** Prompt 5: read this block, `CLAUDE.md`, `docs/qual-quantization.md`, `docs/signal-usefulness.md`, D30; agents read `SignalStore.cards(ticker, as_of)` through `card_to_item`, and
-  `summary_to_item(SignalStore.summary(ticker, as_of))`, into an `EvidenceBundle` and cite their ids; first decide with the user the PSX and Dawn points above.
+- **Status:** Prompt 5 (evidence store, as-of bundles, context selection, claim matcher) done and committed; next: **Prompt 6** (the bull / bear / judge debate). Commits of this prompt, in order: `fix: card reliability label, Dawn attribution, NeurIPS 2025 reference`,
+  `docs: record PSX and Dawn permissions as relayed, limits of use`, `feat: evidence store, as-of bundles and context selection`. Still **your decisions / to do**: (1) paste the **exact wording** of the PSX and Dawn emails, the Dawn date and the supervisor's name into `docs/permissions.md`
+  (it holds my paraphrase "as relayed"); (2) the D27 points (VIX, SBP, EIA `CONTACT_EMAIL`); (3) the D28 price-limit schedule; (4) every D30 and D33 assumption (half-lives, credibility, thresholds, the 13:00 cutoff, the 20-case rule, the 30-day window, 3,500 tokens, 3 characters per token, the sector-index map); (5) D31: the label rule is applied as written (`rumour_or_opinion` at 1 day comes out `supported`).
+- **Current prompt:** none in progress.
+- **Done (Prompt 5):** `app/evidence/{index,store,bundle,context,search,claims,attribution}.py`, `app/api/evidence.py` (`GET /tickers/{t}/bundle`, `GET /evidence/{id}`), settings `CONTEXT_BUDGET_TOKENS`, `CONTEXT_CHARS_PER_TOKEN`, `BUNDLE_WINDOW_DAYS`, `PRICE_CONTEXT_DAYS`; `reliability` and `attribution` on signal cards (D31);
+  `docs/permissions.md`, D31, D32, D33; "Limits of use" in the README; the NeurIPS reference.
+- **Half-done:** nothing. **Not done:** no UI evidence view (so "Source: Dawn" is in the API, the item text and the rendered context, not in a screen); the claim matcher is not wired into a grounding check (Prompt 7); no agent uses the context yet; retrieval gold sets and metrics not copied;
+  no snapshot holds raw announcements before 2026-10-13 (the qualitative cache is keyed to 30-day windows; cards cover the history); `qual-5tickers-2026-11` (the default) has 5 tickers, `psx-12m-2026-11` has 25 tickers but no qualitative items, and snapshots cannot be merged (duplicate ids): build one 25-ticker snapshot with `--qual --live` when you want both.
+- **Files touched:** new `app/evidence/{index,store,bundle,context,search,claims,attribution}.py`, `app/api/evidence.py`, `tests/{evidence_helpers,test_evidence_bundle,test_evidence_context,test_evidence_claims,test_evidence_real,test_api_evidence,test_card_reliability}.py`, `docs/permissions.md`; edits: `app/signals/cards.py`,
+  `app/data/qual/{registry,news_rss,backfill}.py`, `app/core/config.py`, `app/main.py`, `.env.example`, `requirements.txt` (`rank_bm25==0.2.2`), `tests/test_config.py` (safe-defaults list), `tests/test_qual_news.py` (the Dawn text now ends with its attribution), docs.
+- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (666 passed; 5 read the git-ignored real data and skip without it). A bundle: start the server and open `GET /tickers/OGDC/bundle?as_of=2026-10-30&budget=3500`.
+- **Known problems:** every real card is `weak` so far (no `supported` card in the two demo bundles); the real indicator line costs about 200 tokens, so budgets under about 250 can skip it; USD/PKR is missing from a snapshot built for a date range other than the cached one; the Starlette `httpx` warning and the 8 npm advisories remain; the 4b known problems (see the Prompt 4b log) are unchanged.
+- **Exact next step:** Prompt 6: read this block, `CLAUDE.md`, `docs/faithfulness.md`, D31 to D33; the agents get `render_context(select_context(build_bundle(store, ticker, as_of), budget, question).items)`, cite ids shown in it, are told `weak` / `no_history` cards are evidence of what happened, never of a direction, and every claim is later checked with `EvidenceIndex.from_bundle(bundle)` and `check_claim`.
 
 ---
 
@@ -179,3 +168,19 @@
 - Found by the advisor's final leak review and fixed in a follow-up commit: a later results row could make an earlier "Financial Results" announcement a repeat (forward novelty);
   LLM answers depended on the build date (items left the 45-day window and lost their cached answer); PSX's "REVOKED" / "REVISED" tags, added after posting, were inside 128 scored titles;
   event flags carried run-specific text. After the fixes, stores truncated to 2026-10-28 and 2020-06-30 give the same cards (9,724 and 2,904, ids included), summaries and calibration as the full store.
+
+
+### Prompt 5: evidence store, as-of bundles, context selection (2026-11-13)
+
+**Done**
+- First, three fixes in their own commit: `reliability` (supported / weak / no_history) and `reliability_by_horizon` on every signal card, "Source: Dawn" on Dawn cards and new Dawn items, the NeurIPS 2025 reference (D31). Then the permissions record (`docs/permissions.md`, D32, README "Limits of use", registry and docs wording).
+- `EvidenceIndex` / `EvidenceStore`, `build_bundle`, `select_context`, `render_context`, BM25 search, the claim matcher, two API endpoints, settings, docs (D33), reuse map.
+- Advisor consulted before the design (snapshot choice, read-time derived items, truncated-store look-ahead test, rendered-line cost, reliability edge cases, matcher normalisation, housekeeping).
+
+**Not done**: see the Handoff block.
+
+**How checked**
+- `python -m pytest` in `backend/`: 666 passed (605 earlier + 61 new). Earlier tests changed: `test_config.py` (safe-defaults list, four new names), `test_qual_news.py` (Dawn text ends with its attribution).
+- Look-ahead: for five seeded random dates, bundles and renderings from the full synthetic store equal those from a store built with nothing later (cards, summary, price context, series); a calibration for another date is refused by `build_card` (a deliberate leak made the test fail). Real data: OGDC as of 2026-10-30 and 2026-10-20 have no later items and no other tickers, and every id resolves to the same item through the store.
+- API tests on synthetic data (200 / 404 / 422 / 503, no look-ahead, nothing fetches or calls a model); real-data renders for OGDC as of 2026-10-30 (default snapshot) and 2025-06-30 (a 25-ticker snapshot built cache-only outside the repo): see D33.
+- Bugs found on the way: a date inside a cited id was read as a claimed date; the tone series were reduced to one item instead of one per series; greedy fill can keep a short line while skipping a long, higher-priority one (documented in D33, not a bug).

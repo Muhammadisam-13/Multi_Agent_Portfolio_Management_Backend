@@ -14,7 +14,9 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "QUAL_LLM_MAX_CALLS": "10", "QUAL_LLM_MAX_TOKENS": "40000", "QUAL_LLM_BATCH_SIZE": "8",
                        "QUAL_LLM_MAX_OUTPUT_TOKENS": "2400", "QUAL_LLM_RECENT_DAYS": "45", "QUAL_FINBERT": "false",
                        "QUAL_CLOSE_CUTOFF_PKT": "13:00", "SIGNALS_MIN_CASES": "20", "SIGNALS_BOOTSTRAP_DRAWS": "2000",
-                       "SIGNALS_LOOKBACK_DAYS": "90"}
+                       "SIGNALS_LOOKBACK_DAYS": "90",
+                       # Prompt 5 evidence bundles (D33)
+                       "CONTEXT_BUDGET_TOKENS": "3500", "CONTEXT_CHARS_PER_TOKEN": "3.0", "BUNDLE_WINDOW_DAYS": "30", "PRICE_CONTEXT_DAYS": "20"}
 
 
 def read_example() -> dict[str, str]:
