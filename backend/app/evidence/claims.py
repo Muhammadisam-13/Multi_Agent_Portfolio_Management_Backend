@@ -123,8 +123,14 @@ def _strip_dates(text: str) -> str:
 
 def extract_numbers(text: str) -> list[ClaimNumber]:
     """Numbers in `text` after ids, names with digits and dates are cut out."""
+    return [n for n, _, _ in extract_numbers_located(text)]
+
+
+def extract_numbers_located(text: str) -> list[tuple[ClaimNumber, int, int]]:
+    """Like `extract_numbers`, with each number's span (start, end) in `normalise_text(text)` (same length as `text`, so the spans index either).
+    Prompt 7b: the numeric-role check needs to know which words stand next to a number."""
     clean = _strip_dates(_blank(_TIME, _blank(_NAME_WITH_DIGITS, _blank(_ID, normalise_text(text)))))
-    out: list[ClaimNumber] = []
+    out: list[tuple[ClaimNumber, int, int]] = []
     for m in _NUM.finditer(clean):
         sign, whole, frac, suffix = m.group(1), m.group(2), m.group(3) or "", (m.group(4) or "").lower()
         before = clean[max(0, m.start() - 2):m.start()]
@@ -136,8 +142,10 @@ def extract_numbers(text: str) -> list[ClaimNumber]:
             value *= _SCALE[suffix]
         negative = sign in ("-", "−")
         duration = not suffix and bool(_DURATION.match(clean[m.end():m.end() + 16]))
-        out.append(ClaimNumber(raw=m.group(0).strip(), value=-value if negative else value, signed=bool(sign),
-                               decimals=len(frac) - 1 if frac else 0, percent=percent, duration=duration))
+        raw = m.group(0)
+        out.append((ClaimNumber(raw=raw.strip(), value=-value if negative else value, signed=bool(sign),
+                                decimals=len(frac) - 1 if frac else 0, percent=percent, duration=duration),
+                    m.start(), m.start() + len(raw.rstrip())))
     return out
 
 
