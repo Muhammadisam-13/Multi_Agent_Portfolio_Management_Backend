@@ -21,8 +21,9 @@
                      debate  (app/agents): bull ⇄ bear (rebuttals) → judge → Prediction per ticker
                                               │
                                               ▼
-                     faithfulness layer  (app/faithfulness): grounding, flip, alignment, consistency
-                          below thresholds → retry once with feedback → lower confidence or abstain
+                     faithfulness layer  (app/faithfulness): grounding (L0 + L1), alignment, decision rules, consistency (L2), flip (L2)
+                          composite = weakest available score → retry once with feedback → lower confidence or abstain; never raise
+                          one run keeps plain_prediction AND final_prediction
                                               │
                                               ▼
                      portfolio builder  (app/portfolio): user profile + predictions →
@@ -45,7 +46,7 @@
 | As-of bundle | `app/evidence` | ticker, as_of | `EvidenceBundle` | no look-ahead, ticker isolation (enforced in `app/schemas.py`) |
 | Qualitative scoring | `app/data/qual/scoring`, `app/signals` | qual items, cached prices | signal cards (`kind="qual_score"`), daily summary, calibration | agents never see unscored qual text; expected moves from `calibration(as_of)` only |
 | Debate | `app/agents` | signal cards + quant items | bull, bear, judge outputs, `Prediction` | cite only ids in the bundle |
-| Faithfulness | `app/faithfulness` | debate transcript + bundle | four scores, flags | thresholds in `Settings` |
+| Faithfulness | `app/faithfulness` | a finished run + the context it saw | report: scores with `available` flags, issues, retry, both predictions | weakest-link composite; every threshold in `Settings`; never raises confidence (D36) |
 | Portfolio | `app/portfolio` | user profile, holdings, predictions | orders and portfolio forecast | PSX lots, fees, max loss per trade / day, Shariah and sector filters |
 | API | `app/api` | HTTP | JSON | every number dated and sourced |
 | UI | `frontend/` | API | screens | AI warning on entry and every suggestion |
@@ -240,6 +241,38 @@ As-of semantics everywhere: `as_of = D` means after the PSX close on D (Pakistan
 
 Failures never raise out of `run_debate`: the run comes back (and is stored) with `status="failed"`, `error`, `error_kind` (`quota_exhausted`, `rate_limited`, `provider_unreachable`, `auth_error`,
 `model_not_found`, `invalid_output`, `unavailable`, `internal_error`), `failed_step` and the steps that finished. `LLMMeta` and `InvalidOutput` now carry the raw model text so a stored run can show it.
+
+## The faithfulness layer (`app/faithfulness`, D36, `docs/faithfulness.md`)
+
+```
+ DebateRun (status ok) + DebateContext (the exact ids shown)
+        |
+        v   level L0 | L1 | L2  (FAITH_LEVEL, or per request)
+  grounding.py   L0: every cited id in the shown set (reason named via the store), numbers and dates match (app/evidence/claims.py), numbers_used, weak cards not for a
+                     direction, assumptions = 0, the judge's move and range against the base-rate band        L1: ONE batched claim-support call (prompts/claim_support.md)
+  alignment.py   L0: coverage (one verdict per claim) x consistency (verdict ids, accepted-on-unsupported, decisive ids raised by a side, rebuttal targets)
+  decision.py    L0: 8 rules on the decision                                     L2: k judge reruns (rerun 1 identical with the cache bypassed; then shuffled + paraphrased)
+  flip.py        L2: remove the decisive ids (+ claims resting only on them), re-select, re-run the judge; control removes as many uncited tokens
+        |
+        v   report.py: CheckResult {score | None, available, method, definition, issues(code, role, claim id, evidence id, reason, severity), details, tokens}
+  composite = min(available scores)  ->  pipeline.py: < FAITH_RETRY_THRESHOLD: retry the failing role once with the itemised feedback (rerun_agent / rerun_judge),
+        re-check, keep the better answer; still below: confidence = min(confidence, composite); < FAITH_ABSTAIN_THRESHOLD: hold; never above the plain confidence
+        |
+        v   run.plain_prediction (= run.prediction, untouched), run.final_prediction, run.faithfulness (FaithfulnessReport: checks, composite, weakest, retry, actions, calls, tokens, notes, error)
+  POST /debate {faithful, level}  ·  GET /debate/{id}/faithfulness  ·  python -m app.agents.run_debate [--plain] [--level]  ·  python -m app.faithfulness.apply --run-id (stored runs, --copy)
+  python -m app.faithfulness.selftest (fault injection at L0)  ·  python -m app.faithfulness.label_check (20 hand-labelled claims vs L1, one real call)
+```
+
+| File | Role |
+|---|---|
+| `faithfulness/report.py` | `Issue`, `GroundingRow`, `CallRecord`, `CheckResult`, `RetryRecord`, `FaithfulnessReport`, `composite_of` (weakest link), `render_report`; depends on `app.schemas` only |
+| `faithfulness/grounding.py` | L0 claim statuses and the judge's row; L1 `ClaimSupportBatch` schema, prompt, batched call with an in-run cache |
+| `faithfulness/alignment.py`, `decision.py`, `flip.py` | the other checks; `without_cache`, `consistency_score`, `reduced_context`, `reduced_arguments`, `changed` |
+| `faithfulness/pipeline.py` | `run_checks`, `failing_role`, `feedback_for`, `apply_policy`, `apply_layer` (any ok run + its context), `run_faithful_debate`, `context_matches` |
+| `faithfulness/apply.py`, `selftest.py`, `label_check.py` | the three commands above |
+| `faithfulness/prompts/claim_support.md` | the versioned L1 template (`claim-support-v1-2026-11-13`), hashed like the debate prompts |
+| `agents/debate.py` (hooks) | `agent_prompt(feedback, previous)`, `judge_prompt(variant)`, `rerun_judge(variant)`, `rerun_agent`, `scratch_run`, `run_debate(ctx=...)`; the plain text is unchanged without these arguments |
+| `agents/schemas.py`, `agents/storage.py`, `db.py` | `ClaimKind` + `assumption`; `plain_prediction`, `final_prediction`, `faithfulness` on the run; five columns, added to an existing database by `add_missing_columns` |
 
 ## Separate testkit (not part of the app)
 
