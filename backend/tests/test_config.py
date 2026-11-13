@@ -16,7 +16,8 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "QUAL_CLOSE_CUTOFF_PKT": "13:00", "SIGNALS_MIN_CASES": "20", "SIGNALS_BOOTSTRAP_DRAWS": "2000",
                        "SIGNALS_LOOKBACK_DAYS": "90",
                        # Prompt 5 evidence bundles (D33)
-                       "CONTEXT_BUDGET_TOKENS": "3500", "CONTEXT_CHARS_PER_TOKEN": "3.0", "BUNDLE_WINDOW_DAYS": "30", "PRICE_CONTEXT_DAYS": "20"}
+                       "CONTEXT_BUDGET_TOKENS": "3500", "CONTEXT_CHARS_PER_TOKEN": "3.0", "BUNDLE_WINDOW_DAYS": "30", "PRICE_CONTEXT_DAYS": "20",
+                       "SNAPSHOT_NAME": "psx-full-2026-11"}
 
 
 def read_example() -> dict[str, str]:
