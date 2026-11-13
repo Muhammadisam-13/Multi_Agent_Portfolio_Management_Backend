@@ -17,7 +17,8 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "SIGNALS_LOOKBACK_DAYS": "90",
                        # Prompt 5 evidence bundles (D33)
                        "CONTEXT_BUDGET_TOKENS": "3500", "CONTEXT_CHARS_PER_TOKEN": "3.0", "BUNDLE_WINDOW_DAYS": "30", "PRICE_CONTEXT_DAYS": "20",
-                       "SNAPSHOT_NAME": "psx-full-2026-11"}
+                       # Prompt 6 debate (D35) and the combined snapshot the API serves by default (D34)
+                       "DEBATE_CONTEXT_BUDGET": "2200", "DEBATE_ROUNDS": "1", "DEBATE_MAX_OUTPUT_TOKENS": "4000", "SNAPSHOT_NAME": "psx-full-2026-11"}
 
 
 def read_example() -> dict[str, str]:

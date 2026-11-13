@@ -110,7 +110,13 @@ class Settings(BaseSettings):
     bundle_window_days: int = Field(30, ge=1)            # announcements, news, tone and cards older than this (calendar days) are left out of a bundle
     price_context_days: int = Field(20, ge=1)            # trading days in the one compact price-context item
 
+    # --- the plain bull / bear / judge debate (Prompt 6, D35) ---
+    debate_context_budget: int = Field(2200, ge=1)       # tokens of evidence shown to each agent (free tiers limit tokens per minute and per day)
+    debate_rounds: int = Field(1, ge=1, le=2)            # 1 = bull and bear once, then the judge; 2 adds one rebuttal round (more tokens)
+    debate_max_output_tokens: int = Field(4000, ge=1)    # answer size asked of the model in a debate (a reasoning model thinks first: gpt-oss-120b needed about 3,500 for a judge answer)
+
     # --- storage and web ---
+    database_url: str = ""                               # empty = SQLite file data/faithful_trader.db (git-ignored); runs of the debate are stored there
     data_dir: Path = REPO_ROOT / "data"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"])
 

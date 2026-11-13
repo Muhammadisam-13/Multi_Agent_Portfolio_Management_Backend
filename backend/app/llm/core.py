@@ -169,11 +169,13 @@ class StructuredClient(ABC):
         prompt_tokens: int | None = None
         completion_tokens: int | None = None
         problem = ""
+        raws: list[str] = []
         for attempt in (1, 2):
             note = RETRY_NOTE.format(problem=problem) if attempt == 2 else ""
             reply = self._budgeted_call(system, user + note, schema)
             prompt_tokens = _add(prompt_tokens, reply.prompt_tokens)
             completion_tokens = _add(completion_tokens, reply.completion_tokens)
+            raws.append(reply.text)
             try:
                 parsed = schema.model_validate_json(extract_json(reply.text))
             except ValidationError as exc:
@@ -182,10 +184,11 @@ class StructuredClient(ABC):
                     problem += " (the reply was cut off at the token limit)"
                 continue
             meta = LLMMeta(self.provider, self.model, prompt_tokens, completion_tokens,
-                           round((time.perf_counter() - started) * 1000, 1), attempt)
+                           round((time.perf_counter() - started) * 1000, 1), attempt, raw_text=reply.text)
             return LLMResult(parsed, meta)
         raise InvalidOutput(f"Model '{self.model}' at {self.provider} did not return JSON matching {schema.__name__} "
-                            f"after 2 attempts (last problem: {self._m(problem)}).", self.provider)
+                            f"after 2 attempts (last problem: {self._m(problem)}).", self.provider, [self._m(r) for r in raws],
+                            prompt_tokens, completion_tokens)
 
     def _budgeted_call(self, system: str, user: str, schema: type[BaseModel]) -> RawReply:
         """One model answer inside the budgets: daily quota check, wait for the per-minute token budget, then record usage."""

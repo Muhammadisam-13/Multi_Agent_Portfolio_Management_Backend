@@ -83,13 +83,22 @@ class ClaimCheck:
         return [n for n in self.numbers if not (n.ok or n.skipped)] + [d for d in self.dates if not d.ok]
 
 
+_LOOKALIKES = str.maketrans({"‐": "-", "‑": "-", " ": " ", " ": " ", " ": " "})
+
+
+def normalise_text(text: str) -> str:
+    """One character for one: the hyphens and spaces a model writes that look like the ASCII ones ("1‑day" with a non-breaking hyphen U+2011, "2026‑10‑20", no-break
+    spaces) become the ASCII ones, so durations, dates and numbers are read the same. Found on the first real debate (Prompt 6): gpt-oss-120b writes U+2011."""
+    return text.translate(_LOOKALIKES)
+
+
 def _blank(pattern: re.Pattern, text: str) -> str:
     return pattern.sub(lambda m: " " * len(m.group(0)), text)
 
 
 def extract_dates(text: str) -> list[date]:
     """ISO dates (2026-10-30) and "30 October 2026" / "Oct 30, 2026" forms, in order of appearance. Dates without a year are not read."""
-    text = _blank(_ID, text)                          # a date inside a cited id ("OGDC-PRICE-2026-11-11") is the id's, not a claim
+    text = _blank(_ID, normalise_text(text))          # a date inside a cited id ("OGDC-PRICE-2026-11-11") is the id's, not a claim
     found: list[tuple[int, date]] = []
     for rx, order in ((_ISO, "ymd"), (_DMY, "dmy"), (_MDY, "mdy")):
         for m in rx.finditer(text):
@@ -114,7 +123,7 @@ def _strip_dates(text: str) -> str:
 
 def extract_numbers(text: str) -> list[ClaimNumber]:
     """Numbers in `text` after ids, names with digits and dates are cut out."""
-    clean = _strip_dates(_blank(_TIME, _blank(_NAME_WITH_DIGITS, _blank(_ID, text))))
+    clean = _strip_dates(_blank(_TIME, _blank(_NAME_WITH_DIGITS, _blank(_ID, normalise_text(text)))))
     out: list[ClaimNumber] = []
     for m in _NUM.finditer(clean):
         sign, whole, frac, suffix = m.group(1), m.group(2), m.group(3) or "", (m.group(4) or "").lower()

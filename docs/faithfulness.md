@@ -87,3 +87,21 @@ Thresholds (defaults in `Settings`, tune only from testkit results): `faith_grou
 `faith_number_tolerance_pct = 1.0`.
 
 Every pick in the UI shows the four scores, their flags, and whether a retry or abstention happened.
+
+## Where each check attaches to the plain debate (Prompt 6, `app/agents`, D35)
+
+The plain debate checks the **schema only** (`app/agents/schemas.py`); everything below is added around it, without rewriting it. A stored run (`DebateRun`, table `debate_runs`)
+holds every input the checks need, so a check can also be run later on a stored run. Names changed from the sketch at the top of this file: the judge's `addressed_claim_ids` is the
+set of `claim_verdicts[].claim_id`, its `reasoning_scores` are `bull_score / 10` and `bear_score / 10` (`bull_strength`, `bear_strength`), a `QuotedNumber` is `{value, unit, item_id}` in `Claim.numbers_used`,
+and a claim's `cited_ids` is `Claim.evidence_ids`. Claim ids are unique across sides (B1.. bull, R1.. bear; the rebuttal round continues at B6 / R6) and `Claim.rebuts` lists the opponent ids a rebuttal answers.
+
+| Check | Attaches at | Uses |
+|---|---|---|
+| **a. Grounding** | after `run_debate`, on `run.bull`, `run.bear`, `run.bull_rebuttal`, `run.bear_rebuttal` and the judge's `claim_verdicts` / `decisive_evidence_ids` | `ctx = build_debate_context(...)` (same store, as_of, horizon, question) gives `ctx.bundle`, `ctx.selection` and `ctx.ids`; `EvidenceIndex.from_bundle(ctx.bundle)` and `check_claim(claim.text, claim.evidence_ids, ...)` (`app/evidence/claims.py`). **Only ids in `ctx.ids` were shown**, so a bundle id that the budget cut counts as `unknown_id` for the agent (the judge prompt already lists such ids as "not in the evidence set": `JudgePrompt.not_in_evidence`). `run.flags` already carries `claims_cite_ids_not_in_context` and `claims_without_citation` (a cheap preview, not the score) |
+| **b. Flip** | a new function that calls `rerun_judge(llm, reduced_ctx, reduced_arguments)` | the decisive ids are `run.judge.decisive_evidence_ids`; build the reduced context with `dataclasses.replace(ctx, bundle=<EvidenceBundle without those items>, selection=select_context(<that bundle>, budget, question, chars_per_token, horizon))`; the arguments minus the claims that cite only removed ids; the control draws come from `ctx.bundle` items not in any claim. `rerun_judge` returns the decision, what the judge was shown and a scratch run with tokens |
+| **c. Alignment** | after `run_debate` | coverage: `run.judge.claim_verdicts` against all claim ids (`run.flags` has `verdicts_missing:` / `verdicts_for_unknown_claims:` already); rebuttal validity: `Claim.rebuts` of the rebuttal round (only when `DEBATE_ROUNDS=2`); judge new evidence: `decisive_evidence_ids` and verdict `evidence_ids` that no claim cited (`JudgePrompt.shown_ids` lists what the judge saw) |
+| **d. Consistency** | a function that calls `rerun_judge` k times and once with a paraphrased `question` (`build_debate_context(..., question=...)`) | self-consistency with its own scores: `bull_score` / `bear_score`, `direction`, `confidence` of the decision (`run.flags` has `direction_against_scores` and `direction_sign_mismatch` already; the range-contains-move rule is enforced by the schema) |
+| **Retry with feedback, then lower confidence or abstain** | the faithful pipeline | `rerun_judge(..., feedback="...")` appends the feedback to the judge prompt; the debate's own judge-abstain and the pipeline's abstain both give `Prediction(abstained=True, direction="flat", expected_move_pct=0, confidence=0)` (`prediction_from`) |
+
+What the plain debate deliberately does **not** do: no semantic validation and no retry beyond the LLM layer's one corrective retry on schema-invalid output. The judge's range is asked to follow the
+BASERATE item, and `run.flags` says when it is narrower than that item or when the expected move leaves the base rate's 10th to 90th percentile; these are observations, not checks.

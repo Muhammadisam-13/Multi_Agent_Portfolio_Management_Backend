@@ -26,6 +26,7 @@ class FakeLLM:
         self.model = name
         self._responses: list[Any] = list(responses) if responses is not None else []
         self.calls: list[tuple[str, str, type[BaseModel]]] = []
+        self.last_raw = ""          # the text of the last scripted answer (a string as scripted, anything else as JSON)
 
     @property
     def remaining(self) -> int:
@@ -38,6 +39,7 @@ class FakeLLM:
         reply = self._responses.pop(0)
         if isinstance(reply, Exception):
             raise reply
+        self.last_raw = reply if isinstance(reply, str) else (reply.model_dump_json() if isinstance(reply, BaseModel) else json.dumps(reply))
         if isinstance(reply, BaseModel):
             if not isinstance(reply, schema):
                 raise BadOutput(f"scripted {type(reply).__name__} does not match requested schema {schema.__name__}")
@@ -54,7 +56,7 @@ class FakeLLM:
     def complete_json_with_meta(self, system: str, user: str, schema: type[T]) -> LLMResult[T]:
         started = time.perf_counter()
         parsed = self.complete_json(system, user, schema)
-        meta = LLMMeta("fake", self.model, 0, 0, round((time.perf_counter() - started) * 1000, 3), 1)
+        meta = LLMMeta("fake", self.model, 0, 0, round((time.perf_counter() - started) * 1000, 3), 1, raw_text=self.last_raw)
         return LLMResult(parsed, meta)
 
     def health(self) -> ProviderHealth:

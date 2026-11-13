@@ -212,6 +212,35 @@ As-of semantics everywhere: `as_of = D` means after the PSX close on D (Pakistan
 | `evidence/attribution.py` | attribution lines a source's permission asks for ("Source: Dawn") |
 | `api/evidence.py` | `GET /tickers/{t}/bundle?as_of=&budget=&question=`, `GET /evidence/{id}?as_of=`: 404 unknown ticker or id, 422 bad date or budget, 503 snapshot or signal store not usable |
 
+## The plain debate (`app/agents`, `app/api/debate.py`, `app/db.py`, D35)
+
+```
+ EvidenceStore (psx-full-2026-11 + signal store) -> build_bundle(as_of) -> select_context(DEBATE_CONTEXT_BUDGET, horizon)      = DebateContext (hashes, ids)
+        |  base rate of the horizon + latest indicator first (group 0), then price context, market, summary, cards, the rest
+        v
+  bull  --\                       (same text, independent calls)           [DEBATE_ROUNDS=2: each side answers the other's claims by id]
+  bear  --/--> judge (sees: claims, full text of cited ids that were shown, BASERATE, latest indicator, one line of other ids) -> JudgeDecision -> Prediction
+        |   every call: StepRunner -> app.llm (cache, fallback, token and daily budgets, ONE corrective retry on schema-invalid output)
+        v
+  DebateRun (prompts + template hashes, raw and parsed outputs, tokens, latency, attempts, cache hits, flags, outcome=None)  -> table debate_runs (SQLite)
+        |                                                                     ^ outcome set later by the outcome tracker (app/eval)
+        v  POST /debate, GET /debate/{id}, GET /debates, python -m app.agents.run_debate
+```
+
+| File | Role |
+|---|---|
+| `agents/schemas.py` | `Claim`, `QuotedNumber`, `AgentArgument`, `ClaimVerdict`, `JudgeDecision` (structural validators only), `prediction_from`, the run record (`DebateRun`, `PromptRecord`, `StepRecord`) |
+| `agents/prompts/{bull,bear,judge}.md`, `agents/templates.py` | versioned prompt files (front matter `version:`), loaded and sha256-hashed (line endings normalised) |
+| `agents/debate.py` | `build_debate_context`, `agent_prompt`, `judge_prompt` (cited ids resolved only inside the evidence set shown), `StepRunner`, `rerun_judge` (the hook of Prompt 7), `run_debate` |
+| `agents/diagnostics.py` | flags computed after the fact (missing verdicts, range narrower than the base rate, ids not in the context ...); never block a run |
+| `agents/storage.py`, `db.py` | SQLModel table `debate_runs` (whole run as JSON plus queryable columns, `outcome_json`), `DebateRepository`; the engine (SQLite file `data/faithful_trader.db`, `DATABASE_URL` overrides) |
+| `agents/run_debate.py` | the CLI report |
+| `api/debate.py` | the three endpoints; 404 / 422 / 503 / 502 as in the module docstring |
+| `data/quant/baserate.py` | the base-rate items (built by the snapshot builder, D34) |
+
+Failures never raise out of `run_debate`: the run comes back (and is stored) with `status="failed"`, `error`, `error_kind` (`quota_exhausted`, `rate_limited`, `provider_unreachable`, `auth_error`,
+`model_not_found`, `invalid_output`, `unavailable`, `internal_error`), `failed_step` and the steps that finished. `LLMMeta` and `InvalidOutput` now carry the raw model text so a stored run can show it.
+
 ## Separate testkit (not part of the app)
 
 `testkit/` compares the app's suggestions with plain chat models (Claude, ChatGPT) given the same holdings, money and

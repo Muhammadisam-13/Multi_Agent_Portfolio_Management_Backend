@@ -36,6 +36,7 @@ class LLMMeta:
     attempts: int                  # model answers asked for: 1, or 2 when the first was invalid and was re-asked
     cached: bool = False           # True when the answer came from data/cache/llm instead of the provider
     fallback_from: tuple[str, ...] = ()   # models of the same provider that were tried first and failed (model = who answered)
+    raw_text: str = ""             # the text of the accepted answer as the model wrote it (what was parsed), so a run can store it
 
 
 @dataclass(frozen=True)

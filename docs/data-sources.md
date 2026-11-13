@@ -305,3 +305,10 @@ Those are guesses about causes; the prices alone do not say.
 - **Finding:** psxdata's default User-Agent imitates Chrome, which is not what D7 allows ("project-identifying User-Agent").
   It is overridden to the project's in `PsxdataSource`; a test asserts it.
 - Raw PSX data is never committed: `data/cache/` and everything inside `data/snapshots/<name>/` except `manifest.json` are git-ignored.
+
+## The combined snapshot `psx-full-2026-11` (Prompt 6, 2026-11-13, D34)
+
+Built once with `python -m app.data.build_snapshot --name psx-full-2026-11 --tickers-file app/data/universe.json --start 2025-11-13 --end 2026-11-12 --live --qual` (PSX price histories refreshed at 5 s spacing, no refusal; USD/PKR, Treasury, EIA and Fed H.10 from their caches; the Dawn feed and the PSX results table refreshed once; GDELT stopped by HTTP 429 on its second query, nothing retried).
+34,084 items, `items_sha256` `04a2622f8b89dbf11a1e7cfd22b32565505080954df3a2325cd2db7e509bfd30`, rebuilt cache-only to identical bytes; log in `data/cache/logs/build-psx-full-2026-11.log` (git-ignored). Qualitative items are read from every cached copy: announcements from the 2026-11-12 backfill (1,162 over the year), 88 filings (the table holds about six months), 33 news items (Dawn keeps about a month), 67 tone items (market-level
+series only; the per-company GDELT queries were never fetched). Signal cards and summaries are not in the snapshot: the evidence store builds them for any as_of from the signal store `sig-2026-11-12`.
+

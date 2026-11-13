@@ -139,3 +139,12 @@ def test_clock_times_are_not_numbers_and_loose_matches_are_listed():
     assert [n.value for n in extract_numbers("announced at 12:32:26 and again at 2:18 PM for 13.60")] == [13.6]
     r = result("it fell 0.19% and one-day return of -0.2%")
     assert r.ok and {n.match for n in r.loose} == {"sign_ignored", "rounded"} and result("close 306.78").loose == []
+
+
+def test_lookalike_hyphens_and_spaces_are_read_like_the_ascii_ones():
+    # the first real debate (Prompt 6) came back with U+2011 in "1‑day" and "2026‑10‑20": they must not become numbers 1, 20 and 2026
+    from app.evidence.claims import extract_dates, extract_numbers, normalise_text
+    assert normalise_text("1‑day 2026‑10‑20 5") == "1-day 2026-10-20 5"
+    assert [n.value for n in extract_numbers("a 1‑day return of +0.19%, and Brent on 2026‑10‑20 was 115.22") if not n.duration] == [0.19, 115.22]
+    assert [n.duration for n in extract_numbers("the 20‑day SMA")] == [True]
+    assert extract_dates("on 2026‑10‑20") == [__import__("datetime").date(2026, 10, 20)]
