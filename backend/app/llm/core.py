@@ -188,7 +188,7 @@ class StructuredClient(ABC):
             return LLMResult(parsed, meta)
         raise InvalidOutput(f"Model '{self.model}' at {self.provider} did not return JSON matching {schema.__name__} "
                             f"after 2 attempts (last problem: {self._m(problem)}).", self.provider, [self._m(r) for r in raws],
-                            prompt_tokens, completion_tokens)
+                            prompt_tokens, completion_tokens, self.model)
 
     def _budgeted_call(self, system: str, user: str, schema: type[BaseModel]) -> RawReply:
         """One model answer inside the budgets: daily quota check, wait for the per-minute token budget, then record usage."""

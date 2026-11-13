@@ -247,7 +247,8 @@ class StepRunner:
         except Exception as exc:                                        # the failure is stored with the step, then the run stops
             raws = list(getattr(exc, "raw_outputs", []) or [])
             pt, ct = getattr(exc, "prompt_tokens", None), getattr(exc, "completion_tokens", None)
-            self.run.steps.append(StepRecord(step=step, model=getattr(self.llm, "model", ""), raw_outputs=raws, error=str(exc), attempts=len(raws),
+            who = getattr(exc, "model", "") or getattr(self.llm, "model", "")           # the model that wrote the rejected answers (a fallback may have)
+            self.run.steps.append(StepRecord(step=step, model=who, raw_outputs=raws, error=str(exc), attempts=len(raws),
                                              prompt_tokens=pt, completion_tokens=ct))
             self.run.attempts += len(raws)
             self.run.prompt_tokens += pt or 0

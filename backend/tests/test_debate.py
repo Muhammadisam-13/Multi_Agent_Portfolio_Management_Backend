@@ -19,7 +19,7 @@ from app.llm.cache import CachingLLM
 from app.llm.openai_compat import OpenAICompatClient
 from app.schemas import MACRO
 from tests.debate_helpers import AS_OF, bear_arg, bull_arg, context, dsettings, judge_dec, make_debate_store, prompt_ids
-from tests.llm_helpers import KEY, Server, chat_ok
+from tests.llm_helpers import KEY, Server, chat_ok, error
 
 
 @pytest.fixture(scope="module")
@@ -132,6 +132,7 @@ def test_two_invalid_outputs_fail_the_run_and_it_is_stored_with_its_raw_answers(
     assert run.status == "failed" and run.error_kind == "invalid_output" and run.failed_step == "bull" and "did not return JSON" in run.error
     assert run.steps[0].raw_outputs == ["nope", '{"role": "bull"}'] and run.steps[0].error and run.attempts == 2
     assert (run.steps[0].prompt_tokens, run.steps[0].completion_tokens) == (22, 14) and run.tokens == 36          # the failed answers cost tokens too
+    assert run.steps[0].model == "m-1"                                                                          # the model that wrote them, from the error
     assert run.bull is None and run.judge is None and run.prediction is None and len(run.prompts) == 1
     repo = DebateRepository(make_engine(dsettings(tmp_path)))
     repo.save(run)
@@ -161,7 +162,6 @@ def test_a_bug_still_leaves_a_stored_failed_run(store, tmp_path):
 
 def test_prompts_hold_no_later_item_no_other_ticker_and_only_macro_beside_the_own_ones(store, tmp_path):
     run, llm = do_run(store, tmp_path, scripted(store, tmp_path))
-    later = {i.id for i in store.index.all() if i.date > AS_OF} if hasattr(store.index, "all") else set()
     assert len(llm.calls) == 3
     seen = set()
     for system, user, _ in llm.calls:
@@ -176,7 +176,7 @@ def test_prompts_hold_no_later_item_no_other_ticker_and_only_macro_beside_the_ow
         assert item.id not in every
     for d in (date(2026, 11, 2), date(2026, 11, 5), date(2026, 11, 11)):
         assert f"OGDC-IND-{d}" not in every and f"OGDC-PRICE-{d}" not in every and f"BASERATE-{d}" not in every
-    assert not later or not (later & set(prompt_ids(every)))
+    assert any(i.date > AS_OF and i.ticker == "OGDC" for i in store.index.for_ticker("OGDC"))                 # the store does hold later OGDC items: none of them is in a prompt
     assert f"AS OF: {AS_OF}" in llm.calls[0][1] and "HORIZON: 2 trading days" in llm.calls[0][1]
 
 
@@ -343,3 +343,12 @@ def test_the_judge_can_be_rerun_alone_with_feedback_for_the_faithfulness_layer(s
     decision, jp, scratch = rerun_judge(llm, ctx, args, feedback="Claim B2 cites an id that is not in the evidence set.")
     assert decision.direction == "up" and "FEEDBACK FROM A CHECK" in llm.calls[0][1] and "Claim B2 cites" in llm.calls[0][1]
     assert scratch.steps[0].step == "judge" and scratch.prompts[0].template == "judge" and jp.shown_ids
+
+
+def test_a_failed_step_names_the_fallback_model_that_wrote_the_invalid_answers(store, tmp_path):
+    from app.llm.fallback import FallbackLLM
+    primary = client_for(Server(error(429, "Rate limit reached for model on tokens per minute", {"retry-after": "500"})))
+    second = OpenAICompatClient(provider="groq", model="m-2", api_key=KEY, temperature=0.2, timeout_s=5, http=Server(chat_ok("nope"), chat_ok("no")).http(), sleep=lambda s: None)
+    run, _ = do_run(store, tmp_path, None, llm=FallbackLLM([primary, second]))
+    assert run.status == "failed" and run.error_kind == "invalid_output" and "m-2" in run.error
+    assert run.steps[0].model == "m-2" and run.steps[0].raw_outputs == ["nope", "no"]

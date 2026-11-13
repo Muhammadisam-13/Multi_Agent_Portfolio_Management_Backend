@@ -89,10 +89,11 @@ class InvalidOutput(BadOutput):
     code = "invalid_output"
 
     def __init__(self, message: str, provider: str = "", raw_outputs: list[str] | None = None, prompt_tokens: int | None = None,
-                 completion_tokens: int | None = None):
+                 completion_tokens: int | None = None, model: str = ""):
         super().__init__(mask_secrets(message))
         self.provider = provider
         self.prompt_tokens, self.completion_tokens = prompt_tokens, completion_tokens      # what the failed answers cost, as the provider reported it
+        self.model = model                                                                  # the model that wrote them (a fallback model, not always the first one)
         self.raw_outputs = [mask_secrets(r) for r in (raw_outputs or [])]      # the text of every rejected answer, oldest first
 
 
