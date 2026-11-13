@@ -15,7 +15,8 @@ class FakeLLM:
     Each response may be:
       - a BaseModel instance: returned as is (it must be an instance of the requested schema);
       - a dict or a JSON string: validated against the requested schema, BadOutput if it does not match;
-      - an Exception instance: raised (to test error paths).
+      - an Exception instance: raised (to test error paths);
+      - a callable(system, user, schema): called with the prompt, and its result handled as one of the above (Prompt 7b).
     With responses=None every call raises, so a test never gets an answer it did not script.
     Every call is recorded in `calls` as (system, user, schema).
     """
@@ -37,6 +38,8 @@ class FakeLLM:
         if not self._responses:
             raise AssertionError(f"FakeLLM has no scripted response left (call {len(self.calls)}, schema {schema.__name__})")
         reply = self._responses.pop(0)
+        if callable(reply) and not isinstance(reply, (BaseModel, Exception)):
+            reply = reply(system, user, schema)                 # a scripted answer that depends on the prompt (the faithfulness tests quote the evidence they are shown)
         if isinstance(reply, Exception):
             raise reply
         self.last_raw = reply if isinstance(reply, str) else (reply.model_dump_json() if isinstance(reply, BaseModel) else json.dumps(reply))

@@ -111,7 +111,9 @@ def test_the_failing_agent_is_retried_with_its_issues_and_the_judge_rerun(store,
     bad_bull = bull_arg(ctx)
     bad_bull = bad_bull.model_copy(update={"claims": [c.model_copy(update={"evidence_ids": ["OGDC-NEWS-fake1"], "numbers_used": []}) for c in bad_bull.claims]})
     run = run_debate("OGDC", AS_OF, 2, FakeLLM([bad_bull, bear_arg(ctx), judge_dec(ctx)]), dsettings(tmp_path), store, ctx=ctx)
-    llm = FakeLLM([bull_arg(ctx), judge_dec(ctx, confidence=0.5)])
+    new_bull = bull_arg(ctx)            # Prompt 7b: a retried case that only restates numbers is not adopted, so this one draws an inference ("suggesting ...")
+    new_bull = new_bull.model_copy(update={"claims": [new_bull.claims[0], new_bull.claims[1].model_copy(update={"text": "Up windows are about half of all windows, suggesting no strong edge."})]})
+    llm = FakeLLM([new_bull, judge_dec(ctx, confidence=0.5)])
     l0(run, ctx, tmp_path, llm, store)
     r = run.faithfulness
     assert r.retry.role == "bull" and r.retry.weakest_check == "grounding" and r.retry.composite_before == pytest.approx(0.6) and r.retry.composite_after == 1.0
@@ -359,14 +361,16 @@ def rich_run(store, tmp_path):
     return run, ctx
 
 
-def test_fault_injection_detects_the_intended_faults_and_not_the_swapped_numbers(store, tmp_path):
+def test_fault_injection_detects_the_intended_faults_and_the_role_swaps(store, tmp_path):
     run, ctx = rich_run(store, tmp_path)
     summaries, trials = selftest.fault_injection([(run, ctx)], dsettings(tmp_path), store)
     by = {s.fault: s for s in summaries}
     for fault in ("fabricated_id", "later_dated_id", "altered_number", "weak_card_for_direction", "dropped_verdict", "accepted_on_unsupported",
                   "move_outside_band", "direction_against_scores"):
         assert by[fault].trials > 0 and by[fault].detected == by[fault].trials, (fault, by[fault])
-    assert by["swapped_numbers"].trials >= 1 and by["swapped_numbers"].detected == 0 and by["swapped_numbers"].rate == 0.0
+    # Prompt 7b (deliberate): the swapped-number faults were 0 % in Prompt 7; the role check now sees the ones whose numbers carry a quantity word
+    assert by["swapped_numbers"].trials >= 1 and by["swapped_numbers"].detected == by["swapped_numbers"].trials
+    assert by["swapped_first_two"].trials >= 1 and by["swapped_first_two"].detected <= by["swapped_first_two"].trials
     assert by["fabricated_id"].trials == 4 and by["dropped_verdict"].trials == 4 and by["move_outside_band"].trials == 1
     assert all(t.detected for t in trials if t.fault == "altered_number") and any(t.note for t in trials if t.fault == "altered_number")
     table = selftest.table(summaries)
@@ -421,7 +425,7 @@ def test_apply_adds_a_report_to_a_stored_run(store, tmp_path, capsys):
 
 # --- the label check -----------------------------------------------------------------------------------------------------
 
-def test_the_label_check_reports_agreement_as_it_comes_out(store, tmp_path, capsys):
+def test_the_label_check_reports_agreement_per_label_and_the_confusion_matrix(store, tmp_path, capsys):
     run, _ = plain_run(store, tmp_path)
     st = dsettings(tmp_path)
     DebateRepository(make_engine(st)).save(run)
@@ -431,9 +435,12 @@ def test_the_label_check_reports_agreement_as_it_comes_out(store, tmp_path, caps
                                              {"run_id": run.run_id, "claim_id": "R2", "label": "unsupported", "reason": "r"}]}), encoding="utf-8")
     assert label_check.main(["--labels", str(labels), "--dry-run"], settings=st, llm=FakeLLM([]), store=store) == 0
     dry = capsys.readouterr().out
-    assert f"{run.run_id[:4]}-B1 [cites" in dry and "R2" in dry and "B2" not in dry.split("CLAIMS")[1]
-    short = run.run_id[:4]
-    llm = FakeLLM([support({f"{short}-B1": "supported", f"{short}-R1": "unsupported", f"{short}-R2": "supported"})])
+    assert "B1 [cites" in dry and "B3 [cites" in dry and "B4" not in dry and "token estimate" in dry and "claim-support-v2" in dry
+    llm = FakeLLM([support({"B1": "supported", "B2": "unsupported", "B3": "supported"})])
     assert label_check.main(["--labels", str(labels)], settings=st, llm=llm, store=store) == 0
     out = capsys.readouterr().out
-    assert "agreement: exact 1/3 = 33%; within one step 2/3; answered 3/3" in out and "| 'unsupported' |" not in out and f"| {short}-R2 | unsupported | supported |" in out
+    assert "author vs the model: n = 3, answered 3" in out and "exact agreement 1/3 = 33%; within one step 2/3 = 67%" in out
+    assert "confusion matrix (rows: human, columns: model)" in out and "| B3 (" in out
+    per = {l.split()[0]: l for l in out.splitlines() if l.split() and l.split()[0] in ("supported", "partly", "unsupported") and "/" in l}
+    assert "1/1 = 100%" in per["supported"] and "0/1 = 0%" in per["partly"] and "0/1 = 0%" in per["unsupported"]          # recall per label, not one rate
+    assert len(llm.calls) == 1                                                                                       # three claims of one run: one call

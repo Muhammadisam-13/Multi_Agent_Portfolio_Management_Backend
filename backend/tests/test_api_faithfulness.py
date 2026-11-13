@@ -47,7 +47,7 @@ def test_a_debate_is_faithful_by_default_at_the_configured_level(api):
     got = api.get(f"/debate/{run['run_id']}/faithfulness")
     assert got.status_code == 200 and got.json()["report"] == rep and got.json()["run_id"] == run["run_id"] and "This is AI" in got.json()["warning"]
     lst = api.get("/debates").json()["runs"][0]
-    assert lst["faith_level"] == "L1" and lst["faith_composite"] == pytest.approx(0.8) and lst["final_direction"] == "up" and lst["final_abstained"] is False
+    assert lst["faith_level"] == "L1" and lst["faith_contested"] is False and lst["faith_composite"] == pytest.approx(0.8) and lst["final_direction"] == "up" and lst["final_abstained"] is False
     assert lst["final_confidence"] == 0.55
 
 

@@ -100,6 +100,7 @@ class DebateSummary(BaseModel):
     outcome_recorded: bool
     faith_level: str | None = None                          # None: a plain run
     faith_composite: float | None = None
+    faith_contested: bool | None = None                      # a kept retry decided another direction than the plain debate (Prompt 7b); None for a plain run
     final_direction: str | None = None
     final_abstained: bool | None = None
     final_confidence: float | None = None
@@ -164,6 +165,7 @@ def list_debates(ticker: str | None = None, limit: int = Query(20, ge=1, le=200)
                       confidence=r.prediction.confidence if r.prediction else None, expected_move_pct=r.prediction.expected_move_pct if r.prediction else None,
                       provider=r.provider, model=r.model, outcome_recorded=r.outcome is not None,
                       faith_level=r.faithfulness.level if r.faithfulness else None, faith_composite=r.faithfulness.composite if r.faithfulness else None,
+                      faith_contested=r.faithfulness.contested if r.faithfulness else None,
                       final_direction=r.final_prediction.direction if r.final_prediction else None,
                       final_abstained=r.final_prediction.abstained if r.final_prediction else None,
                       final_confidence=r.final_prediction.confidence if r.final_prediction else None) for r in runs])

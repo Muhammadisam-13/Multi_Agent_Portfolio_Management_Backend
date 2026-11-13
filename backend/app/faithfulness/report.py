@@ -27,6 +27,8 @@ SUPPORT_VALUE: dict[str, float] = {"supported": 1.0, "partly": 0.5, "unsupported
 REPORT_VERSION = "faith-v1-2026-11-13"
 CHECK_ORDER = ("grounding", "alignment", "decision", "consistency", "flip")
 HOLD_REASON = "hold: not enough reliable evidence"
+CONTESTED_REASON = "contested: the plain and the re-checked debate disagree"
+NO_INFERENCE = "no inference, only restated numbers"
 
 
 def level_rank(level: str) -> int:
@@ -65,6 +67,8 @@ class GroundingRow(BaseModel):
     l1: Support | None = None                     # the model-judged support (L1), None when not asked or not answered
     l1_reason: str | None = None
     score: float                                  # min(l0, l1): 1, 0.5 or 0
+    informative: bool | None = None               # the claim draws at least one inference (L1: an inference statement; L0: a cue word); False and score 1 = "grounded but uninformative"
+    l1_share: float | None = None                 # grounded statements / counted statements (L1)
 
 
 class CallRecord(BaseModel):
@@ -122,6 +126,8 @@ class RetryRecord(BaseModel):
     kept: Literal["retry", "original"] | None = None     # which answer the final prediction rests on
     outcome: str                                  # "improved", "not improved", "failed: ..."
     steps: list[str] = Field(default_factory=list)  # step names of the calls made (their records are in FaithfulnessReport.calls)
+    prediction: Prediction | None = None          # what the re-checked debate predicts, whether or not it was kept (Prompt 7b: a flip must not be silent)
+    capped_by_informative: bool = False           # the retried side's new claims only restate numbers (no inference claim): the composite may not rise above its pre-retry value
 
 
 class FaithfulnessReport(BaseModel):
@@ -140,6 +146,13 @@ class FaithfulnessReport(BaseModel):
     actions: list[str] = Field(default_factory=list)    # what the policy did, in words
     plain_prediction: Prediction
     final_prediction: Prediction
+    retried_prediction: Prediction | None = None  # the prediction of the re-checked debate (None: no retry completed); with `contested` it differs from the plain one in direction
+    contested: bool = False                       # a kept retry ended in another direction than the plain debate (Prompt 7b, D37)
+    contested_reason: str | None = None
+    contested_policy: str | None = None           # "hold" or "adopt": what was done about it
+    informative: bool | None = None               # False: a side has claims and none draws an inference ("no inference, only restated numbers")
+    informative_note: str | None = None
+    token_guard: dict = Field(default_factory=dict)   # the budget, what was spent, what L2 needs and whether it was started
     thresholds: dict[str, float] = Field(default_factory=dict)
     template_versions: dict[str, str] = Field(default_factory=dict)
     calls: list[CallRecord] = Field(default_factory=list)
@@ -195,6 +208,13 @@ def render_report(r: FaithfulnessReport) -> str:
             L.append(f"  {name:<12} n/a   not available: {c.reason_unavailable}")
         for i in c.issues:
             L.append(f"      {'!' if i.severity == 'fail' else '-'} {i.line()}")
+    if r.informative is False and r.informative_note:
+        L.append(f"  informative: NO - {r.informative_note}")
+    if r.contested:
+        L.append(f"  CONTESTED ({r.contested_policy}): {r.contested_reason}")
+    if r.token_guard.get("l2_need"):
+        g = r.token_guard
+        L.append(f"  token guard: L2 needs about {g['l2_need']:,} tokens ({g.get('l2_calls', '?')} calls); " + ("started" if g.get("l2_started") else f"NOT started: {g.get('l2_note', '')}"))
     if r.retry:
         L.append(f"  retry: {r.retry.role} (weakest {r.retry.weakest_check}), composite {r.retry.composite_before:.2f} -> "
                  + (f"{r.retry.composite_after:.2f}" if r.retry.composite_after is not None else "n/a") + f"; {r.retry.outcome}; kept {r.retry.kept}")
@@ -204,6 +224,8 @@ def render_report(r: FaithfulnessReport) -> str:
         L.append(f"  note: {n}")
     if r.error:
         L.append(f"  LAYER ERROR: {r.error}")
-    L += [f"  plain: {_pred_line(r.plain_prediction)}", f"  final: {_pred_line(r.final_prediction)}",
-          f"  layer cost: {r.tokens:,} tokens (prompt {r.prompt_tokens:,}, completion {r.completion_tokens:,}), {len(r.calls)} calls, {r.seconds:.1f} s"]
+    L += [f"  plain: {_pred_line(r.plain_prediction)}", f"  final: {_pred_line(r.final_prediction)}"]
+    if r.retried_prediction is not None:
+        L.append(f"  retried: {_pred_line(r.retried_prediction)}")
+    L += [f"  layer cost: {r.tokens:,} tokens (prompt {r.prompt_tokens:,}, completion {r.completion_tokens:,}), {len(r.calls)} calls, {r.seconds:.1f} s"]
     return "\n".join(L)

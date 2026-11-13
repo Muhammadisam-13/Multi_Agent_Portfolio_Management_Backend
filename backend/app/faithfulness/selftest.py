@@ -13,7 +13,15 @@ Faults (the fault name, where it is injected, the issue code that must appear):
   accepted_on_unsupported  a claim loses its evidence to a fabricated id and is accepted    alignment.accepted_unsupported
   move_outside_band        the expected move is put outside the base rate's p10..p90        grounding.move_outside_baserate
   direction_against_scores the direction is set against the scores                          decision.direction_vs_scores
-  swapped_numbers          two real numbers of a claim swap places (a wrong statement made of right numbers): NOT detectable at L0, reported to show the limit
+  swapped_first_two        the Prompt 7 definition: the first two distinct numbers of a claim swap places, whatever they are (0 of 16 detected in Prompt 7)   grounding.number_role_mismatch
+  swapped_numbers          two real numbers of a claim, attached to DIFFERENT quantities, swap places (a wrong statement made of right numbers)   grounding.number_role_mismatch
+  wrong_field_number       a number gets the value of ANOTHER field of the same cited item (also right numbers, wrong place)                       grounding.number_role_mismatch
+The swaps were invisible at L0 in Prompt 7 (0 of 16); since Prompt 7b the numeric-role check (`app/evidence/roles.py`) looks for them. `swapped_numbers` and
+`wrong_field_number` only touch numbers whose role the checker can already resolve, so their detection is high BY CONSTRUCTION (they show that the check works when it
+can read the claim, not how many real wrong numbers it finds); `swapped_first_two` is the unfiltered Prompt 7 trial and is the fairer comparison. They are reported
+per metric (the quantity the changed number was attached to: ret_1d, ret_5d, rsi, volume_z, dist_52w_low, p90, eps ...), a trial counting once for every metric it
+touched. "Flags already on the unmutated runs" counts targets that carry the expected code BEFORE any fault is injected: those trials are skipped (not clean),
+and every such flag is listed so a human can judge whether it was fair.
 This measures the layer itself. It says nothing about whether the layer improves predictions.
 """
 
@@ -29,18 +37,25 @@ from app.agents.storage import DebateRepository
 from app.core.config import Settings, get_settings
 from app.db import make_engine
 from app.evidence.claims import extract_numbers, normalise_text
+from app.evidence.roles import ALIASES, BY_KEY, check_roles, quantity_values
 from app.evidence.store import EvidenceStore, EvidenceStoreError
 from app.faithfulness.grounding import DIRECTION_WORDS, WEAK
 from app.faithfulness.pipeline import Transcript, context_matches, run_checks
 
-FAULTS = ("fabricated_id", "later_dated_id", "altered_number", "weak_card_for_direction", "dropped_verdict", "accepted_on_unsupported",
-          "move_outside_band", "direction_against_scores", "swapped_numbers")
+BASE_FAULTS = ("fabricated_id", "later_dated_id", "altered_number", "weak_card_for_direction", "dropped_verdict", "accepted_on_unsupported",
+               "move_outside_band", "direction_against_scores", "swapped_first_two")
+ROLE_FAULTS = ("swapped_numbers", "wrong_field_number")          # reported per metric as well (Prompt 7b)
+FAULTS = BASE_FAULTS + ROLE_FAULTS
 EXPECTED = {"fabricated_id": ("grounding", "unknown_id"), "later_dated_id": ("grounding", "later_date"), "altered_number": ("grounding", "number_mismatch"),
             "weak_card_for_direction": ("grounding", "weak_card_for_direction"), "dropped_verdict": ("alignment", "verdict_missing"),
             "accepted_on_unsupported": ("alignment", "accepted_unsupported"), "move_outside_band": ("grounding", "move_outside_baserate"),
-            "direction_against_scores": ("decision", "direction_vs_scores"), "swapped_numbers": ("grounding", "number_mismatch")}
-NOT_DETECTABLE = {"swapped_numbers": "two right numbers in the wrong places (or any wrong inference between right numbers) pass every L0 rule; only the L1 "
-                                     "model-judged check or a reader can see it"}
+            "direction_against_scores": ("decision", "direction_vs_scores"), "swapped_first_two": ("grounding", "number_role_mismatch"),
+            "swapped_numbers": ("grounding", "number_role_mismatch"),
+            "wrong_field_number": ("grounding", "number_role_mismatch")}
+# What the L0 layer still cannot see: no fault above exercises these (an honest list, docs/faithfulness.md "What this layer cannot detect")
+NOT_DETECTABLE = {"right_numbers_wrong_conclusion": "a correct 5-day return used for a wrong inference ('14.15% is within one standard deviation of 6.34%') passes every L0 rule; "
+                                                    "only the L1 model-judged check or a reader can see it",
+                  "number_without_a_known_quantity_word": "a number whose quantity words are not in the alias table (or too far from it) is 'role unknown': listed, not checked"}
 
 
 @dataclass
@@ -58,11 +73,18 @@ class FaultSummary:
     trials: int = 0
     detected: int = 0
     skipped: int = 0                              # not applicable or not clean
+    not_clean: int = 0                            # of the skipped: the expected code was already on the target before any fault (a flag on the real run)
     skipped_reasons: list[str] = field(default_factory=list)
 
     @property
     def rate(self) -> float | None:
         return self.detected / self.trials if self.trials else None
+
+    @property
+    def flag_rate(self) -> float | None:
+        """Targets that already carried the expected code on the real, unmutated run / all targets of this fault (trials + those)."""
+        total = self.trials + self.not_clean
+        return self.not_clean / total if total else None
 
 
 def _codes(checks, check: str, code: str, target: str | None) -> bool:
@@ -118,27 +140,28 @@ def inject(fault: str, t: Transcript, ctx: DebateContext, store=None) -> list[tu
             return [(t, None, "n/a: the store holds no item of this ticker dated after as_of")]
         for a, c in _claims(t):
             out.append((_replace_claim(t, a, c.model_copy(update={"evidence_ids": c.evidence_ids + [lid]})), c.id, ""))
-    elif fault in ("altered_number", "swapped_numbers"):
+    elif fault == "altered_number":
         for a, c in _claims(t):
             text = normalise_text(c.text)
             nums = [n for n in extract_numbers(text) if not n.duration]
-            if fault == "altered_number":
-                if not nums:
-                    continue
-                n = nums[0]
-                core = n.raw.lstrip("+-−").split("%")[0].strip()
-                new = f"{abs(n.value) * 1.5 + 1:.2f}" if n.value != 0 else "7.77"
-                out.append((_replace_claim(t, a, c.model_copy(update={"text": text.replace(core, new, 1)})), c.id, f"{core} -> {new}"))
-            else:
-                distinct = []
-                for n in nums:
-                    if n.raw not in distinct:
-                        distinct.append(n.raw)
-                if len(distinct) < 2:
-                    continue
-                x, y = distinct[0], distinct[1]
-                swapped = text.replace(x, "\x00", 1).replace(y, x, 1).replace("\x00", y, 1)
-                out.append((_replace_claim(t, a, c.model_copy(update={"text": swapped})), c.id, f"{x} <-> {y}"))
+            if not nums:
+                continue
+            n = nums[0]
+            core = n.raw.lstrip("+-−").split("%")[0].strip()
+            new = f"{abs(n.value) * 1.5 + 1:.2f}" if n.value != 0 else "7.77"
+            out.append((_replace_claim(t, a, c.model_copy(update={"text": text.replace(core, new, 1)})), c.id, f"{core} -> {new}"))
+    elif fault == "swapped_first_two":
+        for a, c in _claims(t):
+            text = normalise_text(c.text)
+            distinct: list[str] = []
+            for n in extract_numbers(text):
+                if not n.duration and n.raw not in distinct:
+                    distinct.append(n.raw)
+            if len(distinct) < 2:
+                continue
+            x, y = distinct[0], distinct[1]
+            swapped = text.replace(x, "\x00", 1).replace(y, x, 1).replace("\x00", y, 1)
+            out.append((_replace_claim(t, a, c.model_copy(update={"text": swapped})), c.id, f"{x} <-> {y}"))
     elif fault == "weak_card_for_direction":
         card = weak_card_id(ctx)
         if card is None:
@@ -183,38 +206,134 @@ def inject(fault: str, t: Transcript, ctx: DebateContext, store=None) -> list[tu
     return out
 
 
+def _splice(text: str, edits: list[tuple[int, int, str]]) -> str:
+    out, pos = [], 0
+    for start, end, new in sorted(edits):
+        out += [text[pos:start], new]
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _same(a: float, b: float, tol_pct: float = 1.0) -> bool:
+    return abs(a - b) <= tol_pct / 100 * max(abs(a), abs(b), 1e-9)
+
+
+def _written_like(raw: str, decimals: int, value: float) -> str:
+    """`value` written the way `raw` was written: same sign style, same decimals, same suffix ("%" ...)."""
+    core_end = max((i for i, ch in enumerate(raw) if ch.isdigit()), default=-1) + 1
+    suffix = raw[core_end:]
+    signed = raw[:1] in "+-−"
+    sign = ("+" if value >= 0 else "-") if signed else ("-" if value < 0 and raw[:1] == "-" else "")
+    return f"{sign}{abs(value):.{decimals}f}{suffix}"
+
+
+def inject_roles(fault: str, t: Transcript, ctx: DebateContext, settings: Settings) -> list[tuple[Transcript, str, str, tuple[str, ...]]]:
+    """Role faults: (mutated transcript, claim id, note, metrics touched). `swapped_numbers`: two numbers of a claim whose roles are verified and DIFFERENT swap
+    places. `wrong_field_number`: a verified number takes the value of another quantity held by the same cited item (the closest value that differs by more than 5 %).
+    Both only touch numbers the role check can resolve; the trial would be meaningless otherwise."""
+    out: list[tuple[Transcript, str, str, tuple[str, ...]]] = []
+    tol = settings.faith_number_tolerance_pct
+    for a, c in _claims(t):
+        items = [ctx.by_id[e] for e in c.evidence_ids if e in ctx.by_id]
+        if not items:
+            continue
+        text = normalise_text(c.text)
+        ok = [r for r in check_roles(text, items, tol) if r.status == "verified" and r.quantity is not None]
+        if fault == "swapped_numbers":
+            for i in range(len(ok)):
+                for j in range(i + 1, len(ok)):
+                    x, y = ok[i], ok[j]
+                    if x.quantity.key == y.quantity.key or _same(x.number.value, y.number.value, tol):
+                        continue
+                    rx, ry = text[x.span[0]:x.span[1]], text[y.span[0]:y.span[1]]
+                    new = _splice(text, [(x.span[0], x.span[1], ry), (y.span[0], y.span[1], rx)])
+                    out.append((_replace_claim(t, a, c.model_copy(update={"text": new})), c.id, f"{rx} <-> {ry}", (x.quantity.key, y.quantity.key)))
+        else:
+            for r in ok:
+                true = [v for _, _, v in r.expected]
+                pool = []
+                for q2 in {q for q in quantity_keys_of(items) if q != r.quantity.key}:
+                    pool += [v for _, _, v in quantity_values(BY_KEY[q2], items) if all(abs(v - tv) > 0.05 * max(abs(tv), 1e-9) and abs(v - tv) > 0.05 for tv in true)
+                             and (abs(v) < 1e9)]
+                if not pool:
+                    continue
+                v = min(pool, key=lambda z: abs(abs(z) - abs(r.number.value)))
+                rx = text[r.span[0]:r.span[1]]
+                nv = _written_like(rx, r.number.decimals, v)
+                out.append((_replace_claim(t, a, c.model_copy(update={"text": _splice(text, [(r.span[0], r.span[1], nv)])})), c.id, f"{rx} -> {nv}", (r.quantity.key,)))
+    return out
+
+
+def quantity_keys_of(items) -> set[str]:
+    """Keys of the quantities (alias table) that at least one of `items` holds."""
+    return {q.key for q in ALIASES if quantity_values(q, items)}
+
+
 def fault_injection(runs: list[tuple[DebateRun, DebateContext]], settings: Settings, store=None, faults=FAULTS) -> tuple[list[FaultSummary], list[Trial]]:
-    """Run every fault on every run at L0. Returns the per-fault summary and every trial."""
+    """Run every fault on every run at L0. Returns the per-fault summary (the role faults also per metric, right after their own row) and every trial."""
     summaries = {f: FaultSummary(f) for f in faults}
+    per_metric: dict[str, dict[str, FaultSummary]] = {f: {} for f in faults if f in ROLE_FAULTS}
     trials: list[Trial] = []
     for run, ctx in runs:
         t = Transcript.of(run)
         baseline, _ = run_checks(ctx, t, settings, "L0", None, store)
         for fault in faults:
             check, code = EXPECTED[fault]
-            for t2, target, note in inject(fault, t, ctx, store):
-                s = summaries[fault]
+            s = summaries[fault]
+            if fault in ROLE_FAULTS:
+                injections = [(t2, target, note, metrics) for t2, target, note, metrics in inject_roles(fault, t, ctx, settings)]
+            else:
+                injections = [(t2, target, note, ()) for t2, target, note in inject(fault, t, ctx, store)]
+            for t2, target, note, metrics in injections:
                 if t2 is t:
                     s.skipped += 1
                     s.skipped_reasons.append(f"{run.run_id[:8]}: {note}")
                     continue
                 if _codes(baseline, check, code, target):
                     s.skipped += 1
+                    s.not_clean += 1
                     s.skipped_reasons.append(f"{run.run_id[:8]} {target}: not clean (the code was already present)")
                     continue
                 checks, _ = run_checks(ctx, t2, settings, "L0", None, store)
                 found = _codes(checks, check, code, target)
                 s.trials += 1
                 s.detected += int(found)
-                trials.append(Trial(fault, run.run_id, target, found, note))
-    return list(summaries.values()), trials
+                for m in metrics:
+                    pm = per_metric[fault].setdefault(m, FaultSummary(f"{fault}:{m}"))
+                    pm.trials += 1
+                    pm.detected += int(found)
+                trials.append(Trial(fault, run.run_id, target, found, note + (f" [{', '.join(metrics)}]" if metrics else "")))
+    ordered: list[FaultSummary] = []
+    for f in faults:
+        ordered.append(summaries[f])
+        ordered += [per_metric[f][m] for m in sorted(per_metric.get(f, {}))]
+    return ordered, trials
+
+
+def role_flags(runs: list[tuple[DebateRun, DebateContext]], settings: Settings) -> list[dict]:
+    """Every number of every claim of the unmutated runs with the result of the role check: the false-flag listing (a mismatch is a flag; unknown and
+    unverifiable are not flags but are listed, because they are numbers nobody checked)."""
+    tol = settings.faith_number_tolerance_pct
+    out: list[dict] = []
+    for run, ctx in runs:
+        for a in Transcript.of(run).arguments:
+            for c in a.claims:
+                if c.kind == "assumption":
+                    continue
+                items = [ctx.by_id[e] for e in c.evidence_ids if e in ctx.by_id]
+                for r in check_roles(c.text, items, tol):
+                    out.append({"run": run.run_id[:8], "ticker": run.ticker, "claim": c.id, "number": r.number.raw, "status": r.status,
+                                "quantity": r.quantity.label if r.quantity else None, "phrase": r.phrase, "reason": r.reason or f"{r.quantity.label} via '{r.phrase}'"})
+    return out
 
 
 def table(summaries: list[FaultSummary]) -> str:
-    L = ["| Fault | Trials | Detected | Rate | Skipped (n/a or not clean) |", "|---|---|---|---|---|"]
+    L = ["| Fault | Trials | Detected | Detection rate | Skipped (n/a or not clean) | Flags already on the unmutated runs |", "|---|---|---|---|---|---|"]
     for s in summaries:
         rate = f"{s.rate:.0%}" if s.rate is not None else "n/a"
-        L.append(f"| {s.fault} | {s.trials} | {s.detected} | {rate} | {s.skipped} |")
+        flags = f"{s.not_clean} of {s.trials + s.not_clean} ({s.flag_rate:.0%})" if s.flag_rate is not None and ":" not in s.fault else ("-" if ":" in s.fault else "n/a")
+        L.append(f"| {s.fault} | {s.trials} | {s.detected} | {rate} | {s.skipped} | {flags} |")
     return "\n".join(L)
 
 
@@ -256,10 +375,18 @@ def main(argv=None, settings: Settings | None = None, store: EvidenceStore | Non
     for s in summaries:
         for reason in s.skipped_reasons:
             print(f"  skipped {s.fault}: {reason}")
+    flags = role_flags(pairs, settings)
+    by = {k: sum(1 for f in flags if f["status"] == k) for k in ("verified", "mismatch", "unverifiable", "unknown")}
+    print(f"\nNumeric-role check on the unmutated runs: {len(flags)} numbers that match some field: {by['verified']} verified, {by['mismatch']} flagged (mismatch), "
+          f"{by['unknown']} role unknown, {by['unverifiable']} unverifiable. False-flag rate = flagged / role-resolved (verified + flagged) = "
+          + (f"{by['mismatch']}/{by['verified'] + by['mismatch']} = {by['mismatch'] / (by['verified'] + by['mismatch']):.1%}" if by["verified"] + by["mismatch"] else "n/a"))
+    for f in flags:
+        if f["status"] != "verified":
+            print(f"  {f['status'].upper():<12} {f['ticker']} {f['claim']} {f['number']}: {f['reason']}")
     print("\nNot detected by design at L0:")
     for f, why in NOT_DETECTABLE.items():
         print(f"  {f}: {why}")
-    misses = [t for t in trials if not t.detected and t.fault not in NOT_DETECTABLE]
+    misses = [t for t in trials if not t.detected]
     if misses:
         print("\nMissed trials:")
         for t in misses:

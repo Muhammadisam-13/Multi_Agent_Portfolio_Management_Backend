@@ -136,6 +136,9 @@ class Settings(BaseSettings):
     faith_large_score_gap: float = Field(3.0, ge=0)          # an abstention with scores this far apart is inconsistent
     faith_flip_control: bool = True                          # L2: also remove the same number of tokens of uncited evidence (the control)
     faith_flip_move_change_pct: float = Field(1.0, ge=0)     # L2: an expected move shifted by more than this many percentage points counts as a changed decision
+    # Prompt 7b (D37)
+    contested_policy: Literal["hold", "adopt"] = "hold"      # a retry that ends in another direction than the plain debate: hold = mark the run contested and hold; adopt = use the re-checked answer
+    faith_token_budget: int = Field(0, ge=0)                 # tokens the layer may spend in one run (0 = no per-run cap; the daily LLM_TPD left is always respected); L2 is not started unless it fits
 
     @field_validator("price_limit_schedule")
     @classmethod

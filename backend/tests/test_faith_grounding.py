@@ -7,8 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from app.agents.schemas import QuotedNumber
-from app.faithfulness.grounding import (ClaimSupportBatch, SupportCallFailed, claim_status, claim_support_check, grounding_check, id_problem,
-                                        judge_grounding, support_prompt, support_rows, support_template)
+from app.faithfulness.grounding import (ClaimAnalysis, ClaimAnalysisBatch, Statement, SupportCallFailed, claim_status, claim_support_check, grounding_check,
+                                        id_problem, judge_grounding, support_prompt, support_rows, support_template)
 from app.llm import FakeLLM, QuotaExhausted
 from tests.debate_helpers import AS_OF, bear_arg, bull_arg, context, dsettings, judge_dec, make_debate_store
 from tests.faith_helpers import claim, plain_run, support
@@ -150,13 +150,22 @@ def test_the_judges_numbers_must_come_from_the_base_rate_band_or_a_cited_item(ct
 # --- L1 ----------------------------------------------------------------------------------------------------
 
 def test_the_l1_schema_is_strict():
-    assert ClaimSupportBatch.model_validate({"verdicts": [{"claim_id": "B1", "support": "partly", "reason": "quotes 1.50%"}]}).verdicts[0].support == "partly"
-    for bad in ({"verdicts": []}, {"verdicts": [{"claim_id": "B1", "support": "maybe", "reason": "r"}]}, {"verdicts": [{"claim_id": "B1", "support": "partly"}]},
-                {"verdicts": [{"claim_id": "B1", "support": "partly", "reason": "r", "extra": 1}]}):
+    ok = {"claims": [{"claim_id": "B1", "statements": [{"text": "RSI is 36.1", "type": "fact", "evidence": "RSI(14) 36.1"},
+                                                     {"text": "so it is oversold", "type": "inference", "follows": "needs_assumption"}]}]}
+    assert ClaimAnalysisBatch.model_validate(ok).claims[0].statements[1].follows == "needs_assumption"
+    fact = {"text": "t", "type": "fact", "evidence": "q"}
+    for bad in ({"claims": []},                                                                                     # nothing
+                {"claims": [{"claim_id": "B1", "statements": []}]},                                                  # no statement
+                {"claims": [{"claim_id": "B1", "statements": [fact, fact, fact, fact]}]},                            # more than three
+                {"claims": [{"claim_id": "B1", "statements": [{"text": "t", "type": "opinion"}]}]},                  # unknown type
+                {"claims": [{"claim_id": "B1", "statements": [{"text": "t", "type": "fact"}]}]},                     # a fact without evidence (not even "none")
+                {"claims": [{"claim_id": "B1", "statements": [{"text": "t", "type": "inference"}]}]},                # an inference without `follows`
+                {"claims": [{"claim_id": "B1", "statements": [{"text": "t", "type": "inference", "follows": "maybe"}]}]},
+                {"claims": [{"claim_id": "B1", "statements": [dict(fact, extra=1)]}]}):
         with pytest.raises(ValidationError):
-            ClaimSupportBatch.model_validate(bad)
+            ClaimAnalysisBatch.model_validate(bad)
     t = support_template()
-    assert t.version.startswith("claim-support-v") and "ONLY the evidence" in t.system and "QUOTES" in t.system
+    assert t.version == "claim-support-v2-2026-11-13" and "ONLY the evidence" in t.system and "copied EXACTLY" in t.system and "needs_assumption" in t.system
 
 
 def test_the_l1_prompt_holds_each_claim_with_only_its_cited_shown_evidence(ctx, store, tmp_path):
@@ -171,9 +180,11 @@ def test_the_l1_prompt_holds_each_claim_with_only_its_cited_shown_evidence(ctx, 
     assert "MACRO-KSE100" not in text                                                                # uncited evidence is not shown
     llm = FakeLLM([support({"B1": "supported", "B2": "partly", "R1": "unsupported", "R2": "supported", "B9": "supported"})])
     answers, rec = claim_support_check(llm, ctx, rows)
-    assert set(answers) == {"B1", "B2", "R1", "R2"} and rec.step == "claim_support" and rec.attempts == 1 and rec.parsed["verdicts"][0]["claim_id"] == "B1"
-    assert llm.calls[0][2] is ClaimSupportBatch and llm.calls[0][0] == support_template().system
-    dup = FakeLLM([support({"B1": "supported"}).model_copy(update={"verdicts": support({"B1": "supported", "B2": "partly"}).verdicts + support({"B1": "partly"}).verdicts})])
+    assert set(answers) == {"B1", "B2", "R1", "R2"} and rec.step == "claim_support" and rec.attempts == 1 and rec.parsed["claims"][0]["claim_id"] == "B1"
+    assert llm.calls[0][2] is ClaimAnalysisBatch and llm.calls[0][0] == support_template().system
+    assert [answers[k].support for k in ("B1", "B2", "R1", "R2")] == ["supported", "partly", "unsupported", "supported"]
+    both = support({"B1": "supported", "B2": "partly"})(None, llm.calls[0][1], None).claims + support({"B1": "partly"})(None, llm.calls[0][1], None).claims
+    dup = FakeLLM([ClaimAnalysisBatch(claims=both)])
     answers, _ = claim_support_check(dup, ctx, rows)
     assert set(answers) == {"B2"}                                                                   # a claim answered twice is left unanswered
 

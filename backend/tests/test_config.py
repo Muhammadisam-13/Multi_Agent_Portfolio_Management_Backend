@@ -21,7 +21,9 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "DEBATE_CONTEXT_BUDGET": "2200", "DEBATE_ROUNDS": "1", "DEBATE_MAX_OUTPUT_TOKENS": "4000", "SNAPSHOT_NAME": "psx-full-2026-11",
                        # Prompt 7 faithfulness layer (D36)
                        "FAITH_LEVEL": "L1", "FAITH_RETRY_THRESHOLD": "0.7", "FAITH_ABSTAIN_THRESHOLD": "0.4", "FAITH_CONSISTENCY_RUNS": "3",
-                       "FAITH_FLIP_CONTROL": "true", "FAITH_FLIP_MOVE_CHANGE_PCT": "1.0"}
+                       "FAITH_FLIP_CONTROL": "true", "FAITH_FLIP_MOVE_CHANGE_PCT": "1.0",
+                       # Prompt 7b (D37)
+                       "CONTESTED_POLICY": "hold", "FAITH_TOKEN_BUDGET": "0"}
 
 
 def read_example() -> dict[str, str]:
