@@ -10,6 +10,7 @@ Hard rules (CLAUDE.md), enforced again by `EvidenceBundle` itself:
 
 What a bundle holds (`docs/decisions.md` D33):
   * the latest indicator summary of the ticker (the latest value of its series, whatever its age);
+  * the latest base-rate item of each horizon (1, 2 and 5 trading days; D34): how large the stock's moves have been over the last 250 trading days;
   * one compact price-context item over the last `price_days` trading days (closes only, built from the price items);
   * the ticker's announcements, filings and news of the last `window_days` calendar days;
   * market context: the newest value of every macro series (KSE-100, the ticker's sector index, USD/PKR with its age, the global series, each with
@@ -21,6 +22,7 @@ Items older than the window are dropped unless they are the latest value of a se
 
 from datetime import date
 
+from app.data.quant.baserate import HORIZONS, is_baserate, horizon_of
 from app.data.tickers import load_universe
 from app.evidence.store import EvidenceStore
 from app.schemas import MACRO, EvidenceBundle, EvidenceItem
@@ -84,9 +86,13 @@ def build_bundle(store: EvidenceStore, ticker: str, as_of: date, window_days: in
     in_window = lambda i: (as_of - i.date).days <= window_days          # noqa: E731
 
     items: list[EvidenceItem] = []
-    indicator = next((i for i in reversed(own) if i.kind == "indicator"), None)
+    indicator = next((i for i in reversed(own) if i.kind == "indicator" and not is_baserate(i)), None)
     if indicator:
         items.append(indicator)
+    for h in HORIZONS:
+        base = next((i for i in reversed(own) if is_baserate(i) and horizon_of(i) == h), None)
+        if base:
+            items.append(base)
     ctx = price_context_item(store, ticker, as_of, price_days)
     if ctx:
         items.append(ctx)

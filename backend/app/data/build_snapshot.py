@@ -24,6 +24,7 @@ from app.data.fetch.client import PoliteClient
 from app.data.fetch.errors import BlockedError, CacheMiss, FetchError
 from app.data.qual.collect import collect_qual
 from app.data.qual.history import collect_history
+from app.data.quant.baserate import baserate_items
 from app.data.quant.calendar import TradingCalendar
 from app.data.quant.corporate_actions import find_events
 from app.data.quant.indicators import IndicatorParams
@@ -108,6 +109,7 @@ def build(settings: Settings, service: PriceService, macro: MacroLoader | None, 
         res.items += prices_to_items(t, df, h.source, h.source_url, start, end, settings.price_limit_pct, settings.jump_tolerance_pct,
                                        params.limit_schedule, settings.adjust_residual_pct)
         res.items += indicator_items(t, df, benchmark, h.source, h.source_url, start, end, params)
+        res.items += baserate_items(t, df, h.source, h.source_url, start, end, params)
         res.raw_files[f"prices/{t}.csv"] = df.to_csv(index=False, lineterminator="\n").encode("utf-8")
 
     corporate_actions = {}

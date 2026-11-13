@@ -14,7 +14,8 @@ from app.api.quant import _known
 from app.core.config import Settings, get_settings
 from app.evidence.attribution import attribution_for
 from app.evidence.bundle import build_bundle
-from app.evidence.context import GROUP_NAMES, select_context
+from app.data.quant.baserate import is_baserate
+from app.evidence.context import GROUP_NAMES, group_label, select_context
 from app.evidence.reader import SnapshotError, resolve_snapshot_folder
 from app.evidence.store import EvidenceStore, EvidenceStoreError
 from app.schemas import EvidenceItem
@@ -132,7 +133,7 @@ def bundle(ticker: str, as_of: date | None = None, budget: int | None = Query(No
         notes.append(f"as_of {as_of} is before the first item of snapshot {store.snapshot_name} ({rng[0]}): only signal cards can exist for it")
     if latest and as_of > latest:
         notes.append(f"as_of {as_of} is after the newest item of snapshot {store.snapshot_name} ({latest}): prices and series are not newer than that")
-    own_ind = [i for i in b.items if i.kind == "indicator"]
+    own_ind = [i for i in b.items if i.kind == "indicator" and not is_baserate(i)]
     if not own_ind:
         notes.append(f"no indicator summary for {info.ticker} on or before {as_of} in snapshot {store.snapshot_name}")
     return BundleOut(
@@ -140,7 +141,7 @@ def bundle(ticker: str, as_of: date | None = None, budget: int | None = Query(No
         window_days=settings.bundle_window_days, question=question, budget_tokens=budget, used_tokens=sel.used_tokens,
         chars_per_token=settings.context_chars_per_token, bundle_items=len(b.items), selected_items=len(sel.selected), dropped_items=len(sel.dropped),
         dropped_by_kind=sel.dropped_by_kind(), warning=AI_WARNING, note=NOTE, notes=notes, series=_series(list(b.items), as_of), context=sel.text,
-        selected=[SelectedOut(id=s.item.id, group=GROUP_NAMES[s.group], tokens=s.tokens, relevance=s.relevance, attribution=attribution_for(s.item),
+        selected=[SelectedOut(id=s.item.id, group=group_label(s.item), tokens=s.tokens, relevance=s.relevance, attribution=attribution_for(s.item),
                               line=s.line, item=s.item) for s in sel.selected],
         dropped=[DroppedOut(id=d.id, kind=d.kind, group=GROUP_NAMES[d.group], tokens=d.tokens, reason=d.reason) for d in sel.dropped])
 

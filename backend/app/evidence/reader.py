@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from app.data.quant.baserate import is_baserate
 from app.evidence.snapshot import verify_snapshot
 from app.schemas import MACRO, EvidenceItem
 
@@ -81,7 +82,7 @@ class SnapshotReader:
 
     def indicator_item(self, ticker: str, as_of: date) -> EvidenceItem | None:
         """The newest indicator item of the ticker dated on or before as_of."""
-        c = [i for i in self.items if i.kind == "indicator" and i.ticker == ticker and i.date <= as_of]
+        c = [i for i in self.items if i.kind == "indicator" and not is_baserate(i) and i.ticker == ticker and i.date <= as_of]
         return max(c, key=lambda i: i.date, default=None)
 
     def qual_items(self, kinds: tuple[str, ...], as_of: date, ticker: str | None = None, include_market: bool = False,

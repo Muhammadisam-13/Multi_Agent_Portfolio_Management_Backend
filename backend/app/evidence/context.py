@@ -5,7 +5,7 @@
 """Choose the items of a bundle that go into a model's prompt, and render them as one compact text block (Prompt 5).
 
 Priority (D33), highest first; inside a group the order is deterministic:
-  0  the latest indicator summary
+  0  the latest indicator summary, then the base rates (D34; with `horizon_days` only that horizon's; the other horizons are dropped)
   1  the compact price context
   2  market context: KSE-100 first, then the sector index, then the other macro series by id, then the newest GDELT tone
   3  the daily qualitative summary
@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from app.data.quant.baserate import horizon_of, is_baserate
 from app.evidence import search
 from app.evidence.attribution import attribution_for
 from app.schemas import MACRO, EvidenceBundle, EvidenceItem
@@ -77,6 +78,11 @@ def line_cost(line: str, chars_per_token: float = 3.0) -> int:
 
 def _key(item: EvidenceItem) -> str:
     return item.id.split("-")[1] if item.ticker == MACRO and item.kind == "macro" else ""
+
+
+def group_label(item: EvidenceItem) -> str:
+    """The name of the item's group for display ("base rate" is its own label inside group 0)."""
+    return "base rate" if is_baserate(item) else GROUP_NAMES[group_of(item)]
 
 
 def group_of(item: EvidenceItem) -> int:
@@ -150,7 +156,9 @@ def _order(bundle_items, question: str | None) -> tuple[list[tuple[int, Evidence
             # KSE-100, then the sector index, then the rest by id, then the tone series last
             rank = 0 if _key(item) == "KSE100" else (1 if _key(item) in ("OGTI", "BKTI") else (3 if item.kind == "tone" else 2))
             return (g, rank, item.id)
-        if g in (0, 1, 3):
+        if g == 0:
+            return (g, 1 if is_baserate(item) else 0, item.id)                  # the indicator first, then the base rates (H1, H2, H5 by id order)
+        if g in (1, 3):
             return (g, 0, item.id)
         if g == 4:
             return (g, -weight_of(item), -item.date.toordinal(), item.id)
@@ -160,8 +168,11 @@ def _order(bundle_items, question: str | None) -> tuple[list[tuple[int, Evidence
 
 
 def select_context(bundle: EvidenceBundle, budget_tokens: int = 3500, question: str | None = None,
-                   chars_per_token: float = 3.0) -> ContextSelection:
-    """Items of `bundle` under `budget_tokens`, in priority order (module docstring); used tokens and every dropped item are reported."""
+                   chars_per_token: float = 3.0, horizon_days: int | None = None) -> ContextSelection:
+    """Items of `bundle` under `budget_tokens`, in priority order (module docstring); used tokens and every dropped item are reported.
+
+    With `horizon_days`, the base rates of the other horizons are left out (and reported as dropped): a debate about 2 days must not
+    take its range from the 5-day distribution."""
     if budget_tokens < 0:
         raise ValueError("budget_tokens must not be negative")
     ordered, scores = _order(bundle.items, question.strip() if question else None)
@@ -171,6 +182,9 @@ def select_context(bundle: EvidenceBundle, budget_tokens: int = 3500, question: 
     for group, item in ordered:
         line = render_line(item, bundle.as_of)
         cost = line_cost(line, chars_per_token)
+        if horizon_days is not None and is_baserate(item) and horizon_of(item) != horizon_days:
+            dropped.append(Dropped(item.id, item.kind, group, cost, f"base rate of another horizon (the question is about {horizon_days} days)"))
+            continue
         if used + cost <= budget_tokens:
             chosen.append(Selected(item, group, line, cost, scores.get(item.id) if question else None))
             used += cost

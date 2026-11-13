@@ -27,7 +27,9 @@ def test_snapshot_holds_one_price_and_one_indicator_item_per_ticker_per_day(tmp_
     days = [d.date() for d in pd.bdate_range("2026-10-01", END)]
     for t in ("OGDC", "HBL"):
         assert sorted(i.date for i in items if i.ticker == t and i.kind == "price") == days
-        assert sorted(i.date for i in items if i.ticker == t and i.kind == "indicator") == days
+        assert sorted(i.date for i in items if i.ticker == t and i.kind == "indicator" and "-IND-" in i.id) == days
+        for h in (1, 2, 5):                                                                      # one base-rate item per day and horizon (D34)
+            assert sorted(i.date for i in items if i.id.startswith(f"{t}-BASERATE-") and i.id.endswith(f"-H{h}")) == days
     assert {i.id for i in items if i.ticker == "OGDC" and i.kind == "price"} == {f"OGDC-PRICE-{d}" for d in days}
 
 
