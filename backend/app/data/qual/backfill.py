@@ -3,15 +3,15 @@
     python -m app.data.qual.backfill --tickers-file app/data/universe.json --from-year 2012 [--live]
 
 One calendar year at a time per ticker (closed past years are cached once and never fetched again), 50 rows per page, the
-polite client's spacing (FETCH_MIN_INTERVAL_S, 5 s), the project User-Agent, the page's own token (D3/D7). Going back stops for a
+polite client's spacing (FETCH_MIN_INTERVAL_S, 5 s), the project User-Agent, the page's own token. Going back stops for a
 ticker after two consecutive empty years. Any refusal (HTTP 401/403/429) stops the whole run at once; nothing is retried by
 another route. Resumable: a second run reads what is cached and asks only for what is missing. Without --live nothing is fetched.
 
 The financial results table (psx_results) is NOT backfilled: it is one static page holding about six months, with no archive
 link (checked 2026-11-12), so EPS history before that is not available from PSX's table.
 
-PSX's Terms of Use forbid robots and database building without written permission; this runs under the D3/D7 exception (D29),
-which is still the user's decision. Switch it off with QUAL_DISABLED_SOURCES=psx_announcements.
+PSX's published Terms of Use forbid robots and database building without written permission; permission was received on 2026-11-12
+(as relayed, docs/permissions.md, D32). Switch it off with QUAL_DISABLED_SOURCES=psx_announcements.
 """
 
 import argparse

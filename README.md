@@ -76,8 +76,14 @@ Tests use a fake model only: no network, no keys, and they ignore `backend\.env`
 | `CONTACT_EMAIL` | optional, added to the scraper User-Agent |
 | `LIVE_FETCH` | `false` (default): use only cached data; `true`: polite live fetching |
 
+## Limits of use
+
+PSX and Dawn gave written permission by email (as relayed by the team lead; see `docs/permissions.md`). Their wording does not mention redistribution, a public launch or a paid tier, so:
+raw cached data and snapshots are **not** redistributed in this repo (only manifests are committed), the app is a **private demo** for now, and a public launch or a paid tier
+must be re-confirmed in writing with PSX and Dawn first. Dawn items show "Source: Dawn".
+
 ## Docs
 
 `CLAUDE.md` (rules for every session) · `docs/architecture.md` · `docs/faithfulness.md` ·
 `docs/qual-quantization.md` · `docs/testkit.md` · `docs/data-sources.md` · `docs/reuse.md` · `docs/decisions.md` ·
-`docs/progress.md` · `docs/ai_usage_log.md`
+`docs/permissions.md` · `docs/progress.md` · `docs/ai_usage_log.md`

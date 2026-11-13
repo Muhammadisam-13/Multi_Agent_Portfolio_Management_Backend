@@ -32,20 +32,21 @@ class QualSource:
 READ = "2026-11-12"
 
 _PSX_TERMS = ("Terms of Use (dps.psx.com.pk footer and psx.com.pk/psx/terms-of-use) forbid spiders, robots and systematic retrieval "
-              "to build databases without written permission, and caching by linking sites. Used only under the earlier D3/D7 "
-              "decision (low volume, project User-Agent, the token the page itself provides, no CAPTCHA handling). Permission "
-              "can be requested from marketdatarequest@psx.com.pk. Switch off with QUAL_DISABLED_SOURCES.")
+              "to build databases without written permission, and caching by linking sites. Permission received (written, 2026-11-12, as relayed; "
+              "docs/permissions.md, D32); rate limit, project User-Agent, the token the page itself provides and the LIVE_FETCH switch stay as "
+              "before, no CAPTCHA handling. Switch off with QUAL_DISABLED_SOURCES.")
 
 SOURCES: dict[str, QualSource] = {s.id: s for s in [
     QualSource("psx_announcements", "PSX Data Portal company announcements", "psx", True, 0.95, READ, _PSX_TERMS, quote_chars=200),
     QualSource("psx_company_page", "PSX Data Portal company page (announcement tabs)", "psx", True, 0.95, READ,
-               "Same terms and the same D3/D7 exception as psx_announcements; read only for the tab each announcement is listed under."),
+               "Same terms and the same permission as psx_announcements; read only for the tab each announcement is listed under."),
     QualSource("psx_results", "PSX financial results table (psx.com.pk)", "psx", True, 1.0, READ,
-               "robots.txt allows everything but /cgi-bin/; same Terms of Use and the same D3 exception; one page per refresh."),   # no quote: the item title is ours
+               "robots.txt allows everything but /cgi-bin/; same Terms of Use and the same permission; one page per refresh."),   # no quote: the item title is ours
     QualSource("dawn_business", "Dawn business RSS", "dawn", True, 0.7, READ,
                "robots.txt does not mention feeds; the terms forbid copying and republishing content except for personal "
-               "non-commercial use and say nothing about feeds or automated access. We keep the headline, link, date and at most "
-               "200 characters of the feed description. RISK: you should confirm this, or ask Dawn.", snippet_chars=200, quote_chars=200,
+               "non-commercial use and say nothing about feeds or automated access. Permission received (written, date to be added, as relayed; "
+               "docs/permissions.md, D32). We keep the headline, link, date and at most 200 characters of the feed description, with "
+               "\"Source: Dawn\" on every item and card.", snippet_chars=200, quote_chars=200,
                attribution="Source: Dawn"),
     QualSource("tribune_business", "Express Tribune business RSS", "tribune", False, 0.7, READ,
                "SKIPPED: tribune.com.pk/copyrights says re-use of its content is not permitted without prior written consent, and the "

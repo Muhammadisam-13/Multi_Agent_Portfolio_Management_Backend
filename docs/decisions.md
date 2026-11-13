@@ -212,12 +212,12 @@ snapshot manifests were written under the old single entry and were not rebuilt 
 - **Terms read first, source by source** (table in `docs/data-sources.md`, "Qualitative sources"). **Used:** PSX announcements, company page tabs and the financial results
   table; Dawn business RSS; GDELT DOC 2.0. **Skipped:** Express Tribune (copyright page forbids re-use), Business Recorder (HTTP 403), Profit and Mettis (no feed), The News (no
   business feed, no terms page), FIPI/LIPI (NCCPL 403; `pakistan.scstrade.com` does not exist; the `www.scstrade.com` page loads by JavaScript from an undocumented endpoint).
-- **PSX is the exception you must decide on.** Both PSX sites' terms forbid "spiders, robots ... agents", "systematic retrieval to create ... databases" and, for linking sites, caching, without
+- **[Superseded by D32: PSX permission received 2026-11-12, as relayed.] The text below is what was decided before it arrived.** PSX was the exception to decide on. Both PSX sites' terms forbid "spiders, robots ... agents", "systematic retrieval to create ... databases" and, for linking sites, caching, without
   written permission. By your own rule (FRED, Cboe) that is a reason to skip. I did not skip it, because D3 and D7 (the team's decisions of 2026-10-13 and 2026-10-15, recorded in the
   teammate's `docs/sources-and-compliance.md`) knowingly accept low-volume retrieval of exactly these pages with the page's own token, and your prompt names this fetcher and the files to copy.
   The limits of D7 apply: 5 s spacing, project User-Agent, cache, `LIVE_FETCH` off by default, no CAPTCHA handling, no proxy, a second refusal stops every PSX source for the run, nothing raw committed.
   **Open for you:** ask marketdatarequest@psx.com.pk for written permission, or set `QUAL_DISABLED_SOURCES=psx_announcements,psx_company_page,psx_results`.
-- **Dawn is used with a flag.** Its terms forbid copying and republishing except for personal non-commercial use and say nothing about feeds or automated access. We keep headline, link, date and
+- **[Superseded by D32: Dawn permission received, as relayed.] Before it arrived:** Dawn was used with a flag. Its terms forbid copying and republishing except for personal non-commercial use and say nothing about feeds or automated access. We keep headline, link, date and
   200 characters of its description (the description is the whole article). If you read that clause as forbidding this, switch `dawn_business` off.
 - **The terms switch is code:** `app/data/qual/registry.py` lists every source with the decision and the date read; `SourceGuard.check` raises before any request for a source with `allowed=False`, one
   listed in `QUAL_DISABLED_SOURCES`, or one whose operator refused earlier in the run. A test counts the calls.
@@ -303,3 +303,13 @@ snapshot manifests were written under the old single entry and were not rebuilt 
 - **"Source: Dawn" attribution** (Dawn's written permission, D32): every card with a Dawn report among its sources carries `attribution: ["Source: Dawn"]`, the text of its item ends with it and `details["attribution"]`
   has it; new Dawn news items end with `[Source: Dawn]` (`QualSource.attribution` in the registry, one place). Items already frozen in a snapshot do not carry it in their text: the evidence endpoints and the rendered context add it from the registry.
   There is no evidence view in the UI yet (the frontend only has the status cards), so "the UI evidence view" is **not done**; the API gives the field for it. Cards, the headline, link, date, source and at most 200 characters are kept as before; full article pages are not fetched.
+
+## D32. Permissions received from PSX and Dawn (team lead, relayed 2026-11-13; wording as relayed, not verbatim)
+- **Recorded in `docs/permissions.md`** (who, when, scope, conditions; the full emails stay outside the repo). Replaces the earlier "exception" wording for PSX (the teammate repo's D3 and D7, which accepted low-volume retrieval) and the "used with a flag" wording for Dawn.
+- **PSX:** written permission by email received 2026-11-12 through our supervisor (name not recorded here). As relayed: PSX said we may use their API / data as we please, with no end date, in an app or project; no conditions stated. A public launch is possible under this wording, but the app stays a private demo for now.
+- **Dawn:** written permission by email (date not recorded here; to be added). As relayed: Dawn said we may use its articles in our app; no conditions stated.
+- **What does not change:** rate limits (5 s spacing, GDELT 10 s), the project User-Agent, the cache, `LIVE_FETCH` (default false), robots.txt respected where there is one, no CAPTCHA handling, no proxies, stop on the first refusal.
+  `QUAL_DISABLED_SOURCES` still switches a source off. Dawn items and cards show "Source: Dawn" (D31); cards keep headline, link, date, source and at most 200 characters; no full article pages are fetched.
+- **Limits of use** (written down because the relayed wording says nothing on these): raw cached data and snapshots are not redistributed in the repo (only manifests are committed); the app is a private demo; a public launch or a paid tier should be re-confirmed in writing with PSX and Dawn first.
+  See `docs/permissions.md` and README.
+- **Open for the team lead:** paste the exact wording and the Dawn date into `docs/permissions.md`; the paraphrase here is not a quotation.
