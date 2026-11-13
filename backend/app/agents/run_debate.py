@@ -1,10 +1,10 @@
-"""Run one debate from the command line (Prompt 6).
+"""Run one debate from the command line (Prompt 6, Prompt 7).
 
-    python -m app.agents.run_debate --ticker OGDC --as-of 2026-10-30 --horizon 2 [--rounds 2] [--question "..."] [--no-save]
+    python -m app.agents.run_debate --ticker OGDC --as-of 2026-10-30 --horizon 2 [--rounds 2] [--question "..."] [--no-save] [--plain] [--level L0|L1|L2]
 
-Prints the bundle and context size, each agent's claims, the judge's verdicts, the final prediction, tokens and seconds, and the flags. Uses the model in
-backend/.env (LLM_PROVIDER, LLM_MODEL) with DEBATE_MAX_OUTPUT_TOKENS as the answer size, the snapshot SNAPSHOT_NAME names, and stores the run in the database.
-A real model is called: this is not part of the tests.
+Prints the bundle and context size, each agent's claims, the judge's verdicts, the plain prediction, tokens and seconds, the flags and, unless `--plain`, the
+faithfulness report with the final prediction. Uses the model in backend/.env (LLM_PROVIDER, LLM_MODEL) with DEBATE_MAX_OUTPUT_TOKENS as the answer size, the
+snapshot SNAPSHOT_NAME names, and stores the run in the database. A real model is called: this is not part of the tests.
 """
 
 import argparse
@@ -17,6 +17,8 @@ from app.agents.storage import DebateRepository
 from app.core.config import Settings, get_settings
 from app.db import make_engine
 from app.evidence.store import EvidenceStore, EvidenceStoreError
+from app.faithfulness.pipeline import apply_layer
+from app.faithfulness.report import render_report
 from app.llm import get_llm
 from app.llm.base import LLM, LLMUnavailable
 
@@ -62,7 +64,10 @@ def report(run: DebateRun, ctx=None) -> str:
     if run.status == "failed":
         L += ["", f"FAILED at {run.failed_step}: [{run.error_kind}] {run.error}"]
     L += ["", f"flags: {run.flags or 'none'}", f"tokens {run.tokens:,} (prompt {run.prompt_tokens:,}, completion {run.completion_tokens:,}); attempts {run.attempts}; cache hits {run.cache_hits}; "
-          f"{run.latency_ms / 1000:.1f} s", WARNING]
+          f"{run.latency_ms / 1000:.1f} s"]
+    if run.faithfulness is not None:
+        L += ["", render_report(run.faithfulness)]
+    L.append(WARNING)
     return "\n".join(L)
 
 
@@ -76,6 +81,8 @@ def main(argv=None, settings: Settings | None = None, llm: LLM | None = None, st
     p.add_argument("--rounds", type=int, choices=(1, 2), default=None, help="2 adds a rebuttal round (default DEBATE_ROUNDS)")
     p.add_argument("--question", default=None)
     p.add_argument("--no-save", action="store_true", help="do not store the run in the database")
+    p.add_argument("--plain", action="store_true", help="the plain debate only, without the faithfulness layer")
+    p.add_argument("--level", choices=("L0", "L1", "L2"), default=None, help="faithfulness level (default FAITH_LEVEL)")
     a = p.parse_args(argv)
     settings = settings or get_settings()
     try:
@@ -86,10 +93,12 @@ def main(argv=None, settings: Settings | None = None, llm: LLM | None = None, st
         return 2
     try:
         ctx = build_debate_context(store, a.ticker, a.as_of, a.horizon, settings, a.question)
-        run = run_debate(a.ticker, a.as_of, a.horizon, llm, settings, store, a.question, a.rounds)
+        run = run_debate(a.ticker, a.as_of, a.horizon, llm, settings, store, a.question, a.rounds, ctx=ctx)
     except DebateInputError as exc:
         print(f"cannot debate: {exc}", file=sys.stderr)
         return 2
+    if not a.plain and run.status == "ok":
+        apply_layer(run, ctx, llm, settings, a.level, store)
     if not a.no_save:
         DebateRepository(make_engine(settings)).save(run)
     print(report(run, ctx))

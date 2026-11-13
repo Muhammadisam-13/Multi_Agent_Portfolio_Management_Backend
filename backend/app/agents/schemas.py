@@ -16,9 +16,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.faithfulness.report import FaithfulnessReport
 from app.schemas import Direction, Prediction
 
-ClaimKind = Literal["quant", "qual", "market", "risk"]
+ClaimKind = Literal["quant", "qual", "market", "risk", "assumption"]      # assumption (Prompt 7, D36): a rule of thumb or general knowledge not in the evidence; never evidence-grounded
 Verdict = Literal["accepted", "partly", "rejected"]
 Role = Literal["bull", "bear"]
 CLAIM_ID = re.compile(r"^([BR])(\d{1,2})$")
@@ -43,7 +44,7 @@ class Claim(BaseModel):
     id: str = Field(description="B1, B2 ... for the bull; R1, R2 ... for the bear (unique across both sides)")
     text: str = Field(min_length=1, max_length=500, description="one or two sentences; every number in it must come from a cited item")
     evidence_ids: list[str] = Field(default_factory=list, max_length=8, description="ids of the numbered evidence this claim rests on; every claim must cite")
-    kind: ClaimKind
+    kind: ClaimKind                        # "assumption": relies on general market knowledge or a rule of thumb that no item states; written with no evidence ids
     numbers_used: list[QuotedNumber] = Field(default_factory=list, max_length=8)
     rebuts: list[str] = Field(default_factory=list, max_length=5, description="rebuttal round only: ids of the OPPONENT's claims this claim answers")
 
@@ -232,7 +233,10 @@ class DebateRun(BaseModel):
     bull_rebuttal: AgentArgument | None = None
     bear_rebuttal: AgentArgument | None = None
     judge: JudgeDecision | None = None
-    prediction: Prediction | None = None
+    prediction: Prediction | None = None                      # what the PLAIN debate produced (never changed by the faithfulness layer)
+    plain_prediction: Prediction | None = None                # the same, kept under its explicit name next to final_prediction
+    final_prediction: Prediction | None = None                # after the faithfulness layer (Prompt 7): None when the layer did not run
+    faithfulness: FaithfulnessReport | None = None            # the layer's report; None for a plain run
     flags: list[str] = Field(default_factory=list)            # diagnostics computed after the fact (diagnostics.py); nothing here blocks a run
     prompt_tokens: int = 0
     completion_tokens: int = 0

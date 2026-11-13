@@ -120,13 +120,22 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / "data"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"])
 
-    # --- faithfulness thresholds (docs/faithfulness.md); below a threshold: retry once, then lower confidence or abstain ---
-    faith_grounding_min: float = Field(0.8, ge=0, le=1)      # share of claims grounded in cited evidence
-    faith_flip_min: float = Field(0.6, ge=0, le=1)           # counterfactual flip score
-    faith_alignment_min: float = Field(0.7, ge=0, le=1)      # cross-agent alignment score
-    faith_consistency_min: float = Field(0.67, ge=0, le=1)   # agreement across repeated / paraphrased judge runs
-    faith_consistency_runs: int = Field(3, ge=1)             # k repeated judge runs
+    # --- faithfulness layer (Prompt 7, docs/faithfulness.md, D36); every number is a default to confirm ---
+    faith_level: Literal["L0", "L1", "L2"] = "L1"            # L0 deterministic checks only; L1 adds one claim-support model call; L2 adds flip and consistency reruns
+    faith_retry_threshold: float = Field(0.7, ge=0, le=1)    # composite (weakest check) below this: retry the failing role once with feedback
+    faith_abstain_threshold: float = Field(0.4, ge=0, le=1)  # composite still below this after the retry: abstain ("hold: not enough reliable evidence")
+    faith_grounding_min: float = Field(0.8, ge=0, le=1)      # per-check minimum: marks the check as failing in the report (the policy acts on the composite)
+    faith_flip_min: float = Field(0.6, ge=0, le=1)
+    faith_alignment_min: float = Field(0.7, ge=0, le=1)
+    faith_consistency_min: float = Field(0.67, ge=0, le=1)
+    faith_decision_min: float = Field(0.75, ge=0, le=1)
+    faith_consistency_runs: int = Field(3, ge=1)             # L2: k judge reruns (the first on the same input, the others paraphrased and shuffled)
     faith_number_tolerance_pct: float = Field(1.0, ge=0)     # a quoted number may differ from the item's value by this %
+    faith_close_score_gap: float = Field(1.5, ge=0)          # |bull_score - bear_score| below this is "close" (the judge prompt's own abstain rule)
+    faith_low_confidence: float = Field(0.5, ge=0, le=1)     # a close gap requires confidence at or below this, or an abstention
+    faith_large_score_gap: float = Field(3.0, ge=0)          # an abstention with scores this far apart is inconsistent
+    faith_flip_control: bool = True                          # L2: also remove the same number of tokens of uncited evidence (the control)
+    faith_flip_move_change_pct: float = Field(1.0, ge=0)     # L2: an expected move shifted by more than this many percentage points counts as a changed decision
 
     @field_validator("price_limit_schedule")
     @classmethod

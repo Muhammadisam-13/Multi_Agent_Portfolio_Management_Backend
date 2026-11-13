@@ -32,6 +32,13 @@ class DebateRunRow(SQLModel, table=True):
     bundle_hash: str = ""
     outcome_json: str | None = None
     record_json: str
+    # Prompt 7 (D36): the faithfulness layer's level and composite, and the final prediction after it; None for a plain run. Added to an existing
+    # database by `app.db.make_engine` (ALTER TABLE ADD COLUMN), so older rows keep working.
+    faith_level: str | None = None
+    faith_composite: float | None = None
+    final_direction: str | None = None
+    final_abstained: bool | None = None
+    final_confidence: float | None = None
 
 
 class DebateRepository:
@@ -39,12 +46,14 @@ class DebateRepository:
         self.engine = engine
 
     def save(self, run: DebateRun) -> None:
-        p = run.prediction
+        p, f, r = run.prediction, run.final_prediction, run.faithfulness
         row = DebateRunRow(run_id=run.run_id, created_at=run.created_at, ticker=run.ticker, as_of=run.as_of, horizon_days=run.horizon_days,
                            status=run.status, error_kind=run.error_kind, provider=run.provider, model=run.model,
                            direction=p.direction if p else None, abstained=p.abstained if p else None, confidence=p.confidence if p else None,
                            bundle_hash=run.bundle_hash, outcome_json=json.dumps(run.outcome) if run.outcome is not None else None,
-                           record_json=run.model_dump_json())
+                           record_json=run.model_dump_json(),
+                           faith_level=r.level if r else None, faith_composite=r.composite if r else None,
+                           final_direction=f.direction if f else None, final_abstained=f.abstained if f else None, final_confidence=f.confidence if f else None)
         with Session(self.engine) as s:
             s.merge(row)
             s.commit()

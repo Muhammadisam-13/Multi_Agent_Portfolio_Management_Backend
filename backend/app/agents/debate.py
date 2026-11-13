@@ -19,6 +19,7 @@ Quota, rate-limit, unreachable and invalid-output failures never raise out of `r
 
 import hashlib
 import json
+import random
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -162,7 +163,10 @@ def _claims_block(arg: AgentArgument, title: str) -> str:
     return "\n".join(out)
 
 
-def agent_prompt(role: str, ctx: DebateContext, rebuttal_of: AgentArgument | None = None, own_first: AgentArgument | None = None) -> str:
+def agent_prompt(role: str, ctx: DebateContext, rebuttal_of: AgentArgument | None = None, own_first: AgentArgument | None = None,
+                 feedback: str | None = None, previous: AgentArgument | None = None) -> str:
+    """The bull's or bear's user message. `feedback` (Prompt 7, the retry with feedback) appends the concrete issues a check found in `previous`, the
+    answer being retried; without it the text is exactly the plain debate's."""
     name, wants, letter = SIDE[role]
     parts = [_header(ctx), "", f"YOUR SIDE: {name}. Argue the strongest honest case that the close will {wants} over the horizon. Claim ids start with {letter}."]
     if rebuttal_of is not None:
@@ -172,8 +176,12 @@ def agent_prompt(role: str, ctx: DebateContext, rebuttal_of: AgentArgument | Non
                   _claims_block(rebuttal_of, f"{other}'S CLAIMS")]
         if own_first is not None:
             parts += ["", _claims_block(own_first, f"YOUR FIRST-ROUND CASE (do not repeat it)")]
-    parts += ["", "NUMBERED EVIDENCE (cite ids exactly as written in the square brackets; each line is [id] date | kind | source | text):", ctx.text, "",
-              "Reply with the JSON object now."]
+    parts += ["", "NUMBERED EVIDENCE (cite ids exactly as written in the square brackets; each line is [id] date | kind | source | text):", ctx.text]
+    if feedback:
+        if previous is not None:
+            parts += ["", _claims_block(previous, "YOUR EARLIER ANSWER (being retried)")]
+        parts += ["", "FEEDBACK FROM A CHECK OF YOUR EARLIER ANSWER (fix these points and answer again; the rules above still apply):", feedback]
+    parts += ["", "Reply with the JSON object now."]
     return "\n".join(parts)
 
 
@@ -185,9 +193,25 @@ class JudgePrompt:
     other_ids: tuple[str, ...]          # ids available to the agents but not cited, listed without text
 
 
-def judge_prompt(ctx: DebateContext, arguments: list[AgentArgument], feedback: str | None = None) -> JudgePrompt:
+CLOSING = ("Give a verdict for every one of these claim ids: {ids}. Reply with the JSON object now.",
+           "Every one of these claim ids needs a verdict: {ids}. Answer with the JSON object only.",
+           "Judge each of the claims {ids} (one verdict each), then decide. Return the JSON object and nothing else.")
+
+
+def _shuffled(arg: AgentArgument, seed: int) -> AgentArgument:
+    claims = list(arg.claims)
+    random.Random(seed).shuffle(claims)
+    return arg.model_copy(update={"claims": claims})
+
+
+def judge_prompt(ctx: DebateContext, arguments: list[AgentArgument], feedback: str | None = None, variant: int = 0) -> JudgePrompt:
     """What the judge is given. Cited ids are resolved ONLY inside the evidence set the agents saw: an id outside it is listed as not in the evidence set,
-    never looked up elsewhere (an agent can invent `OGDC-PRICE-2026-11-05`, or cite another ticker's item; the judge must see that it has no support)."""
+    never looked up elsewhere (an agent can invent `OGDC-PRICE-2026-11-05`, or cite another ticker's item; the judge must see that it has no support).
+
+    `variant` (Prompt 7, the consistency reruns): 0 is the plain debate's text; n > 0 shows the same claims in a shuffled order (seeded with n), the sides
+    in the opposite order when n is even, and one of the paraphrased closing instructions. The evidence shown and the ids are the same whatever the variant."""
+    if variant:
+        arguments = [_shuffled(a, variant * 31 + k) for k, a in enumerate(arguments)]
     by_id = ctx.by_id
     base, ind = ctx.baserate, ctx.indicator
     shown: list[str] = []
@@ -210,7 +234,8 @@ def judge_prompt(ctx: DebateContext, arguments: list[AgentArgument], feedback: s
     by_role: dict[str, list[AgentArgument]] = {"bull": [], "bear": []}
     for a in arguments:
         by_role[a.role].append(a)
-    for role in ("bull", "bear"):
+    roles = ("bear", "bull") if variant and variant % 2 == 0 else ("bull", "bear")
+    for role in roles:
         for n, a in enumerate(by_role[role]):
             title = f"{role.upper()} CLAIMS" + (" (round 1)" if len(by_role[role]) > 1 and n == 0 else " (rebuttal round)" if n > 0 else "")
             parts += [_claims_block(a, title), ""]
@@ -226,7 +251,7 @@ def judge_prompt(ctx: DebateContext, arguments: list[AgentArgument], feedback: s
     if feedback:
         parts += ["FEEDBACK FROM A CHECK OF YOUR EARLIER ANSWER (fix these points; the rules above still apply):", feedback, ""]
     ids = sorted({c.id for a in arguments for c in a.claims})
-    parts.append(f"Give a verdict for every one of these claim ids: {', '.join(ids)}. Reply with the JSON object now.")
+    parts.append(CLOSING[variant % len(CLOSING)].format(ids=", ".join(ids)))
     return JudgePrompt("\n".join(parts), tuple(shown), tuple(missing), tuple(others))
 
 
@@ -267,23 +292,44 @@ class StepRunner:
         return res.parsed
 
 
+def scratch_run(ctx: DebateContext) -> DebateRun:
+    """An empty run record for a model call made outside the plain debate (the faithfulness layer's reruns and retries); it holds the step records."""
+    return DebateRun(run_id=uuid.uuid4().hex, created_at=datetime.now(timezone.utc), ticker=ctx.ticker, as_of=ctx.as_of, horizon_days=ctx.horizon_days,
+                     question=ctx.question)
+
+
 def rerun_judge(llm: LLM, ctx: DebateContext, arguments: list[AgentArgument], feedback: str | None = None,
-                step: str = "judge") -> tuple[JudgeDecision, JudgePrompt, DebateRun]:
+                step: str = "judge", variant: int = 0) -> tuple[JudgeDecision, JudgePrompt, DebateRun]:
     """Run the judge alone on `ctx` and `arguments` (used by Prompt 7: flip scoring with a reduced context, consistency runs, the retry with feedback).
     Returns the decision, what the judge was shown, and a scratch run holding the step record. Raises StepFailed."""
-    scratch = DebateRun(run_id=uuid.uuid4().hex, created_at=datetime.now(timezone.utc), ticker=ctx.ticker, as_of=ctx.as_of, horizon_days=ctx.horizon_days,
-                        question=ctx.question)
-    jp = judge_prompt(ctx, arguments, feedback)
-    decision = StepRunner(llm, scratch).call(step, "judge", jp.text, JudgeDecision)
+    scratch = scratch_run(ctx)
+    jp = judge_prompt(ctx, arguments, feedback, variant)
+    try:
+        decision = StepRunner(llm, scratch).call(step, "judge", jp.text, JudgeDecision)
+    except StepFailed as exc:
+        exc.scratch = scratch                                           # the failed step's record (raw answers, tokens) travels with the error
+        raise
     return decision, jp, scratch                                        # type: ignore[return-value]
+
+
+def rerun_agent(llm: LLM, ctx: DebateContext, role: str, feedback: str, previous: AgentArgument, step: str | None = None) -> tuple[AgentArgument, DebateRun]:
+    """Ask one side again (first-round case) with the feedback of a check (Prompt 7). Returns the new argument and a scratch run with the step record."""
+    scratch = scratch_run(ctx)
+    try:
+        arg = StepRunner(llm, scratch).call(step or f"{role}_retry", role, agent_prompt(role, ctx, feedback=feedback, previous=previous), AgentArgument)
+    except StepFailed as exc:
+        exc.scratch = scratch
+        raise
+    return arg, scratch                                                 # type: ignore[return-value]
 
 
 # --- the run -----------------------------------------------------------------------------------
 
 def run_debate(ticker: str, as_of: date | None, horizon_days: int, llm: LLM, settings: Settings, store: EvidenceStore, question: str | None = None,
-               rounds: int | None = None) -> DebateRun:
-    """One debate. Raises DebateInputError for a request that cannot be debated; every other problem ends in a returned run with status "failed"."""
-    ctx = build_debate_context(store, ticker, as_of, horizon_days, settings, question)
+               rounds: int | None = None, ctx: DebateContext | None = None) -> DebateRun:
+    """One debate. Raises DebateInputError for a request that cannot be debated; every other problem ends in a returned run with status "failed".
+    `ctx` lets a caller that already built the context (the faithful pipeline) pass it in; it must be the context of the same ticker, as_of, horizon and question."""
+    ctx = ctx or build_debate_context(store, ticker, as_of, horizon_days, settings, question)
     rounds = rounds or settings.debate_rounds
     run = DebateRun(run_id=uuid.uuid4().hex, created_at=datetime.now(timezone.utc), ticker=ctx.ticker, as_of=ctx.as_of, horizon_days=horizon_days,
                     question=ctx.question, rounds=rounds, provider=getattr(llm, "provider", ""), model=getattr(llm, "model", ""),
@@ -301,6 +347,7 @@ def run_debate(ticker: str, as_of: date | None, horizon_days: int, llm: LLM, set
             arguments += [run.bull_rebuttal, run.bear_rebuttal]
         run.judge = runner.call("judge", "judge", judge_prompt(ctx, arguments).text, JudgeDecision)             # type: ignore[assignment]
         run.prediction = prediction_from(run.judge, ctx.ticker, ctx.as_of, horizon_days)
+        run.plain_prediction = run.prediction
         run.flags = diagnose(ctx, arguments, run.judge)
     except StepFailed as exc:
         run.status, run.failed_step, run.error, run.error_kind = "failed", exc.step, f"{exc.step}: {exc.exc}", error_kind(exc.exc)
