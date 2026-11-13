@@ -184,7 +184,7 @@ class NewsCollector:
         body = f"{e.title}" + (f" - {snip}" if snip else "")
         digest = hashlib.sha1(e.guid.encode("utf-8")).hexdigest()[:10]
         matches = self.matcher.tickers_for(f"{e.title} {snip}")
-        text = f"News ({src.name}, {day.isoformat()}): {body}"
+        text = f"News ({src.name}, {day.isoformat()}): {body}" + (f" [{src.attribution}]" if src.attribution else "")
         common = dict(source=feed.source_id, source_url=e.link, kind="news", date=day, text=text, credibility=src.credibility,
                       published_at=e.published.astimezone(PKT))
         base_details = {"title": e.title, "feed": feed.url}

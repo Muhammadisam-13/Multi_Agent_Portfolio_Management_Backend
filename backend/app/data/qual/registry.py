@@ -24,6 +24,7 @@ class QualSource:
     terms_read_on: str | None
     decision: str              # one-line reason, shown in the manifest and docs
     snippet_chars: int = 0     # most characters of the source's own description we keep (0 = headline, link and date only)
+    attribution: str = ""      # shown with every item and card from this source (Dawn's permission, D31): "Source: Dawn"
     quote_chars: int = 0       # Prompt 4b: most characters a signal card may quote from this source's stored text (0 = no quote).
                                # PSX and Dawn: 200, under the same open terms decision as D29 (the API already serves that text)
 
@@ -44,7 +45,8 @@ SOURCES: dict[str, QualSource] = {s.id: s for s in [
     QualSource("dawn_business", "Dawn business RSS", "dawn", True, 0.7, READ,
                "robots.txt does not mention feeds; the terms forbid copying and republishing content except for personal "
                "non-commercial use and say nothing about feeds or automated access. We keep the headline, link, date and at most "
-               "200 characters of the feed description. RISK: you should confirm this, or ask Dawn.", snippet_chars=200, quote_chars=200),
+               "200 characters of the feed description. RISK: you should confirm this, or ask Dawn.", snippet_chars=200, quote_chars=200,
+               attribution="Source: Dawn"),
     QualSource("tribune_business", "Express Tribune business RSS", "tribune", False, 0.7, READ,
                "SKIPPED: tribune.com.pk/copyrights says re-use of its content is not permitted without prior written consent, and the "
                "footer says the material may not be rewritten, redistributed or derived from."),

@@ -290,3 +290,16 @@ snapshot manifests were written under the old single entry and were not rebuilt 
   the recent-days gate only on new calls (no build-date dependence); a plain `llm_not_scored` flag; PSX "REVOKED" / "REVISED" tags removed from titles (added after posting);
   `summary_to_item` (citable daily summary). Checked on the real data with stores truncated to 2026-10-28 and 2020-06-30: identical cards, ids, summaries and calibration.
 - **Not done / open:** the PSX terms decision (D29) now also covers a 459-request backfill; Dawn's clause covers quotes; FinBERT not installed; LM not tried with the real file.
+
+## D31. Card reliability label and the Dawn attribution (user instruction 2026-11-13; the thresholds are as given)
+- **`reliability` on every signal card**, for the **1-day** expected move (the card's headline: its `value` and text); `reliability_by_horizon` holds the same rule for 1d, 2d and 5d.
+  - `supported`: the 90 % bootstrap interval of the displayed calibration entry (the event-type bucket when the card uses one, else the type) for the horizon **excludes zero** and `n_cases` is **at least 20**.
+  - `weak`: the interval includes zero (an end exactly at zero counts as including it).
+  - `no_history`: `n_cases` under 20, or the expected move or its interval is missing (also every MACRO card, which has no stock-minus-index return).
+  - The 20 is a constant (`RELIABILITY_MIN_CASES`), independent of `SIGNALS_MIN_CASES`. The label is in the card, in `card_to_item` details and text, and on every rendered line.
+  - Agents are told: **`weak` and `no_history` cards are evidence of WHAT HAPPENED, never evidence of a price direction.**
+  - `supported` is a statement about the sign of an earlier average, not a forecast: with about 15 event types x 3 horizons tested some will exclude zero by chance
+    (`rumour_or_opinion` at 1 day, n = 48, does; see `docs/signal-usefulness.md`). The rule is applied as written and that caveat travels with it.
+- **"Source: Dawn" attribution** (Dawn's written permission, D32): every card with a Dawn report among its sources carries `attribution: ["Source: Dawn"]`, the text of its item ends with it and `details["attribution"]`
+  has it; new Dawn news items end with `[Source: Dawn]` (`QualSource.attribution` in the registry, one place). Items already frozen in a snapshot do not carry it in their text: the evidence endpoints and the rendered context add it from the registry.
+  There is no evidence view in the UI yet (the frontend only has the status cards), so "the UI evidence view" is **not done**; the API gives the field for it. Cards, the headline, link, date, source and at most 200 characters are kept as before; full article pages are not fetched.

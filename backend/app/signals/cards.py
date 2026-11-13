@@ -10,13 +10,21 @@ import json
 import math
 from datetime import date
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.data.qual.registry import SOURCES
 from app.data.qual.scoring.context import decay
 from app.data.qual.scoring.models import ScoredEvent, ScorerScore, SourceOut
 from app.signals.event_study import Calibration, bucket_of, expected_move
 from app.schemas import MACRO, EvidenceItem, SourceRef
+
+# Reliability of a card's expected move (D31). The 1-day horizon is the headline (the card's `value` and text); the 2- and 5-day labels are in
+# `reliability_by_horizon`. The 20 is fixed here on purpose, whatever SIGNALS_MIN_CASES says.
+RELIABILITY_MIN_CASES = 20
+RELIABILITY_HEADLINE = "1d"
+Reliability = Literal["supported", "weak", "no_history"]
 
 EXPECTED_NOTE = ("average abnormal return (stock minus KSE-100, before fees) of earlier events of this type, measured from the first "
                  "close at which each could have been traded on; some of those events moved the other way")
@@ -28,6 +36,14 @@ class ExpectedMoveOut(BaseModel):
     ci90_low_pct: float | None
     ci90_high_pct: float | None
     n_cases: int
+
+
+def reliability_of(m: ExpectedMoveOut | None) -> Reliability:
+    """"supported" only if the 90 % interval of the average excludes zero and the case count is at least 20; "weak" if the interval
+    includes zero (touching it counts as including it); "no_history" if the count is under 20 or missing, or the interval is missing."""
+    if m is None or m.n_cases < RELIABILITY_MIN_CASES or m.ci90_low_pct is None or m.ci90_high_pct is None:
+        return "no_history"
+    return "supported" if (m.ci90_low_pct > 0 or m.ci90_high_pct < 0) else "weak"
 
 
 class SignalCard(BaseModel):
@@ -62,6 +78,9 @@ class SignalCard(BaseModel):
     calibration_status: str
     calibration_as_of: date
     expected_move_note: str
+    reliability: Reliability                       # of the 1-day expected move (D31); weak and no_history: evidence of WHAT HAPPENED, not of a direction
+    reliability_by_horizon: dict[str, Reliability]
+    attribution: list[str]                         # "Source: Dawn" when a Dawn report is among the sources (Dawn's permission, D31)
     sources: list[SourceOut]
     source_item_id: str
     linked_to: str | None
@@ -110,13 +129,17 @@ def build_card(e: ScoredEvent, card_id: str, as_of: date, cal: Calibration, half
             exp = {f"{h}d": ExpectedMoveOut(mean_pct=s.mean_pct, median_pct=s.median_pct, ci90_low_pct=s.ci90_low_pct,
                                             ci90_high_pct=s.ci90_high_pct, n_cases=s.n)
                    for h, s in em.by_horizon.items() if s.mean_pct is not None}
+    by_h = {h: reliability_of((exp or {}).get(h)) for h in ("1d", "2d", "5d")}
+    sources = [s for s in e.sources if s.published is None or s.published <= as_of]
     return SignalCard(
         id=card_id, ticker=e.ticker, date=e.date, effective_day=e.effective_day, event_type=e.event_type, rule=e.rule,
         classified_by=e.classified_by, outcome=e.outcome, summary=e.summary, quote=e.quote, direction=e.direction, magnitude=e.magnitude,
         relevance=e.relevance, credibility=e.credibility, novelty=e.novelty, uncertainty=e.uncertainty, disagreement=e.disagreement,
         decay=round(d, 4), weight=round(e.weight * d, 4), scores=e.score_dict(), scorer_details=list(e.scores), expected_move_pct=exp,
         n_cases=n, calibration_key=key, calibration_status=status, calibration_as_of=cal.as_of, expected_move_note=EXPECTED_NOTE,
-        sources=[s for s in e.sources if s.published is None or s.published <= as_of], source_item_id=e.source_item_id,
+        reliability=by_h[RELIABILITY_HEADLINE], reliability_by_horizon=by_h,
+        attribution=sorted({SOURCES[s.name].attribution for s in sources if s.name in SOURCES and SOURCES[s.name].attribution}),
+        sources=sources, source_item_id=e.source_item_id,
         linked_to=e.linked_to, flags=list(e.flags) + (["llm_typed_uses_rule_typed_calibration"] if e.classified_by == "llm" else []))
 
 
@@ -138,12 +161,16 @@ def card_to_item(card: SignalCard) -> EvidenceItem:
                                  "effective_day": card.effective_day.isoformat(), "calibration_key": card.calibration_key,
                                  "calibration_status": card.calibration_status, "calibration_as_of": card.calibration_as_of.isoformat(),
                                  "n_cases": card.n_cases, "source_item_id": card.source_item_id, "linked_to": card.linked_to,
-                                 "flags": ";".join(card.flags) or None}.items() if v is not None}
+                                 "flags": ";".join(card.flags) or None, "reliability": card.reliability,
+                                 "reliability_1d": card.reliability_by_horizon["1d"], "reliability_2d": card.reliability_by_horizon["2d"],
+                                 "reliability_5d": card.reliability_by_horizon["5d"],
+                                 "attribution": "; ".join(card.attribution) or None}.items() if v is not None}
     exp = card.expected_move_pct or {}
     move = (f"expected 1-day move {exp['1d'].mean_pct:+.2f} % (90 % interval {exp['1d'].ci90_low_pct:+.2f} to {exp['1d'].ci90_high_pct:+.2f}, "
             f"n={exp['1d'].n_cases}, calibrated as of {card.calibration_as_of})" if "1d" in exp else f"no expected move ({card.calibration_status})")
     text = (f"Signal card {card.id} ({card.date.isoformat()}): {card.summary} Direction {card.direction:+.2f}, magnitude {card.magnitude}, "
-            f"weight {card.weight:.2f}; {move}.")
+            f"weight {card.weight:.2f}; {move}; reliability {card.reliability}"
+            + ("; " + "; ".join(card.attribution) if card.attribution else "") + ".")
     return EvidenceItem(id=card.id, ticker=card.ticker, kind="qual_score", source="faithfultrader_scoring", date=card.date, text=text,
                         value=exp["1d"].mean_pct if "1d" in exp else None, values=values, sentiment=max(-1.0, min(1.0, card.direction)),
                         credibility=card.credibility, details=details,

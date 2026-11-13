@@ -106,10 +106,11 @@ def test_only_headline_link_date_source_and_a_short_snippet_are_stored(tmp_path)
     out, _ = collect(tmp_path)
     ogdc = next(i for i in out.items if i.source_url.endswith("1001"))
     assert ogdc.text.startswith("News (Dawn business RSS, 2026-11-12): Oil and Gas Development Company announces new gas discovery in Sindh - The company said")
-    body = ogdc.text.split(" - ", 1)[1]
+    assert ogdc.text.endswith(" [Source: Dawn]")                                      # D31: the attribution is added after the snippet
+    body = ogdc.text.split(" - ", 1)[1].removesuffix(" [Source: Dawn]")
     assert len(body) <= 200 and "no reserves estimate" not in ogdc.text            # the rest of the article is not kept
     none, _ = collect(tmp_path / "n", snippet_chars=0)
-    assert next(i for i in none.items if i.source_url.endswith("1001")).text.endswith("announces new gas discovery in Sindh")
+    assert next(i for i in none.items if i.source_url.endswith("1001")).text.removesuffix(" [Source: Dawn]").endswith("announces new gas discovery in Sindh")
 
 
 def test_undated_and_future_dated_entries_are_dropped_and_the_window_is_respected(tmp_path):
