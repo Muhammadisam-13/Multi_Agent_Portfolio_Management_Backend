@@ -46,7 +46,7 @@
 | As-of bundle | `app/evidence` | ticker, as_of | `EvidenceBundle` | no look-ahead, ticker isolation (enforced in `app/schemas.py`) |
 | Qualitative scoring | `app/data/qual/scoring`, `app/signals` | qual items, cached prices | signal cards (`kind="qual_score"`), daily summary, calibration | agents never see unscored qual text; expected moves from `calibration(as_of)` only |
 | Debate | `app/agents` | signal cards + quant items | bull, bear, judge outputs, `Prediction` | cite only ids in the bundle |
-| Faithfulness | `app/faithfulness` | a finished run + the context it saw | report: scores with `available` flags, issues, retry, both predictions | weakest-link composite; every threshold in `Settings`; never raises confidence (D36) |
+| Faithfulness | `app/faithfulness` | a finished run + the context it saw | report: scores with `available` flags, issues, retry, both predictions | weakest-link composite; every threshold in `Settings`; never raises confidence (D36); numeric roles, a contested retry is a hold, a token guard before L2 and before a retry (D37) |
 | Portfolio | `app/portfolio` | user profile, holdings, predictions | orders and portfolio forecast | PSX lots, fees, max loss per trade / day, Shariah and sector filters |
 | API | `app/api` | HTTP | JSON | every number dated and sourced |
 | UI | `frontend/` | API | screens | AI warning on entry and every suggestion |
