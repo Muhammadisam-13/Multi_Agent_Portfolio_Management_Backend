@@ -20,7 +20,7 @@ from app.core.config import Settings
 from app.data.fetch.cache import PageCache
 from app.data.fetch.errors import StructureChangedError
 from app.data.qual.aliases import AliasMatcher, _phrase
-from app.data.qual.collect import QualResult, SourceReport, _dedupe, FEEDS
+from app.data.qual.collect import FEEDS, QualResult, SourceReport, _dedupe, note_unused_sources
 from app.data.qual.gdelt import MACRO_QUERIES, GdeltTone, ToneQuery, daily, parse_timeline, queries_for
 from app.data.qual.news_rss import NewsCollector
 from app.data.qual.psx_announcements import AnnouncementRow, parse_announcements_page, parse_company_tabs
@@ -87,7 +87,7 @@ def results_from_cache(cache: PageCache, universe: Universe, tickers: set[str], 
 
 
 def tone_from_cache(cache: PageCache, settings: Settings, universe: Universe, tickers: list[str], start: date, end: date,
-                    calendar: TradingCalendar) -> list[EvidenceItem]:
+                    calendar: TradingCalendar, missing: list[str] | None = None) -> list[EvidenceItem]:
     groups: dict[tuple[str, str, str], dict[str, list]] = {}
     for folder in sorted(p for p in cache.root.glob("*") if p.is_dir()):
         m = _GDELT_NS.match(folder.name)
@@ -118,11 +118,15 @@ def tone_from_cache(cache: PageCache, settings: Settings, universe: Universe, ti
                 k = (f"{ticker}:{key}", d)
                 if k not in best or fetched < best[k][0]:
                     best[k] = (fetched, _with_fetched(maker._item(q, d, visible, tone, n), fetched))
+    if missing is not None:                      # queries no cached copy answers (a refused or never-run fetch): the caller decides how loud to be
+        have = {f"{ticker}:{key}" for (ticker, key, _) in groups}
+        wanted_all = set(wanted) | {f"{MACRO}:{k}" for k in MACRO_QUERIES}
+        missing += [f"gdelt {tag}: no cached copy" for tag in sorted(wanted_all - have)]
     return [v for _, v in sorted(best.values(), key=lambda t: t[1].id)]
 
 
 def collect_history(settings: Settings, tickers: list[str], start: date, end: date, universe: Universe, calendar: TradingCalendar,
-                    cache_root: Path | None = None, guard: SourceGuard | None = None) -> QualResult:
+                    cache_root: Path | None = None, guard: SourceGuard | None = None, now: datetime | None = None) -> QualResult:
     """Every cached qualitative item for [start, end] and these tickers (+ MACRO). Never fetches. Switched-off sources are left out."""
     cache_root = Path(cache_root or settings.data_dir / "cache" / "qual")
     guard = guard or SourceGuard(settings)
@@ -150,14 +154,18 @@ def collect_history(settings: Settings, tickers: list[str], start: date, end: da
     matcher = AliasMatcher(universe)
     for feed in FEEDS:
         if allowed(feed.source_id):
-            r = NewsCollector(settings, None, cache_root, False, matcher).collect(feed, guard.sources[feed.source_id], start, end)
+            r = NewsCollector(settings, None, cache_root, False, matcher, now=now).collect(feed, guard.sources[feed.source_id], start, end)
             res.items += r.items
             res.warnings += r.warnings
             res.missing += r.missing
             res.sources[feed.source_id] = SourceReport(feed.source_id, "ok" if r.items else "not cached", r.status[feed.source_id].message)
     if allowed("gdelt_tone"):
-        res.items += tone_from_cache(PageCache(cache_root / "gdelt", suffix=".json"), settings, universe, tickers, start, end, calendar)
-        res.sources["gdelt_tone"] = SourceReport("gdelt_tone", "ok", "earliest complete copy per day")
+        gaps: list[str] = []
+        res.items += tone_from_cache(PageCache(cache_root / "gdelt", suffix=".json"), settings, universe, tickers, start, end, calendar, gaps)
+        res.missing += gaps
+        res.sources["gdelt_tone"] = SourceReport("gdelt_tone", "ok" if not gaps else "partial",
+                                                 "earliest complete copy per day" + (f"; {len(gaps)} queries have no cached copy" if gaps else ""))
+    note_unused_sources(res, guard, None, FEEDS)
     keep = set(tickers) | {MACRO}
     res.items = [i for i in res.items if i.ticker in keep]
     _dedupe(res)

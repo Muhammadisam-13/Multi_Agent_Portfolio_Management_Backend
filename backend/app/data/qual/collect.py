@@ -157,13 +157,7 @@ def collect_qual(settings: Settings, tickers: list[str], start: date, end: date,
         return r.items, r.missing, r.warnings, "; ".join(f"{k} {v}" for k, v in bad.items()) or f"{len(r.status)} queries ok", r.blocked
     run("gdelt_tone", gdelt_job)
 
-    for sid, src in SOURCES.items():                # sources never called, so the manifest says why
-        if sid not in res.sources and (only is None or sid in only) and sid not in {"psx_company_page"} and sid not in {f.source_id for f in feeds}:
-            try:
-                guard.check(sid)
-                res.sources[sid] = SourceReport(sid, "skipped", "no loader in this build")
-            except SourceDisallowed as exc:
-                res.sources[sid] = SourceReport(sid, "skipped", str(exc))
+    note_unused_sources(res, guard, only, feeds)
 
     allowed = set(tickers) | {MACRO}                 # ticker isolation: a story about a company outside this run is dropped, not made MACRO
     res.items = [i for i in res.items if i.ticker in allowed]
@@ -172,6 +166,17 @@ def collect_qual(settings: Settings, tickers: list[str], start: date, end: date,
         mine = [i for i in res.items if i.source == sid]
         rep.items, rep.by_kind = len(mine), dict(sorted(Counter(i.kind for i in mine).items()))
     return res
+
+
+def note_unused_sources(res: QualResult, guard: SourceGuard, only: set[str] | None, feeds: list[Feed]) -> None:
+    """Sources never called, so the manifest says why (the reason of the registry, or "no loader in this build")."""
+    for sid, src in SOURCES.items():
+        if sid not in res.sources and (only is None or sid in only) and sid not in {"psx_company_page"} and sid not in {f.source_id for f in feeds}:
+            try:
+                guard.check(sid)
+                res.sources[sid] = SourceReport(sid, "skipped", "no loader in this build")
+            except SourceDisallowed as exc:
+                res.sources[sid] = SourceReport(sid, "skipped", str(exc))
 
 
 def _dedupe(res: QualResult) -> None:

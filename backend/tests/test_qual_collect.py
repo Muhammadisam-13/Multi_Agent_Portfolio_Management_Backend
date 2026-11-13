@@ -183,7 +183,7 @@ def test_ticker_isolation_a_bundle_never_holds_another_tickers_items(tmp_path):
 
 # --- the snapshot: cache-only rebuilds give the same hash ----------------------------
 
-def qual_build(tmp_path, name, live, client):
+def qual_build(tmp_path, name, live, client, start=START, end=END, qual_only=None, macro=None):
     st = settings(tmp_path)
     t = FakeTime()
     prices = {"OGDC": make_prices(200, last=date(2026, 11, 12), start_close=100, step=0.3), "HBL": make_prices(200, last=date(2026, 11, 12), start_close=50, step=0.1),
@@ -191,7 +191,8 @@ def qual_build(tmp_path, name, live, client):
     svc = PriceService(PriceLoader(st, PerSymbolSource("psx_dps", prices), True, Throttle(0, t.sleep, t.clock), now=lambda: datetime(2026, 11, 13, 12, tzinfo=timezone.utc)))
     upath = tmp_path / "universe.json"
     upath.write_text(json.dumps(UNIVERSE), encoding="utf-8")
-    res = build(st, svc, None, TICKERS, START, END, universe_path=upath, log=lambda *_: None, qual=True, qual_live=live, qual_client=client, now=NOW)
+    res = build(st, svc, macro, TICKERS, start, end, universe_path=upath, log=lambda *_: None, qual=True, qual_live=live, qual_client=client, now=NOW,
+                qual_only=qual_only)
     folder = write_snapshot(res.items, tmp_path / "snapshots" / name, meta=res.meta, raw_files=res.raw_files)
     return folder, res
 
@@ -208,6 +209,36 @@ def test_a_cache_only_rebuild_gives_the_same_items_and_the_same_hash(tmp_path):
     assert (f1 / "items.jsonl").read_bytes() == (f2 / "items.jsonl").read_bytes()
     assert m1["qual"]["included"] and m1["qual"]["sources"]["gdelt_tone"]["status"] == "ok" and m1["items_by_kind"]["tone"] == 20
     assert "gas discovery" not in (f1 / "manifest.json").read_text(encoding="utf-8")
+
+
+def test_a_build_reads_every_cached_copy_whatever_window_it_was_fetched_for(tmp_path):
+    # the page cache is keyed by the window a run asked for; the builder must not need the same window again (a year-long build reads the backfill)
+    f1, r1 = qual_build(tmp_path, "wide", True, FakeQualClient())
+    off = FakeQualClient(live=False)
+    f2, r2 = qual_build(tmp_path, "other-window", False, off, start=date(2026, 11, 2), end=END)          # a different window, nothing cached under its key
+    assert off.calls == [] and not r2.missing
+    ids2 = {i.id for i in r2.items if i.kind in ("announcement", "filing", "news", "tone")}
+    assert ids2 and ids2 <= {i.id for i in r1.items} and any(i.kind == "announcement" for i in r2.items)
+    assert all(i.date >= date(2026, 11, 2) for i in r2.items if i.kind in ("announcement", "filing", "news", "tone"))
+
+
+def test_a_live_build_refreshes_only_the_sources_it_is_told_to(tmp_path):
+    client = FakeQualClient()
+    _, res = qual_build(tmp_path, "gd", True, client, qual_only={"gdelt_tone"})
+    assert client.calls and all("gdelt" in url.lower() for _, url, _ in client.calls)           # no announcement, results or news request was made
+    assert res.meta["qual"]["live_fetch"]["refreshed"] == ["gdelt_tone"]
+    assert not any(i.kind == "announcement" for i in res.items)                                 # nothing cached for them yet, and none was asked for
+
+
+def test_a_combined_build_with_prices_macro_and_qualitative_items_has_no_duplicate_ids(tmp_path):
+    from app.data.quant.calendar import TradingCalendar
+    from app.data.quant.macro import MacroLoader
+    from tests.quant_helpers import FakeMacroClient
+    st = settings(tmp_path)
+    macro = MacroLoader(st, FakeMacroClient(), TradingCalendar(), tmp_path / "cache", live=True, now=lambda: NOW)
+    f, res = qual_build(tmp_path, "combined", True, FakeQualClient(), macro=macro)
+    ids = [i.id for i in res.items]
+    assert len(ids) == len(set(ids)) and {"price", "indicator", "macro", "announcement", "filing", "news", "tone"} <= {i.kind for i in res.items}
 
 
 def test_a_cache_only_build_with_nothing_cached_lists_what_is_missing(tmp_path):

@@ -23,6 +23,7 @@ from app.core.config import Settings, get_settings
 from app.data.fetch.client import PoliteClient
 from app.data.fetch.errors import BlockedError, CacheMiss, FetchError
 from app.data.qual.collect import collect_qual
+from app.data.qual.history import collect_history
 from app.data.quant.calendar import TradingCalendar
 from app.data.quant.corporate_actions import find_events
 from app.data.quant.indicators import IndicatorParams
@@ -53,7 +54,7 @@ def params_from(settings: Settings) -> IndicatorParams:
 
 def build(settings: Settings, service: PriceService, macro: MacroLoader | None, tickers: list[str], start: date, end: date,
           refresh: bool = False, universe_path: Path | None = None, log=print, qual: bool = False, qual_live: bool = False,
-          qual_client=None, qual_only: set[str] | None = None, now=None) -> BuildResult:
+          qual_client=None, qual_only: set[str] | None = None, now=None) -> BuildResult:      # qual_only: sources refreshed LIVE (None = all)
     """Collect every item for [start, end]. Raises BlockedError at once; collects other problems per ticker."""
     res = BuildResult()
     universe = load_universe(universe_path) if universe_path else load_universe()
@@ -128,8 +129,17 @@ def build(settings: Settings, service: PriceService, macro: MacroLoader | None, 
 
     qual_meta: dict = {"included": False}
     if qual:
-        q = collect_qual(settings, tickers, start, end, live=qual_live, universe=universe, calendar=calendar, client=qual_client,
-                         only=qual_only, now=now)
+        # Live: first refresh the sources that one request can refresh (the items it returns are not used: they come from the cache below, so a
+        # live build and a cache-only rebuild read the same thing). Then ALWAYS read every cached copy (app.data.qual.history): the page cache is keyed
+        # by the window a run asked for, so a window-keyed read cannot see the year-long announcement backfill or GDELT copies of another span.
+        live_report: dict = {}
+        if qual_live:
+            lq = collect_qual(settings, tickers, start, end, live=True, universe=universe, calendar=calendar, client=qual_client,
+                              only=qual_only, now=now)
+            live_report = {"refreshed": sorted(qual_only) if qual_only is not None else "all", "blocked": lq.blocked,
+                           "sources": {k: {"status": v.status, "message": v.message[:300]} for k, v in sorted(lq.sources.items())}}
+            res.warnings += [f"qualitative live fetch: {b}" for b in lq.blocked]
+        q = collect_history(settings, tickers, start, end, universe, calendar, now=now)
         res.items += q.items
         # a qualitative source that is not cached is optional context: it is a warning (and the manifest says so), because a live
         # build that a source partly refused must be rebuildable from its cache. Nothing cached at all is a missing input.
@@ -138,7 +148,8 @@ def build(settings: Settings, service: PriceService, macro: MacroLoader | None, 
         else:
             res.warnings += [f"qualitative source not cached: {m}" for m in q.missing]
         res.warnings += q.warnings
-        qual_meta = {"included": True, "live": qual_live, **q.manifest(), "counts": q.counts()}
+        qual_meta = {"included": True, "live": qual_live, "read_from": "every cached copy (app.data.qual.history)", "live_fetch": live_report,
+                     **q.manifest(), "counts": q.counts()}
 
     res.meta = {
         "tickers": tickers, "window": [start.isoformat(), end.isoformat()], "price_source_setting": settings.price_source,
@@ -160,13 +171,18 @@ def main(argv=None, settings: Settings | None = None, service: PriceService | No
     p.add_argument("--live", action="store_true", help="allow network requests for missing data (default: cache only)")
     p.add_argument("--refresh-prices", action="store_true", help="re-fetch cached price histories (needs --live)")
     p.add_argument("--no-macro", action="store_true", help="skip USD/PKR and global series")
-    p.add_argument("--qual", action="store_true", help="also collect announcements, results, news and global tone (cache only unless --live)")
+    p.add_argument("--qual", action="store_true", help="also add announcements, results, news and global tone, read from every cached copy (with --live, "
+                   "first refresh GDELT, the results table and the news feed; the PSX announcement lists come from the backfill, see --qual-refresh-announcements)")
+    p.add_argument("--qual-refresh-announcements", action="store_true",
+                   help="with --qual --live: also re-fetch the PSX announcement lists of the window (about 3 requests per ticker); the default relies on the year-long backfill")
     p.add_argument("--out-dir", type=Path, default=None)
     args = p.parse_args(argv)
     if args.start > args.end:
         p.error("--start is after --end")
     if args.refresh_prices and not args.live:
         p.error("--refresh-prices needs --live")
+    if args.qual_refresh_announcements and not (args.qual and args.live):
+        p.error("--qual-refresh-announcements needs --qual and --live")
 
     settings = settings or get_settings()
     out_dir = args.out_dir or settings.data_dir / "snapshots"
@@ -179,7 +195,9 @@ def main(argv=None, settings: Settings | None = None, service: PriceService | No
         macro = MacroLoader(settings, PoliteClient(settings, live=args.live), TradingCalendar(), live=args.live)
 
     try:
-        res = build(settings, service, macro, tickers, args.start, args.end, args.refresh_prices, qual=args.qual, qual_live=args.live)
+        refresh = {"psx_results", "dawn_business", "gdelt_tone"} | ({"psx_announcements"} if args.qual_refresh_announcements else set())
+        res = build(settings, service, macro, tickers, args.start, args.end, args.refresh_prices, qual=args.qual, qual_live=args.live,
+                    qual_only=refresh)
     except BlockedError as exc:
         print(f"SNAPSHOT NOT WRITTEN (BlockedError): {exc}\nStopped; nothing else was tried.", file=sys.stderr)
         return 2
