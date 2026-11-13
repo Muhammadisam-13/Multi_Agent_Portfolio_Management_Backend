@@ -6,6 +6,7 @@ replaces mizan/llm/schema_check.py.
 """
 
 import json
+import logging
 import re
 import threading
 import time
@@ -22,7 +23,10 @@ from app.llm.budget import TokenLimiter, UsageStore, estimate_tokens, format_wai
 from app.llm.errors import (AuthError, InvalidOutput, ModelNotFound, ProviderUnreachable, QuotaExhausted, RateLimited,
                             mask_secrets, model_not_found_message)
 
+logger = logging.getLogger("app.llm")
 MAX_TRIES = 3                 # per request, for 429 and 5xx
+MAX_TPM_WAITS = 2             # a 429 on tokens PER MINUTE is waited out (the minute resets), at most this many times per request; it does not use up a try
+TPM_WAIT_S = 65.0             # when the provider says no time: a whole minute and a little more; also the longest wait we accept for one (Prompt 7b)
 BACKOFF_BASE_S = 1.0          # 1 s, then 2 s
 MAX_WAIT_S = 30.0             # never block longer than this on one Retry-After; fail with RateLimited instead
 THINK_BLOCK = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
@@ -128,6 +132,28 @@ def _add(total: int | None, new: int | None) -> int | None:
     return total if new is None else (new if total is None else total + new)
 
 
+_TPM = re.compile(r"tokens per minute|\bTPM\b", re.I)
+_TRY_AGAIN = re.compile(r"try again in\s+(?:(\d+(?:\.\d+)?)\s*m(?!s)\s*)?(?:(\d+(?:\.\d+)?)\s*s)?", re.I)
+
+
+def is_tpm_limit(resp: httpx.Response) -> bool:
+    """A 429 about tokens per MINUTE (it resets within a minute), not per day or per request count."""
+    return resp.status_code == 429 and bool(_TPM.search(server_message(resp)))
+
+
+def tpm_wait_s(resp: httpx.Response) -> float | None:
+    """How long to wait for a tokens-per-minute reset: Retry-After when the provider sends it, else the "try again in 6.5s" of its message plus a second, else
+    65 s. None when the provider asks for longer than 65 s (that is not a per-minute reset: the normal path raises RateLimited)."""
+    after = _retry_after(resp)
+    if after is not None:
+        return after if after <= TPM_WAIT_S else None
+    m = _TRY_AGAIN.search(server_message(resp))
+    if m and (m.group(1) or m.group(2)):
+        seconds = float(m.group(1) or 0) * 60 + float(m.group(2) or 0)
+        return min(seconds + 1.0, TPM_WAIT_S) if seconds <= TPM_WAIT_S else None
+    return TPM_WAIT_S
+
+
 def _retry_after(resp: httpx.Response) -> float | None:
     value = resp.headers.get("retry-after")
     try:
@@ -230,8 +256,11 @@ class StructuredClient(ABC):
         return mask_secrets(text, self._api_key)
 
     def _send(self, make_request: Callable[[], httpx.Response]) -> httpx.Response:
-        """Rate-limit, send, and retry on 429 and 5xx (max 3 tries, exponential backoff, Retry-After honoured)."""
-        for attempt in range(1, MAX_TRIES + 1):
+        """Rate-limit, send, and retry on 429 and 5xx (max 3 tries, exponential backoff, Retry-After honoured). A 429 on tokens per MINUTE is waited out
+        instead of failing (Retry-After, else the provider's "try again in", else 65 s; at most two such waits per request, they do not use up a try)."""
+        attempt, tpm_waits = 0, 0
+        while attempt < MAX_TRIES:
+            attempt += 1
             self.limiter.acquire()
             try:
                 resp = make_request()
@@ -243,6 +272,15 @@ class StructuredClient(ABC):
                                                   f"Check the network and the provider's base URL."), self.provider) from exc
             if resp.status_code != 429 and resp.status_code < 500:
                 return resp
+            if tpm_waits < MAX_TPM_WAITS and is_tpm_limit(resp):
+                wait = tpm_wait_s(resp)
+                if wait is not None:
+                    tpm_waits += 1
+                    attempt -= 1
+                    logger.warning("%s hit its tokens-per-minute limit (HTTP 429: %s). Waiting %.0f s for the minute to reset (wait %d of %d), then asking again.",
+                                   self.provider, self._m(server_message(resp)), wait, tpm_waits, MAX_TPM_WAITS)
+                    self._sleep(wait)
+                    continue
             retry_after = _retry_after(resp)
             last = attempt == MAX_TRIES
             if resp.status_code == 429 and (last or (retry_after or 0) > MAX_WAIT_S):
