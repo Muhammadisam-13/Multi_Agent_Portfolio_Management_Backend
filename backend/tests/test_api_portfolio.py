@@ -185,3 +185,48 @@ def test_put_holding_errors(api):
     assert api.put(f"/holdings/{a}", json={"ticker": "NOPE", "quantity": 1, "avg_buy_price": 1}).status_code == 404
     assert api.put(f"/holdings/{a}", json={"ticker": "OGDC", "quantity": 0, "avg_buy_price": 1}).status_code == 422
     assert api.get("/holdings").json()["holdings"][0]["quantity"] == 5
+
+
+def test_the_same_request_while_it_runs_returns_the_running_job(api, monkeypatch):
+    gate, entered, calls = threading.Event(), threading.Event(), []
+
+    def pipeline(ticker, as_of, h, llm, settings, store, level=None):
+        calls.append(ticker)
+        entered.set()
+        gate.wait(10)
+        return run_with(ticker, pred(ticker, "up", 0.8), pred(ticker, "up", 0.8), level=level)
+
+    monkeypatch.setattr(debates_mod, "run_faithful_debate", pipeline)
+    api.holder["llm"] = FakeLLM([])
+    api.put("/profile", json=PROFILE)
+    r1 = api.post("/suggest", json={"as_of": str(AS_OF), "tickers": ["PPL"], "max_debates": 1}).json()
+    assert entered.wait(10) and r1["reused"] is None
+    r2 = api.post("/suggest", json={"as_of": str(AS_OF), "tickers": ["PPL"], "max_debates": 1}).json()
+    r3 = api.post("/suggest", json={"as_of": str(AS_OF), "tickers": ["ppl"], "max_debates": 1}).json()
+    assert r2["reused"] == "running" and r2["job"]["job_id"] == r1["job"]["job_id"] == r3["job"]["job_id"]
+    other = api.post("/suggest", json={"as_of": str(AS_OF), "tickers": ["PPL"], "max_debates": 0}).json()      # a different request starts its own job
+    assert other["reused"] is None and other["job"]["job_id"] != r1["job"]["job_id"]
+    gate.set()
+    wait(api, r1["job"]["job_id"])
+    wait(api, other["job"]["job_id"])
+    assert len(calls) == 1                                                                                     # one debate, not three
+    assert len(api.get("/suggestions").json()["suggestions"]) == 2
+
+
+def test_the_same_request_after_it_is_stored_returns_the_stored_suggestion(api):
+    api.put("/profile", json=PROFILE)
+    first = api.post("/suggest", json={"as_of": str(AS_OF), "horizon_days": 2, "max_debates": 0}).json()
+    sid = wait(api, first["job"]["job_id"]).suggestion_id
+    assert sid and first["reused"] is None
+    again = api.post("/suggest", json={"as_of": str(AS_OF), "horizon_days": 2, "max_debates": 0}).json()
+    assert again["reused"] == "stored" and again["job"]["status"] == "done" and again["job"]["suggestion_id"] == sid
+    assert api.get(f"/jobs/{again['job']['job_id']}").json()["job"]["suggestion_id"] == sid
+    assert len(api.get("/suggestions").json()["suggestions"]) == 1
+    # another horizon, or another profile, is a new request
+    other = api.post("/suggest", json={"as_of": str(AS_OF), "horizon_days": 5, "max_debates": 0}).json()
+    assert other["reused"] is None
+    wait(api, other["job"]["job_id"])
+    api.put("/profile", json={**PROFILE, "capital_pkr": 2_000_000})
+    changed = api.post("/suggest", json={"as_of": str(AS_OF), "horizon_days": 2, "max_debates": 0}).json()
+    assert changed["reused"] is None
+    wait(api, changed["job"]["job_id"])

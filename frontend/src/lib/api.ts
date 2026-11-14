@@ -180,7 +180,7 @@ export const getFaithfulness = (runId: string) => request<{ report: Faithfulness
 // --- suggestions, jobs, paper portfolio, outcomes ----------------------------------------------------------------
 
 export type SuggestInput = { as_of?: string | null; horizon_days?: 1 | 2 | 5 | null; max_debates?: number | null };
-export const startSuggest = (input: SuggestInput) => request<{ job: Job }>("/suggest", { method: "POST", body: input });
+export const startSuggest = (input: SuggestInput) => request<{ job: Job; reused?: "running" | "stored" | null }>("/suggest", { method: "POST", body: input });
 export const getJob = (jobId: string) => request<{ job: Job }>(`/jobs/${encodeURIComponent(jobId)}`);
 export const getSuggestion = (id: string) => request<{ suggestion: Suggestion }>(`/suggestions/${encodeURIComponent(id)}`);
 export const getSuggestions = (limit = 20) => request<{ count: number; suggestions: SuggestionSummary[] }>(`/suggestions?limit=${limit}`);

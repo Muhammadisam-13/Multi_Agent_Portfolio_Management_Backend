@@ -54,6 +54,7 @@ class JobManager:
     def __init__(self):
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="suggest-job")
         self._jobs: dict[str, Job] = {}
+        self._keys: dict[str, str] = {}                              # idempotency key -> job id of the newest job with it
         self._lock = threading.Lock()
 
     def _update(self, job_id: str, **kw) -> None:
@@ -65,12 +66,30 @@ class JobManager:
         with self._lock:
             return self._jobs.get(job_id)
 
-    def submit(self, fn: Callable[[Reporter], str], kind: str = "suggest") -> Job:
+    def submit(self, fn: Callable[[Reporter], str], kind: str = "suggest", key: str | None = None) -> Job:
+        return self.submit_once(fn, kind, key)[0]
+
+    def submit_once(self, fn: Callable[[Reporter], str], kind: str = "suggest", key: str | None = None) -> tuple[Job, bool]:
+        """Starts the job, unless one with the same `key` is still queued or running: then that job is returned and nothing starts. (job, reused)."""
         now = datetime.now(timezone.utc)
         job = Job(job_id=uuid.uuid4().hex, kind=kind, created_at=now, updated_at=now)
         with self._lock:
+            old = self._jobs.get(self._keys.get(key, "")) if key else None
+            if old is not None and old.status in ("queued", "running"):
+                return old, True
             self._jobs[job.job_id] = job
+            if key:
+                self._keys[key] = job.job_id
         self._pool.submit(self._run, job.job_id, fn)
+        return job, False
+
+    def submit_done(self, suggestion_id: str, kind: str = "suggest") -> Job:
+        """A job that is already done: the answer was stored earlier, so the same poll-and-open flow works without new work."""
+        now = datetime.now(timezone.utc)
+        job = Job(job_id=uuid.uuid4().hex, kind=kind, status="done", stage="done", progress="this suggestion was already stored", suggestion_id=suggestion_id,
+                  created_at=now, updated_at=now)
+        with self._lock:
+            self._jobs[job.job_id] = job
         return job
 
     def _run(self, job_id: str, fn: Callable[[Reporter], str]) -> None:

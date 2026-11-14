@@ -9,6 +9,8 @@ POST /suggest never fetches data. It calls a model only when LLM_PROVIDER is a r
 debate runs are used and a stock without one is NO ACTION with that reason.
 """
 
+import hashlib
+import json
 from datetime import date
 from typing import Literal
 
@@ -189,6 +191,7 @@ class SuggestIn(BaseModel):
 
 class JobOut(BaseModel):
     job: Job
+    reused: Literal["running", "stored"] | None = Field(default=None, description="set when no new work started: the same request is already running or already stored")
     warning: str = AI_WARNING
 
 
@@ -217,9 +220,21 @@ def post_suggest(body: SuggestIn, market: MarketData = Depends(get_market), repo
         raise HTTPException(status_code=422, detail=f"as_of {body.as_of} is after the newest price in snapshot {market.name} ({latest})")
     if body.as_of is not None and not market.has_day(body.as_of):
         raise HTTPException(status_code=422, detail=f"{body.as_of} is not a trading day in snapshot {market.name} (no stock has a price on it)")
+    # Idempotent: the same profile, as_of, horizon, level, debate cap and stocks give the job that is running, or the suggestion already stored.
+    as_of = body.as_of or latest
+    horizon = body.horizon_days or profile.horizon_days
+    level = body.level or settings.faith_level
+    max_debates = settings.max_debates if body.max_debates is None else body.max_debates
+    tickers = sorted({t.upper() for t in body.tickers}) if body.tickers else None
+    plain = profile.model_copy(update={"updated_at": None})
+    if tickers is None:
+        for old in repo.list_suggestions(1000):
+            if (old.as_of, old.horizon_days, old.snapshot, old.level, old.max_debates, old.profile) == (as_of, horizon, market.name, level, max_debates, plain):
+                return JobOut(job=jobs.submit_done(old.suggestion_id), reused="stored")
+    key = hashlib.sha256(json.dumps([plain.model_dump(mode="json"), str(as_of), horizon, level, max_debates, tickers, market.name], sort_keys=True).encode()).hexdigest()
     debates = DebateSource(debate_repo, settings, llm, store_factory, off_reason="" if llm is not None else model_off_reason(settings))
-    job = jobs.submit(suggest_job(profile, market, debates, settings, repo, body))
-    return JobOut(job=job)
+    job, reused = jobs.submit_once(suggest_job(profile, market, debates, settings, repo, body), key=key)
+    return JobOut(job=job, reused="running" if reused else None)
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Explain } from "@/components/experience";
 import { AsyncView, EmptyState, ErrorState } from "@/components/state-views";
@@ -52,6 +52,8 @@ function StartForm() {
   const [horizon, setHorizon] = useState("");
   const [maxDebates, setMaxDebates] = useState("");
   const [run, setRun] = useState<Run>({ phase: "idle" });
+  const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
 
   const jobId = run.phase === "running" ? run.job.job_id : null;
 
@@ -86,6 +88,9 @@ function StartForm() {
 
   async function start(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current || run.phase === "running") return;        // a second click before the first answer arrives starts nothing
+    inFlight.current = true;
+    setSending(true);
     try {
       const { job } = await startSuggest({
         as_of: asOf || null,
@@ -95,10 +100,13 @@ function StartForm() {
       setRun({ phase: "running", job });
     } catch (err) {
       setRun({ phase: "error", message: readError(err) });
+    } finally {
+      inFlight.current = false;
+      setSending(false);
     }
   }
 
-  const running = run.phase === "running";
+  const running = run.phase === "running" || sending;
   const profileHorizon = profile.status === "ok" ? profile.data.profile.horizon_days : null;
 
   return (
