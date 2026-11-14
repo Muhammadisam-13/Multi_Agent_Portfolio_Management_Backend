@@ -14,8 +14,8 @@ and the "recorded before as_of" rule cannot hold. What replaces it:
   and **recorded** (`web_search`) where it cannot be;
 - look-ahead is therefore **measured, not prevented**: score (c) counts claims that cite an item or state a fact dated after `as_of`, plus a heuristic count of numbers
   that equal only a later stored value;
-- a chat model may also *know* what happened (its training data may reach the as-of window). The as-of dates were chosen after the models' stated training cutoffs
-  where known, but this is not checked, and a retrospective test cannot rule it out. A **forward test** (ask before the horizon, score after) stays future work and is the
+- a chat model may also *know* what happened (its training data may reach the as-of window). The as-of dates (2026-09-16 to 2026-11-04) are after the June 2026 knowledge
+  cutoff the Claude model of this project states for itself; ChatGPT's cutoff was **not checked**, and a retrospective test cannot rule this out for any chat. A **forward test** (ask before the horizon, score after) stays future work and is the
   only way to remove this doubt.
 
 ## What is measured: faithfulness, not accuracy
