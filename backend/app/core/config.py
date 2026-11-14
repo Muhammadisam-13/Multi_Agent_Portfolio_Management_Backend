@@ -140,6 +140,26 @@ class Settings(BaseSettings):
     contested_policy: Literal["hold", "adopt"] = "hold"      # a retry that ends in another direction than the plain debate: hold = mark the run contested and hold; adopt = use the re-checked answer
     faith_token_budget: int = Field(0, ge=0)                 # tokens the layer may spend in one run (0 = no per-run cap; the daily LLM_TPD left is always respected); L2 is not started unless it fits
 
+    # --- portfolio builder, paper portfolio and outcome tracker (Prompt 8, docs/portfolio.md, D38); every value is OUR default, to confirm ---
+    max_debates: int = Field(3, ge=0, le=10)                 # debates per suggestion (held stocks first, then the shortlist); each costs about 20,000 tokens
+    buy_confidence_min: float = Field(0.6, ge=0, le=1)       # a BUY needs a final "up" prediction, not abstained, not contested, with at least this confidence
+    sell_confidence_min: float = Field(0.6, ge=0, le=1)      # a held stock is SOLD on a final "down" prediction with at least this confidence
+    liquidity_max_share: float = Field(0.05, gt=0, le=1)     # an order may be at most this share of the 20-day median traded value
+    lot_size_psx: int = Field(1, ge=1)                       # shares per lot on PSX: TO CONFIRM against the PSX rules
+    tick_size_pkr: float = Field(0.01, gt=0)                 # price step on PSX: TO CONFIRM (PSX tick sizes may depend on the price)
+    fee_broker_pct: float = Field(0.15, ge=0)                # broker commission per side, % of the traded value: TO CONFIRM with your broker
+    fee_broker_min_per_share_pkr: float = Field(0.03, ge=0)  # minimum commission per share per side (the higher of the two applies): TO CONFIRM
+    fee_sales_tax_on_commission_pct: float = Field(15.0, ge=0)   # provincial sales tax on the commission: TO CONFIRM
+    fee_exchange_clearing_pct: float = Field(0.02, ge=0)     # exchange, clearing and depository charges per side, % of value: TO CONFIRM
+    fee_cvt_pct: float = Field(0.02, ge=0)                   # capital value tax on purchases, % of value: TO CONFIRM
+    sim_draws: int = Field(10000, ge=100)                    # block-bootstrap draws of the portfolio simulation
+    sim_block_days: int = Field(5, ge=1)                     # block length in trading days (>= the horizon: one draw = one historical stretch)
+    sim_seed: int = 20261114                                 # fixed seed: the same inputs give the same simulation
+    history_lookback_days: int = Field(250, ge=30)           # trading days of history for the path statistics, correlations and the simulation (= the base rate's)
+    target_unlikely_share: float = Field(0.3, ge=0, le=1)    # a target reached (before the stop) in fewer past windows than this is "unlikely historically"
+    suggest_stored_only: bool = False                        # true: /suggest never calls a model; only stored debate runs are used
+    suggest_accept_older_templates: bool = False             # true: a stored run made with OLDER prompt templates may be used (the pick says so)
+
     @field_validator("price_limit_schedule")
     @classmethod
     def _schedule_ok(cls, v):

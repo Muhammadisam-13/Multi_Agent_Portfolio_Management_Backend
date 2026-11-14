@@ -23,7 +23,13 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "FAITH_LEVEL": "L1", "FAITH_RETRY_THRESHOLD": "0.7", "FAITH_ABSTAIN_THRESHOLD": "0.4", "FAITH_CONSISTENCY_RUNS": "3",
                        "FAITH_FLIP_CONTROL": "true", "FAITH_FLIP_MOVE_CHANGE_PCT": "1.0",
                        # Prompt 7b (D37)
-                       "CONTESTED_POLICY": "hold", "FAITH_TOKEN_BUDGET": "0"}
+                       "CONTESTED_POLICY": "hold", "FAITH_TOKEN_BUDGET": "0",
+                       # Prompt 8 portfolio builder (D38)
+                       "MAX_DEBATES": "3", "BUY_CONFIDENCE_MIN": "0.6", "SELL_CONFIDENCE_MIN": "0.6", "LIQUIDITY_MAX_SHARE": "0.05",
+                       "LOT_SIZE_PSX": "1", "TICK_SIZE_PKR": "0.01", "FEE_BROKER_PCT": "0.15", "FEE_BROKER_MIN_PER_SHARE_PKR": "0.03",
+                       "FEE_SALES_TAX_ON_COMMISSION_PCT": "15.0", "FEE_EXCHANGE_CLEARING_PCT": "0.02", "FEE_CVT_PCT": "0.02",
+                       "SIM_DRAWS": "10000", "SIM_BLOCK_DAYS": "5", "SIM_SEED": "20261114", "HISTORY_LOOKBACK_DAYS": "250",
+                       "TARGET_UNLIKELY_SHARE": "0.3", "SUGGEST_STORED_ONLY": "false", "SUGGEST_ACCEPT_OLDER_TEMPLATES": "false"}
 
 
 def read_example() -> dict[str, str]:
