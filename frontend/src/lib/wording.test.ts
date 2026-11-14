@@ -9,6 +9,17 @@ const BANNED: [string, RegExp][] = [
   ["risk-free / risk free", new RegExp("risk[\\s-]*fr" + "ee", "i")],
   ["sure thing", new RegExp("sure[\\s-]+th" + "ing", "i")],
   ["can't lose", new RegExp("can(?:no|')t[\\s-]+lo" + "se", "i")],
+  // final review: the rest of the backend's list (backend/app/portfolio/wording.py). "promise" is left out on purpose: the UI says "not a promise".
+  ["no risk", new RegExp("\\bno[\\s-]+ri" + "sk\\b", "i")],
+  ["assured", new RegExp("\\bass" + "ured\\b", "i")],
+  ["certain to / certain profit", new RegExp("\\bcertain(?:ly)?\\s+(?:to|pro" + "fit|gain|win|rise)\\b", "i")],
+  ["will definitely / surely / certainly", new RegExp("\\bwill\\s+(?:defin" + "itely|surely|certainly)\\b", "i")],
+  ["100 % safe / sure / profit", new RegExp("\\b100\\s?%\\s?(?:sa" + "fe|sure|profit|certain)", "i")],
+  ["safe bet", new RegExp("\\bsafe\\s+b" + "et\\b", "i")],
+  ["can't go wrong", new RegExp("can(?:no|')t\\s+go\\s+wr" + "ong", "i")],
+  ["double your money", new RegExp("double\\s+your\\s+mo" + "ney", "i")],
+  ["free money", new RegExp("\\bfree\\s+mo" + "ney\\b", "i")],
+  ["without risk", new RegExp("\\bwithout\\s+(?:any\\s+)?ri" + "sk\\b", "i")],
 ];
 
 function files(dir: string): string[] {
@@ -43,5 +54,8 @@ describe("banned wording", () => {
     expect(BANNED[2][1].test("risk" + "-free")).toBe(true);
     expect(BANNED[2][1].test("risk" + " free")).toBe(true);
     expect(BANNED[0][1].test("Some picks will lose money")).toBe(false);
+    for (const [label, re] of BANNED.slice(5)) expect(re.test("Past ranges are not promises. Some picks will lose."), label).toBe(false);
+    expect(BANNED[5][1].test("there is " + "no ri" + "sk here")).toBe(true);
+    expect(BANNED[14][1].test("without " + "ri" + "sk")).toBe(true);
   });
 });
