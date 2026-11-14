@@ -21,7 +21,7 @@ export function headlineOf(item: EvidenceItem): string | null {
 
 /**
  * At most 200 characters of the article text for a Dawn item (the headline and our own "News (...)" prefix and "[Source: Dawn]" suffix are removed).
- * Dawn's terms allow a short extract with the link and the source named, not the article.
+ * We use Dawn under its written permission (docs/permissions.md): a short extract with the link and the source named, never the article.
  */
 export function dawnSnippet(item: EvidenceItem): string {
   let body = repairMojibake(item.text);

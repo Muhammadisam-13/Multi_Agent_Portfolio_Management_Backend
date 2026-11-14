@@ -23,7 +23,14 @@ handling, no proxies, and a stop on the first refusal. `QUAL_DISABLED_SOURCES` s
 
 The relayed wording does not say anything about redistributing raw data, and the app is not public. So, until a broader permission is confirmed in writing:
 
-- **Raw cached data and snapshots are not redistributed in the repo.** Only snapshot manifests (counts and hashes) are committed; `data/cache/` and the snapshot item files are git-ignored. Nothing raw is copied into tests (tests use hand-written fixtures).
+- **Raw cached data and snapshots are not redistributed in the repo.** Only snapshot manifests (counts and hashes) are committed; `data/cache/` and the snapshot item files are git-ignored. The test *fixtures* are hand-written.
+  **Small derived extracts are tracked** (final review, 2026-11-14): `backend/tests/data/claim_labels_blank.csv` and `claim_labels_author.json` (30 and 20 claims of the stored debates with the
+  evidence text they cite: indicator values we computed from PSX prices, PSX results-table figures such as EPS and dividends, PSX announcement titles; no Dawn text), `testkit/questions.jsonl`
+  and `testkit/outcomes.jsonl` (30 PSX closes and their moves), and six screenshots in `docs/screenshots/` (real snapshot data on screen; `14-evidence-newest-desktop.jpg` shows about 30 Dawn headlines with snippets of at most 200
+  characters and "Source: Dawn"). This is within the relayed PSX wording; remove them
+  before any public release if PSX's written permission does not cover redistribution.
+- **Evidence text is sent to the configured LLM provider** (Groq, Gemini, OpenRouter or Anthropic, on their free tiers) when a debate, the L1 check or the qualitative scoring runs: PSX
+  titles, figures and Dawn snippets of at most 200 characters. The relayed permissions do not mention this; confirm it with PSX and Dawn together with the exact wording.
 - **The app is a private demo for now.** It is not hosted for the public and not offered to other users.
 - **A public launch or a paid tier should be re-confirmed in writing with PSX and Dawn first**, because the relayed wording says "in an app or project" and does not mention public or paid use.
 - Quotes on signal cards stay at 200 characters or fewer, and Dawn items are shown with "Source: Dawn".

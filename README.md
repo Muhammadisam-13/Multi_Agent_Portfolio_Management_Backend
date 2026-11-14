@@ -3,12 +3,15 @@
 > **This is AI. It can be wrong and you can lose money. Decision support and paper trading, not financial advice.**
 
 A web app that suggests stock portfolios for the **Pakistan Stock Exchange (PSX)**, sized to your money, with a
-bull / bear / judge debate behind every pick and four scores for how faithful that reasoning is to the evidence.
+bull / bear / judge debate behind every pick and up to five checks of how faithful that reasoning is to the evidence
+(grounding, alignment and decision consistency at L0 / L1; judge consistency and flip tests at L2; `docs/faithfulness.md`).
 Returns are shown as averages with a range and a worst case, fees included. Some picks will lose. Nothing here
 guarantees a profit.
 
-**Status:** scaffold only (Prompt 1). The backend has the evidence schemas, a fake model and `GET /health`; the
-frontend shows the warning and backend status. See `docs/progress.md`.
+**Status (2026-11-14):** backend (data, evidence, debate, faithfulness layer, portfolio, paper portfolio, outcome tracker),
+frontend (every screen) and the testkit are built and tested. **No accuracy claim exists:** the testkit has not been run on a
+real model or a real chat, the stored debates are three real runs made with older prompts, and fees, lot and tick are
+defaults to confirm. Where things stand: the Handoff block of `docs/progress.md`; the final review: `docs/final-review.md`.
 
 ## Requirements
 
