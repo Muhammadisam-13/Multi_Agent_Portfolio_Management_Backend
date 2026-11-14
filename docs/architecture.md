@@ -47,10 +47,10 @@
 | Qualitative scoring | `app/data/qual/scoring`, `app/signals` | qual items, cached prices | signal cards (`kind="qual_score"`), daily summary, calibration | agents never see unscored qual text; expected moves from `calibration(as_of)` only |
 | Debate | `app/agents` | signal cards + quant items | bull, bear, judge outputs, `Prediction` | cite only ids in the bundle |
 | Faithfulness | `app/faithfulness` | a finished run + the context it saw | report: scores with `available` flags, issues, retry, both predictions | weakest-link composite; every threshold in `Settings`; never raises confidence (D36); numeric roles, a contested retry is a hold, a token guard before L2 and before a retry (D37) |
-| Portfolio | `app/portfolio` | user profile, holdings, predictions | orders and portfolio forecast | PSX lots, fees, max loss per trade / day, Shariah and sector filters |
+| Portfolio | `app/portfolio` | profile, holdings, prices cut at as_of, stored or new debate runs | `PortfolioSuggestion`: actions, sizes, stops, targets, history per pick, simulation, feasibility, warnings | returns from history only (D38); lots and fees to confirm; loss limits per trade and per day; sector and correlation caps; Shariah filter stored but off |
 | API | `app/api` | HTTP | JSON | every number dated and sourced |
 | UI | `frontend/` | API | screens | AI warning on entry and every suggestion |
-| Outcome tracker | `app/eval` | stored suggestions + later prices | realised moves | records only what happened |
+| Outcome tracker | `app/eval` | stored suggestions + later prices | realised moves, ranges, first hit, direction right / wrong / no call, on the suggestion and the debate runs | refuses until as_of + horizon trading days exist; records only what happened |
 
 Global data (oil, VIX, emerging-market indices) enters only as `MACRO` items used as context for PSX stocks, and stays
 only if it is shown to be useful (testkit / ablation).
@@ -273,6 +273,35 @@ Failures never raise out of `run_debate`: the run comes back (and is stored) wit
 | `faithfulness/prompts/claim_support.md` | the versioned L1 template (`claim-support-v1-2026-11-13`), hashed like the debate prompts |
 | `agents/debate.py` (hooks) | `agent_prompt(feedback, previous)`, `judge_prompt(variant)`, `rerun_judge(variant)`, `rerun_agent`, `scratch_run`, `run_debate(ctx=...)`; the plain text is unchanged without these arguments |
 | `agents/schemas.py`, `agents/storage.py`, `db.py` | `ClaimKind` + `assumption`; `plain_prediction`, `final_prediction`, `faithfulness` on the run; five columns, added to an existing database by `add_missing_columns` |
+
+## Portfolio builder, paper portfolio, outcome tracker (`app/portfolio`, `app/eval`, D38, `docs/portfolio.md`)
+
+```
+ SnapshotReader raw prices -> MarketData --as_of(d)--> AsOfView (frames cut at d: indicators, breaks, joint returns)      DebateRepository (stored runs)
+        |                                                                                                                |  DebateSource: a stored run (ticker, as_of, horizon,
+        |                                                                                                                |  level, templates), else the faithful debate if a
+        v                                                                                                                v  model is allowed
+  Builder: screen -> risk-fit rank -> debates (held first, MAX_DEBATES) -> BUY / SELL / TRIM / HOLD / NO ACTION -> size_buy (caps, lots) -> history per pick
+           (baserate_distribution = the BASERATE item; path_stats with paths.walk) -> simulate (block bootstrap) -> feasibility + warnings -> PortfolioSuggestion
+        |  POST /suggest -> JobManager (one worker thread) -> table suggestions
+        v
+  PaperBook.accept / update: orders at the next open that exists (fees), stops and targets with paths.walk       outcomes.resolve (once as_of + h trading days exist)
+  tables paper_portfolios, paper_positions, paper_trades                                                          -> suggestion outcome + DebateRepository.set_outcome
+```
+
+| File | Role |
+|---|---|
+| `portfolio/risk.py` | the eight questions, scoring, the two safety rules, the level table (`RiskParams`) |
+| `portfolio/market.py` | `MarketData` (full frames; `bars_after`, `frame_through` for paper and outcomes only), `AsOfView` (cut frames; `state`, `breaks`, `daily_returns`) |
+| `portfolio/fees.py`, `sizing.py` | fees per side; `size_buy` (risk per trade, daily loss, weight, liquidity, cash, sector, correlation; lots), `trim_to_cap` |
+| `portfolio/paths.py` | `walk` (the one stop / target walker), `baserate_distribution`, `path_stats` |
+| `portfolio/simulate.py` | block bootstrap of joint daily returns, the daily-loss check |
+| `portfolio/debates.py` | `DebateSource` (stored first, model if allowed, stop on a model failure), `is_contested`, `retried_prediction`, `summarize` |
+| `portfolio/builder.py`, `wording.py`, `schemas.py` | the build; the banned-phrase scan and the feasibility paragraph; `Profile`, `Action`, `PortfolioSuggestion` |
+| `portfolio/tables.py`, `paper.py`, `jobs.py` | SQLModel tables and `PortfolioRepository`; the paper book; the job manager |
+| `eval/outcomes.py` | `resolve`, `summary` |
+| `portfolio/verify.py` | `python -m app.portfolio.verify`: the sample profile on the stored runs, resolved (no model) |
+| `api/portfolio.py` | profile, holdings, questionnaire, suggest, jobs, suggestions, paper, outcomes |
 
 ## Separate testkit (not part of the app)
 
