@@ -311,7 +311,7 @@ export function OutcomeTracker() {
         </CardHeader>
         <CardContent className="space-y-5">
           <form onSubmit={resolveDate} className="flex flex-wrap items-end gap-3" aria-label="Check a past date">
-            <Field label="Check every suggestion of this as-of date" htmlFor="o-asof" className="w-full sm:w-64">
+            <Field label="Check every suggestion of this as-of date" htmlFor="o-asof" className="w-full sm:w-96">
               <Input id="o-asof" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
             </Field>
             <Button type="submit" variant="outline" disabled={busy}>

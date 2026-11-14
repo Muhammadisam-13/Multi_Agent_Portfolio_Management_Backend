@@ -173,7 +173,7 @@ class PaperBook:
         sale_net = pf.profile_sale_net_pkr or 0.0
         equity = pf.cash_pkr + value - sale_net
         return {"exists": True, "portfolio": pf.model_dump(mode="json"), "cash_pkr": round(pf.cash_pkr, 2), "positions_value_pkr": round(value, 2),
-                "equity_pkr": round(equity, 2), "paper_gain_pkr": round(equity - pf.start_cash_pkr, 2),
+                "equity_pkr": round(equity, 2), "paper_gain_pkr": round(equity - pf.start_cash_pkr, 2) + 0.0,
                 "real_sale_proceeds_pkr": round(sale_net, 2), "real_holdings_value_pkr": round(real_value, 2), "real_holdings": real_rows,
                 "data_through": str(self.market.latest_date()), "snapshot": self.market.name,
                 "open_positions": open_rows,
