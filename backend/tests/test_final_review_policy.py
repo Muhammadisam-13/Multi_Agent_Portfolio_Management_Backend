@@ -111,3 +111,16 @@ def test_a_contested_run_is_a_hold_under_the_default_and_never_above_the_plain_c
     assert not same and said2 is None and out2 == final
 
 
+
+
+def test_a_retry_with_a_lower_composite_is_not_kept(dstore, tmp_path):
+    """Mutant M24 of the final review (keep a retry up to 0.2 below the original) survived every earlier test: no test had a retry that came out WORSE by a
+    small margin. Plain: verdicts for 2 of 4 claims (alignment 0.5). Retried judge: the same 2 verdicts and a decisive id neither side raised (2 of 3
+    consistency items pass: 0.5 x 2/3 = 0.33). The original is kept and the policy acts on its 0.5."""
+    run, ctx = plain_run(dstore, tmp_path, claims=("B1", "B2"))
+    unraised = next(s.item.id for s in ctx.selection.selected if s.item.id not in (ctx.indicator.id, ctx.baserate.id))
+    llm = FakeLLM([judge_dec(ctx, claims=("B1", "B2"), decisive_evidence_ids=[unraised])])
+    apply_layer(run, ctx, llm, dsettings(tmp_path), "L0", dstore)
+    r = run.faithfulness
+    assert r.retry.composite_before == 0.5 and r.retry.composite_after == pytest.approx(1 / 3, abs=1e-3)
+    assert r.retry.kept == "original" and r.composite == 0.5 and run.final_prediction.confidence == 0.5
