@@ -41,3 +41,13 @@ Thumbs.db
 
 # --- Claude Code personal settings (the shared .claude/settings.json is committed) ---
 .claude/settings.local.json
+
+# screenshots: only the 6 kept ones are committed; regenerate the rest with `npm run screenshots` (see docs/screenshots/README.md)
+docs/screenshots/*
+!docs/screenshots/README.md
+!docs/screenshots/02-dashboard-desktop.jpg
+!docs/screenshots/09-suggestion-cards-desktop.jpg
+!docs/screenshots/09-suggestion-cards-mobile.jpg
+!docs/screenshots/12-debate-faithfulness-desktop.jpg
+!docs/screenshots/14-evidence-newest-desktop.jpg
+!docs/screenshots/19-suggestion-dark-desktop.jpg
