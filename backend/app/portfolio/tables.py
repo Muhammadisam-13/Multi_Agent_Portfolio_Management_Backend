@@ -144,6 +144,17 @@ class PortfolioRepository:
             s.refresh(row)
             return row.id
 
+    def update_holding(self, holding_id: int, h: Holding) -> bool:
+        """Changes the row in place, so its id (and its place in the order) stays. False when there is no such holding."""
+        with Session(self.engine) as s:
+            row = s.get(HoldingRow, holding_id)
+            if row is None:
+                return False
+            row.ticker, row.quantity, row.avg_buy_price, row.buy_date = h.ticker, h.quantity, h.avg_buy_price, h.buy_date
+            s.add(row)
+            s.commit()
+        return True
+
     def delete_holding(self, holding_id: int) -> bool:
         with Session(self.engine) as s:
             row = s.get(HoldingRow, holding_id)

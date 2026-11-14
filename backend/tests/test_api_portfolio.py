@@ -166,3 +166,22 @@ def test_503_without_a_snapshot_and_cors_for_put_and_delete(tmp_path):
     for method in ("PUT", "DELETE"):
         r = c.options("/profile", headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": method})
         assert r.status_code == 200 and method in r.headers["access-control-allow-methods"]
+
+
+def test_put_holding_keeps_the_id_and_order(api):
+    a = api.post("/holdings", json={"ticker": "OGDC", "quantity": 500, "avg_buy_price": 300}).json()["id"]
+    b = api.post("/holdings", json={"ticker": "HBL", "quantity": 10, "avg_buy_price": 200}).json()["id"]
+    r = api.put(f"/holdings/{a}", json={"ticker": "ppl", "quantity": 7, "avg_buy_price": 111.5, "buy_date": "2026-01-05"})
+    assert r.status_code == 200 and r.json()["id"] == a and r.json()["warning"] == WARNING
+    rows = api.get("/holdings").json()["holdings"]
+    assert [x["id"] for x in rows] == [a, b]
+    assert rows[0] == {"id": a, "ticker": "PPL", "quantity": 7, "avg_buy_price": 111.5, "buy_date": "2026-01-05"}
+    assert rows[1]["ticker"] == "HBL"
+
+
+def test_put_holding_errors(api):
+    a = api.post("/holdings", json={"ticker": "OGDC", "quantity": 5, "avg_buy_price": 3}).json()["id"]
+    assert api.put("/holdings/9999", json={"ticker": "OGDC", "quantity": 1, "avg_buy_price": 1}).status_code == 404
+    assert api.put(f"/holdings/{a}", json={"ticker": "NOPE", "quantity": 1, "avg_buy_price": 1}).status_code == 404
+    assert api.put(f"/holdings/{a}", json={"ticker": "OGDC", "quantity": 0, "avg_buy_price": 1}).status_code == 422
+    assert api.get("/holdings").json()["holdings"][0]["quantity"] == 5

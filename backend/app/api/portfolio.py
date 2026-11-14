@@ -1,6 +1,6 @@
 """Profile, suggestions, paper portfolio and outcomes (Prompt 8, D38).
 
-    GET/PUT /profile, GET/POST /holdings, DELETE /holdings/{id}, GET /questionnaire, POST /questionnaire/score,
+    GET/PUT /profile, GET/POST /holdings, PUT/DELETE /holdings/{id}, GET /questionnaire, POST /questionnaire/score,
     POST /suggest (returns a job id at once), GET /jobs/{id}, GET /suggestions/{id}, GET /suggestions?limit=,
     POST /paper/accept {suggestion_id}, GET /paper/portfolio, POST /outcomes/resolve {suggestion_id}, GET /outcomes/summary.
 Errors: 404 unknown ticker, holding, job or suggestion; 422 bad input (horizon not 1, 2 or 5, as_of after the data, an unknown sector, a suggestion
@@ -144,6 +144,14 @@ def add_holding(body: Holding, repo: PortfolioRepository = Depends(get_portfolio
     _known(body.ticker)
     hid = repo.add_holding(body)
     return {"id": hid, "holding": body, "warning": AI_WARNING}
+
+
+@router.put("/holdings/{holding_id}")
+def update_holding(holding_id: int, body: Holding, repo: PortfolioRepository = Depends(get_portfolio_repo)) -> dict:
+    _known(body.ticker)
+    if not repo.update_holding(holding_id, body):
+        raise HTTPException(status_code=404, detail=f"no holding {holding_id}")
+    return {"id": holding_id, "holding": body, "warning": AI_WARNING}
 
 
 @router.delete("/holdings/{holding_id}")

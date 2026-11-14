@@ -193,16 +193,5 @@ export const getOutcomeSummary = () => request<{ summary: OutcomeSummary }>("/ou
 export const addHolding = (h: Holding) => request<{ id: number }>("/holdings", { method: "POST", body: h });
 export const deleteHolding = (id: number) => request<{ deleted: number }>(`/holdings/${id}`, { method: "DELETE" });
 
-/**
- * The backend has no PUT /holdings/{id}. PUT /profile replaces the whole holdings list in one transaction, so an edit reads the profile,
- * swaps the one row (rows come back in id order in both calls) and writes it back. Questionnaire answers travel with it unchanged.
- */
-export async function updateHolding(id: number, next: Holding): Promise<void> {
-  const [{ holdings: rows }, { profile }] = await Promise.all([getHoldings(), getProfile()]);
-  const index = rows.findIndex((r) => r.id === id);
-  if (index < 0 || profile.holdings.length !== rows.length) {
-    throw new ApiError(404, `Holding ${id} no longer exists. Reload the page and try again.`);
-  }
-  const holdings = profile.holdings.map((h, i) => (i === index ? next : h));
-  await putProfile({ ...profile, holdings });
-}
+/** PUT /holdings/{id} changes the row in place: its id stays. */
+export const updateHolding = (id: number, next: Holding) => request<{ id: number }>(`/holdings/${id}`, { method: "PUT", body: next });
