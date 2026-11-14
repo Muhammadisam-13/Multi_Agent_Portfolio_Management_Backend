@@ -23,10 +23,10 @@ handling, no proxies, and a stop on the first refusal. `QUAL_DISABLED_SOURCES` s
 
 The relayed wording does not say anything about redistributing raw data, and the app is not public. So, until a broader permission is confirmed in writing:
 
-- **Raw cached data and snapshots are not redistributed in the repo.** Only snapshot manifests (counts and hashes) are committed; `data/cache/` and the snapshot item files are git-ignored. The test *fixtures* are hand-written.
-  **Small derived extracts are tracked** (final review, 2026-11-14): `backend/tests/data/claim_labels_blank.csv` and `claim_labels_author.json` (30 and 20 claims of the stored debates with the
-  evidence text they cite: indicator values we computed from PSX prices, PSX results-table figures such as EPS and dividends, PSX announcement titles; no Dawn text), `testkit/questions.jsonl`
-  and `testkit/outcomes.jsonl` (30 PSX closes and their moves), and six screenshots in `docs/screenshots/` (real snapshot data on screen; `14-evidence-newest-desktop.jpg` shows about 30 Dawn headlines with snippets of at most 200
+- **Raw cached data and snapshots are not redistributed in the repo.** Only snapshot manifests are committed (counts and hashes, plus the corporate-action and warning lines, which quote a few PSX closes around each suspected bonus / split); `data/cache/` and the snapshot item files are git-ignored. The test *fixtures* are hand-written.
+  **Small derived extracts are tracked** (final review, 2026-11-14): `backend/tests/data/claim_labels_blank.csv` (30 model-written claims of the stored debates with the evidence text they cite:
+  indicator lines we computed from PSX prices, base-rate lines, one PSX results-table filing with EPS and dividend; no announcement title, no Dawn text), `claim_labels_author.json` (20 labels whose
+  reasons quote such numbers), `testkit/questions.jsonl` and `testkit/outcomes.jsonl` (30 PSX closes and their moves), and six screenshots in `docs/screenshots/` (real snapshot data on screen; `14-evidence-newest-desktop.jpg` shows about 30 Dawn headlines with snippets of at most 200
   characters and "Source: Dawn"). This is within the relayed PSX wording; remove them
   before any public release if PSX's written permission does not cover redistribution.
 - **Evidence text is sent to the configured LLM provider** (Groq, Gemini, OpenRouter or Anthropic, on their free tiers) when a debate, the L1 check or the qualitative scoring runs: PSX
