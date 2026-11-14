@@ -30,7 +30,8 @@ const BANNED = [
   ["risk-free", new RegExp("risk[\\s-]*fr" + "ee", "i")],
   // final review: the rest of the backend's list (backend/app/portfolio/wording.py), so model-written debate text on screen is checked the same way
   ["sure thing", new RegExp("sure[\\s-]+th" + "ing", "i")],
-  ["can't lose", new RegExp("can(?:no|')t[\\s-]+lo" + "se", "i")],
+  ["can't lose", new RegExp("can(?:no|')?t[\\s-]+lo" + "se", "i")],
+  ["sure win / bet / gain", new RegExp("sure[\\s-]+(?:w" + "in|bet|gain)\\b", "i")],
   ["no risk", new RegExp("\\bno[\\s-]+ri" + "sk\\b", "i")],
   ["assured", new RegExp("\\bass" + "ured\\b", "i")],
   ["certain to / certain profit", new RegExp("\\bcertain(?:ly)?\\s+(?:to|pro" + "fit|gain|win|rise)\\b", "i")],
