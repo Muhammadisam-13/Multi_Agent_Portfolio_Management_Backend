@@ -61,14 +61,25 @@ def get_jobs(request: Request) -> JobManager:
     return request.app.state.__dict__.setdefault("jobs", JobManager())
 
 
-def get_suggest_llm(settings: Settings = Depends(get_settings)) -> LLM | None:
-    """The model for new debates, or None (stored runs only) when the provider is 'fake' or SUGGEST_STORED_ONLY is set. Tests override this."""
-    if settings.llm_provider == "fake" or settings.suggest_stored_only:
-        return None
+def model_off_reason(settings: Settings) -> str:
+    """Why /suggest will not call a model, in words ("" when it may)."""
+    if settings.llm_provider == "fake":
+        return "LLM_PROVIDER is 'fake'"
+    if settings.suggest_stored_only:
+        return "SUGGEST_STORED_ONLY is true"
     try:
-        return get_llm(settings.model_copy(update={"llm_max_output_tokens": settings.debate_max_output_tokens}))
-    except LLMUnavailable:
+        get_llm(settings.model_copy(update={"llm_max_output_tokens": settings.debate_max_output_tokens}))
+    except LLMUnavailable as exc:
+        return f"the model cannot be used: {exc}"
+    return ""
+
+
+def get_suggest_llm(settings: Settings = Depends(get_settings)) -> LLM | None:
+    """The model for new debates, or None (stored runs only) when the provider is 'fake', SUGGEST_STORED_ONLY is set, or the model cannot be built
+    (a missing key or model name: the reason is shown on every stock left without a debate, see `model_off_reason`). Tests override this."""
+    if model_off_reason(settings):
         return None
+    return get_llm(settings.model_copy(update={"llm_max_output_tokens": settings.debate_max_output_tokens}))
 
 
 def get_store_factory(request: Request, settings: Settings = Depends(get_settings)):
@@ -196,7 +207,9 @@ def post_suggest(body: SuggestIn, market: MarketData = Depends(get_market), repo
     latest = market.latest_date()
     if body.as_of is not None and latest is not None and body.as_of > latest:
         raise HTTPException(status_code=422, detail=f"as_of {body.as_of} is after the newest price in snapshot {market.name} ({latest})")
-    debates = DebateSource(debate_repo, settings, llm, store_factory)
+    if body.as_of is not None and not market.has_day(body.as_of):
+        raise HTTPException(status_code=422, detail=f"{body.as_of} is not a trading day in snapshot {market.name} (no stock has a price on it)")
+    debates = DebateSource(debate_repo, settings, llm, store_factory, off_reason="" if llm is not None else model_off_reason(settings))
     job = jobs.submit(suggest_job(profile, market, debates, settings, repo, body))
     return JobOut(job=job)
 
@@ -256,20 +269,36 @@ def paper_portfolio(repo: PortfolioRepository = Depends(get_portfolio_repo), mar
 
 
 class ResolveIn(BaseModel):
-    suggestion_id: str
+    suggestion_id: str | None = None
+    as_of: date | None = None          # resolve every stored suggestion of this as_of (what the testkit uses)
 
 
 @router.post("/outcomes/resolve")
 def outcomes_resolve(body: ResolveIn, repo: PortfolioRepository = Depends(get_portfolio_repo), debate_repo: DebateRepository = Depends(get_repository),
                      market: MarketData = Depends(get_market), settings: Settings = Depends(get_settings)) -> dict:
-    sug = repo.get_suggestion(body.suggestion_id)
-    if sug is None:
-        raise HTTPException(status_code=404, detail=f"no suggestion {body.suggestion_id!r}")
-    try:
-        out = resolve(sug, market, settings, debate_repo, repo)
-    except OutcomeNotReady as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"outcome": out, "warning": AI_WARNING}
+    if (body.suggestion_id is None) == (body.as_of is None):
+        raise HTTPException(status_code=422, detail="give exactly one of suggestion_id and as_of")
+    if body.suggestion_id is not None:
+        sug = repo.get_suggestion(body.suggestion_id)
+        if sug is None:
+            raise HTTPException(status_code=404, detail=f"no suggestion {body.suggestion_id!r}")
+        try:
+            out = resolve(sug, market, settings, debate_repo, repo)
+        except OutcomeNotReady as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"outcome": out, "warning": AI_WARNING}
+    sugs = [s for s in repo.list_suggestions(1000) if s.as_of == body.as_of]
+    if not sugs:
+        raise HTTPException(status_code=404, detail=f"no stored suggestion with as_of {body.as_of}")
+    done, refused = [], []
+    for sug in sugs:
+        try:
+            done.append(resolve(sug, market, settings, debate_repo, repo))
+        except OutcomeNotReady as exc:
+            refused.append({"suggestion_id": sug.suggestion_id, "reason": str(exc)})
+    if not done:
+        raise HTTPException(status_code=422, detail="; ".join(r["reason"] for r in refused))
+    return {"outcomes": done, "refused": refused, "warning": AI_WARNING}
 
 
 @router.get("/outcomes/summary")

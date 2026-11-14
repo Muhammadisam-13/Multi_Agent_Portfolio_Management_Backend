@@ -58,11 +58,12 @@ class Bar:
 class MarketData:
     """Full daily price frames per ticker (oldest first). `name` is the snapshot they come from (cited on every number)."""
 
-    def __init__(self, frames: dict[str, pd.DataFrame], name: str, settings: Settings):
+    def __init__(self, frames: dict[str, pd.DataFrame], name: str, settings: Settings, item_ids: set[str] | None = None):
         self.frames = {t.upper(): _clean(f) for t, f in frames.items()}
         self.name = name
         self.settings = settings
         self.params = params_of(settings)
+        self.item_ids = item_ids                 # ids of the snapshot's evidence items (None: unknown, nothing is checked)
 
     @classmethod
     def from_reader(cls, reader: SnapshotReader, tickers: list[str], settings: Settings) -> "MarketData":
@@ -71,7 +72,11 @@ class MarketData:
             df = reader.prices(t)
             if df is not None and len(df):
                 frames[t] = df
-        return cls(frames, reader.name, settings)
+        return cls(frames, reader.name, settings, {i.id for i in reader.items})
+
+    def has_day(self, d: date) -> bool:
+        """Whether any stock has a price on d (else d is not a trading day in this data)."""
+        return any((f["date"] == d).any() for f in self.frames.values())
 
     def tickers(self) -> list[str]:
         return sorted(self.frames)

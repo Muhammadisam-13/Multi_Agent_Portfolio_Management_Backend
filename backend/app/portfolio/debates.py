@@ -97,9 +97,10 @@ def is_contested(run: DebateRun) -> bool:
     if rep is None or plain is None:
         return False
     kept = retried_prediction(run)
-    if kept is None:
-        kept = run.final_prediction
-    return kept is not None and effective_direction(kept) != effective_direction(plain)
+    if kept is not None:
+        return effective_direction(kept) != effective_direction(plain)
+    final = run.final_prediction                  # no kept retry on record: only a final CALL in another direction counts (a policy hold does not)
+    return final is not None and effective_direction(final) != "hold" and effective_direction(final) != effective_direction(plain)
 
 
 def summarize(lk: Lookup) -> DebateSummary:
@@ -122,12 +123,14 @@ def summarize(lk: Lookup) -> DebateSummary:
                          template_versions={k: v.version for k, v in run.templates.items()}, template_note=lk.template_note,
                          plain_prediction=plain, final_prediction=final, plain_direction=effective_direction(plain) if plain else None,
                          retried_direction=retried, final_direction=effective_direction(final) if final else None, contested=contested,
-                         composite=rep.composite if rep else None, weakest=rep.weakest if rep else None, faithfulness=line, link=f"/debate/{run.run_id}")
+                         composite=rep.composite if rep else None, weakest=rep.weakest if rep else None,
+                         scores={n: (c.score if c.available else None) for n, c in rep.checks.items()} if rep else {},
+                         faithfulness=line, link=f"/debate/{run.run_id}")
 
 
 class DebateSource:
     def __init__(self, repo: DebateRepository, settings: Settings, llm: LLM | None = None, store_factory=None, stored_only: bool | None = None,
-                 accept_older: bool | None = None):
+                 accept_older: bool | None = None, off_reason: str = ""):
         self.repo, self.settings = repo, settings
         self.llm = _Recording(llm) if llm is not None else None
         self.store_factory = store_factory                    # () -> EvidenceStore, only needed for a new debate
@@ -137,6 +140,7 @@ class DebateSource:
         self.stopped_kind: str | None = None
         self.resets_at: str | None = None
         self.model_runs = 0
+        self.off_reason = off_reason                          # why there is no model (shown in the reason of a stock left without a debate)
 
     @property
     def model_calls(self) -> int:
@@ -166,7 +170,8 @@ class DebateSource:
         if hit is not None:
             return hit
         if self.llm is None or self.stored_only:
-            return Lookup(None, "none", f"no stored debate for {ticker} as of {as_of} at {horizon} days and level {level}, and model calls are off")
+            why = self.off_reason or ("SUGGEST_STORED_ONLY is set" if self.stored_only else "no model is configured")
+            return Lookup(None, "none", f"no stored debate for {ticker} as of {as_of} at {horizon} days and level {level}, and model calls are off ({why})")
         if self.stopped:
             return Lookup(None, "none", f"not debated: model calls were stopped earlier in this suggestion ({self.stopped})", error_kind=self.stopped_kind)
         try:

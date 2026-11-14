@@ -100,7 +100,7 @@ not taken from the stored flag alone.
 | HOLD (held) | everything else, with the reason (abstained, contested, low confidence, no debate; adding to a holding is not offered in this version) |
 | NO ACTION | a candidate that did not pass the BUY rule, with the reason (no short selling) |
 
-The run id, the plain, retried and final directions, the composite and weakest check go with every pick.
+The run id, the plain, retried and final directions, the composite, the weakest check and every check's score go with every pick, with the note that the debate's own expected move and range are not used for any number (a test builds two suggestions whose runs differ only in those and gets the same sizes, history, statistics and words).
 
 ## Sizing (`app/portfolio/sizing.py`)
 
@@ -124,7 +124,7 @@ About 0.21 % to buy and 0.19 % to sell, **0.405 % round trip** for a large order
 ## History per pick (`app/portfolio/paths.py`)
 
 - **Distribution**: close-to-close h-day returns of the last 250 trading days up to as_of, windows crossing a break left out: the same numbers as the BASERATE item,
-  whose id is cited (tested to the fourth decimal).
+  whose id is cited (tested to the fourth decimal) when the snapshot holds it; otherwise the pick says the numbers are computed from the raw prices and cites none.
 - **Path walk** (the one walker also used by the paper portfolio and the outcome tracker): every past day j in the window, enter at the open of j+1, stop
   k x ATR(14) of day j (capped at the day's limit), target = your target + round-trip fees; walk h days; record target first / stop first / neither, the net return
   after fees, the adverse excursion. A path with no ATR or crossing a break is skipped and counted.
@@ -149,7 +149,7 @@ earns nothing. Positions are marked at the last close in the data with its date.
 
 ## Outcome tracker (`app/eval/outcomes.py`)
 
-`POST /outcomes/resolve {suggestion_id}` works once **as_of + horizon trading days exist in the data** for every ticker of the suggestion; otherwise 422 and nothing
+`POST /outcomes/resolve {suggestion_id}` (or `{as_of}`: every stored suggestion of that date) works once **as_of + horizon trading days exist in the data** for every ticker of the suggestion; otherwise 422 and nothing
 is recorded (no weekday guess). Per pick: realised close-to-close return, inside the historical 10th-90th range, inside the debate's final range, first hit
 (target / stop / neither) and the net return if bought, the plain and the final prediction's direction: right / wrong / **no call** (an abstention is not scored).
 The portfolio: realised return on equity against the simulated 10th-90th range. Stored on the suggestion and, through `set_outcome`, on every debate run used (at
@@ -168,7 +168,7 @@ suggestion body; cutting the data at as_of gives the same body too.
 memory. `GET /jobs/{id}`: status, stage, progress ("debating OGDC 2 of 3"), the readable error, `resets_at` for a quota, and the suggestion id (also when the model
 stopped half-way: the suggestion is still built from the stored runs). Other endpoints: `GET/PUT /profile`, `GET/POST /holdings`, `DELETE /holdings/{id}`,
 `GET /questionnaire`, `POST /questionnaire/score`, `GET /suggestions/{id}`, `GET /suggestions?limit=`, `POST /paper/accept`, `GET /paper/portfolio`,
-`POST /outcomes/resolve`, `GET /outcomes/summary`. Errors 404 / 422 / 503 as elsewhere; CORS now allows PUT and DELETE.
+`POST /outcomes/resolve`, `GET /outcomes/summary`. Errors 404 / 422 / 503 as elsewhere (an as_of that is not a trading day in the data is a 422); CORS now allows PUT and DELETE. Without a usable model (provider `fake`, `SUGGEST_STORED_ONLY`, a missing key or model name) only stored runs are used and every stock left without a debate says why.
 
 ## Not modelled
 

@@ -87,6 +87,7 @@ class HistoryStats(BaseModel):
     p90_net_return_pct: float | None
     mean_adverse_excursion_pct: float | None
     worst_adverse_excursion_pct: float | None
+    source: str = ""                         # the snapshot's raw daily prices, and whether a BASERATE item with the same numbers exists
     note: str = ("close-to-close distribution = the base rate (closes as printed, before fees); the path walk enters at the next open and is net of "
                  "round-trip fees; windows overlap, so they are not independent")
 
@@ -108,7 +109,10 @@ class DebateSummary(BaseModel):
     contested: bool | None = None
     composite: float | None = None
     weakest: str | None = None
+    scores: dict[str, float | None] = Field(default_factory=dict)     # every faithfulness check: its score, None when it was not available
     faithfulness: str | None = None          # one line
+    note: str = ("the debate's expected move and range are its own numbers: they only decide whether the stock is a candidate; no return, size or "
+                 "probability in this suggestion comes from them")
     link: str | None = None                  # API path of the run
 
 

@@ -56,12 +56,14 @@ def render(sug: PortfolioSuggestion, outcome: dict | None) -> str:
             L.append(f"         debate: {d.source} {d.run_id or ''} {d.reason}")
             if d.run_id:
                 pp, fp = d.plain_prediction, d.final_prediction
-                L.append(f"           plain {d.plain_direction} (move {pp.expected_move_pct:+.2f} %, conf {pp.confidence:.2f}, range {pp.range_low_pct:+.2f}..{pp.range_high_pct:+.2f}); "
-                         f"retried {d.retried_direction}; final {d.final_direction} (conf {fp.confidence:.2f}); contested {d.contested}; {d.faithfulness}")
+                L.append(f"           plain {d.plain_direction} (the debate's own move {pp.expected_move_pct:+.2f} % and range {pp.range_low_pct:+.2f}..{pp.range_high_pct:+.2f}: "
+                         f"not used for any return; conf {pp.confidence:.2f}); retried {d.retried_direction}; final {d.final_direction} (conf {fp.confidence:.2f}); "
+                         f"contested {d.contested}; {d.faithfulness}; scores {d.scores}")
             if d.template_note:
                 L.append(f"           templates: {d.template_note}")
         h = a.history
         if h:
+            L.append(f"         history ({h.source})")
             L.append(f"         history {h.window_first}..{h.window_last} ({h.baserate_id}): {h.n_windows} windows, close-to-close p10 {h.p10_pct:+.2f} % / median "
                      f"{h.median_pct:+.2f} % / p90 {h.p90_pct:+.2f} %, mean {h.mean_pct:+.2f} %, share up {_p(h.share_up, 1, True)}")
             L.append(f"         path walk ({h.n_paths} entries at the next open): target first {_p(h.share_target_first, 1, True)}, stop first "

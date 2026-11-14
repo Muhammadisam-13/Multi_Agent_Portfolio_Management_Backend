@@ -93,7 +93,11 @@ class Builder:
         self.max_debates = settings.max_debates if max_debates is None else max_debates
         self.tickers = sorted({t.strip().upper() for t in tickers}) if tickers else None
         self.progress = progress or (lambda *a: None)
+        if id_exists is None and market.item_ids is not None:
+            id_exists = market.item_ids.__contains__
         self.id_exists = id_exists
+        if not market.has_day(self.as_of):
+            raise SuggestInputError(f"{self.as_of} is not a trading day in snapshot {market.name} (no stock has a price on it); pick a trading day")
         self.risk: RiskParams = params_for(profile.risk_level)
         self.universe = load_universe()
         self.sector = {s.ticker: s.sector for s in self.universe.stocks}
@@ -104,9 +108,14 @@ class Builder:
         self.warnings: list[str] = []
 
     # --- helpers -----------------------------------------------------------------------
-    def ids(self, *candidates: str) -> list[str]:
-        out = []
-        for c in candidates:
+    def ids(self, *built: str, cited: tuple[str, ...] | list[str] = ()) -> list[str]:
+        """Evidence ids for a reason. `cited` are the debate's own (checked by the faithfulness layer; cards and derived ids included) and pass
+        through; `built` are ids this module constructs (IND, BASERATE) and are kept only if the snapshot holds them."""
+        out: list[str] = []
+        for c in cited:
+            if c and c not in out:
+                out.append(c)
+        for c in built:
             if c and c not in out and (self.id_exists is None or self.id_exists(c)):
                 out.append(c)
         return out
@@ -134,7 +143,10 @@ class Builder:
                             mean_pct=_r(dist.mean_pct), share_up=_r(dist.share_up), n_paths=ps.n_paths, share_target_first=_r(ps.share_target_first),
                             share_stop_first=_r(ps.share_stop_first), share_neither=_r(ps.share_neither), mean_net_return_pct=_r(ps.mean_net_return_pct),
                             p10_net_return_pct=_r(ps.p10_net_return_pct), p90_net_return_pct=_r(ps.p90_net_return_pct),
-                            mean_adverse_excursion_pct=_r(ps.mean_adverse_excursion_pct), worst_adverse_excursion_pct=_r(ps.worst_adverse_excursion_pct))
+                            mean_adverse_excursion_pct=_r(ps.mean_adverse_excursion_pct), worst_adverse_excursion_pct=_r(ps.worst_adverse_excursion_pct),
+                            source=(f"computed from the raw daily prices of snapshot {self.market.name} up to {self.as_of}; "
+                                    + (f"the distribution has the same numbers as {bid[0]}" if bid else
+                                       "no BASERATE item for this date is in the snapshot, so none is cited")))
 
     def stop_for(self, ref: float, atr_pct: float, limit_pct: float) -> tuple[float, float]:
         dist_pct = stop_distance_pct(atr_pct, self.k, limit_pct)
@@ -268,14 +280,14 @@ class Builder:
                        target_price=self.target_for(ref), target_rule=f"last close + your target {p.target_return_pct:g} % + round-trip fees", debate=dsum)
             weight = q * ref / equity if equity > 0 else 0
             fin = dsum.final_prediction
-            ev = self.ids(self.ind_id(t), *(fin.cited_ids if fin else []))
+            ev = self.ids(self.ind_id(t), cited=fin.cited_ids if fin else [])
             if stop is not None and ref <= stop:
                 a.action, a.quantity = "SELL", q
                 a.reasons.append(Reason(text=f"the last close {ref:g} is at or below the stop {stop:g}", evidence_ids=ev))
             elif fin is not None and dsum.final_direction == "down" and not dsum.contested and fin.confidence >= s.sell_confidence_min:
                 a.action, a.quantity = "SELL", q
                 a.reasons.append(Reason(text=f"the checked debate expects a fall (confidence {fin.confidence:.2f}, at least {s.sell_confidence_min:g})",
-                                        evidence_ids=self.ids(*fin.cited_ids)))
+                                        evidence_ids=self.ids(cited=fin.cited_ids)))
             elif weight > risk.max_weight:
                 n = trim_to_cap(quantity=q, price=ref, equity=equity, risk=risk, lot=self.lot)
                 if n > 0:
@@ -345,9 +357,9 @@ class Builder:
                     a.weight_after = round(size.shares * ref / equity, 4)
                     a.reasons.append(Reason(text=(f"the checked debate expects a rise (confidence {fin.confidence:.2f}, at least {s.buy_confidence_min:g}); "
                                                   f"the size is set by the {size.binding} cap"),
-                                            evidence_ids=self.ids(*fin.cited_ids, self.ind_id(t), self.base_id(t))))
+                                            evidence_ids=self.ids(self.ind_id(t), self.base_id(t), cited=fin.cited_ids)))
             if why is not None:
-                a.reasons.append(Reason(text=why, evidence_ids=self.ids(*(fin.cited_ids if fin else []), self.ind_id(t))))
+                a.reasons.append(Reason(text=why, evidence_ids=self.ids(self.ind_id(t), cited=fin.cited_ids if fin else [])))
             actions.append(a)
 
         # history per pick
