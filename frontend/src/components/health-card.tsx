@@ -110,7 +110,7 @@ export function HealthCard() {
               label="AI model"
               value={
                 state.model.kind === "ok"
-                  ? `${state.model.model} (reachable)`
+                  ? `${state.model.model.model} (${state.model.model.reachable ? "reachable" : "not reachable"})`
                   : "Not reachable"
               }
             />

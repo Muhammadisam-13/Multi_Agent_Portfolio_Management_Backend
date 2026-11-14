@@ -35,6 +35,10 @@ function NavList({ path }: { path: string | null }) {
               <Link
                 href={n.href}
                 aria-current={active ? "page" : undefined}
+                ref={(el) => {
+                  // on a narrow screen the row scrolls sideways: bring the current tab into view (no page scroll)
+                  if (active && el?.scrollIntoView) el.scrollIntoView({ inline: "center", block: "nearest" });
+                }}
                 className={cn(
                   "inline-flex h-8 items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
                   active && "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary",
