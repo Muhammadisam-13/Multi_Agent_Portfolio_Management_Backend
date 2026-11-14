@@ -77,6 +77,34 @@ class EvidenceItem(BaseModel):
     details: dict[str, str | float | int | bool | None] | None = None   # structured facts: eps, ex_dividend_date, book_closure_start ...
     sources: tuple[SourceRef, ...] | None = None    # every report of a de-duplicated event (first = this item's own source)
 
+    def visible_on(self, as_of: date) -> "EvidenceItem":
+        """The item as it could be known on `as_of` (final review, 2026-11-14). A de-duplicated event lists every report of it in `sources`, also
+        repeats posted on LATER days (PSX re-posts a notice), and `details` count them (`reports`, `merged_ids`); a PSX tag such as REVOKED was seen
+        when the page was fetched, not when the notice was posted. On an earlier as_of none of that was known, so it is removed here."""
+        refs = self.sources or ()
+        details = dict(self.details) if self.details else None
+        changed = False
+        if refs and any(r.date is not None and r.date > as_of for r in refs):
+            keep = [k for k, r in enumerate(refs) if r.date is None or r.date <= as_of]
+            merged = str((details or {}).get("merged_ids") or "").split(",")
+            refs = tuple(refs[k] for k in keep)
+            if details is not None:
+                details["reports"] = len(refs)
+                ids = [merged[k - 1] for k in keep if k >= 1 and k - 1 < len(merged) and merged[k - 1]]
+                if ids:
+                    details["merged_ids"] = ",".join(ids)
+                else:
+                    details.pop("merged_ids", None)
+            changed = True
+        tag = "psx_tags_seen_at_fetch_not_at_posting"
+        fetched = str((details or {}).get("fetched_utc") or "")[:10]
+        if details is not None and tag in details and (not fetched or as_of.isoformat() < fetched):
+            details.pop(tag)
+            changed = True
+        if not changed:
+            return self
+        return self.model_copy(update={"sources": refs or None, "details": details})
+
     @field_validator("published_at")
     @classmethod
     def _published_at_aware(cls, v: datetime | None) -> datetime | None:
@@ -137,6 +165,9 @@ class EvidenceBundle(BaseModel):
             seen.add(item.id)
             if item.date > self.as_of:
                 raise ValueError(f"look-ahead: item {item.id} is dated {item.date}, after as_of {self.as_of}")
+            later = [s.date for s in (item.sources or ()) if s.date is not None and s.date > self.as_of]
+            if later:
+                raise ValueError(f"look-ahead: item {item.id} lists a report dated {max(later)}, after as_of {self.as_of} (use item.visible_on(as_of))")
             if item.ticker not in (self.ticker, MACRO):
                 raise ValueError(f"ticker isolation: item {item.id} belongs to {item.ticker}, not {self.ticker}")
             if item.market != self.market:

@@ -113,5 +113,5 @@ def build_bundle(store: EvidenceStore, ticker: str, as_of: date, window_days: in
     for item in items:
         if item.id in unique:
             raise ValueError(f"duplicate evidence id: {item.id}")
-        unique[item.id] = item
+        unique[item.id] = item.visible_on(as_of)                   # later repeats of a merged event and post-fetch tags removed (final review)
     return EvidenceBundle(ticker=ticker, as_of=as_of, items=tuple(sorted(unique.values(), key=lambda i: (i.date, i.id))))

@@ -92,7 +92,7 @@ class SnapshotReader:
         wanted = {ticker, MACRO} if (ticker and include_market) else {ticker if ticker else MACRO}
         rows = [i for i in self.items if i.kind in kinds and i.date <= as_of and i.ticker in wanted]
         rows.sort(key=lambda i: (i.date, i.published_at.isoformat() if i.published_at else "", i.id), reverse=True)
-        return rows[:limit]
+        return [i.visible_on(as_of) for i in rows[:limit]]
 
     def has_qual(self) -> bool:
         return bool(self.manifest.get("qual", {}).get("included"))

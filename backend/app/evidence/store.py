@@ -106,7 +106,7 @@ class EvidenceStore:
         """
         item = self.index.get(item_id)
         if item is not None:
-            return item if as_of is None or item.date <= as_of else None
+            return item if as_of is None else (item.visible_on(as_of) if item.date <= as_of else None)
         event = self._events_by_card.get(item_id)
         if event is not None:
             at = as_of or event.date
