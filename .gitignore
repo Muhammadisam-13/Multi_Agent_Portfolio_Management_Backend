@@ -51,3 +51,7 @@ docs/screenshots/*
 !docs/screenshots/12-debate-faithfulness-desktop.jpg
 !docs/screenshots/14-evidence-newest-desktop.jpg
 !docs/screenshots/19-suggestion-dark-desktop.jpg
+
+# testkit scratch output and the evidence files generated for labellers
+testkit/_dryrun/
+testkit/evidence/
