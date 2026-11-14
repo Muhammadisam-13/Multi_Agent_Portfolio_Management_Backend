@@ -183,6 +183,17 @@ def contested_outcome(plain: Prediction, rechecked: Prediction, final: Predictio
                          f"(confidence still never above the plain one)")
 
 
+def lost_on_recheck(before: dict[str, CheckResult], after: dict[str, CheckResult]) -> list[str]:
+    """Checks that ran on the first check but not on the re-check (a check that is not available, or L1 grounding falling back to the L0 share).
+    The composite is a minimum over the AVAILABLE checks, so a check that fails to run on the re-check can only raise it: such a re-check is not comparable."""
+    lost = [n for n in CHECK_ORDER if n in before and before[n].available and before[n].score is not None
+            and (n not in after or not after[n].available or after[n].score is None)]
+    gb, ga = before.get("grounding"), after.get("grounding")
+    if gb is not None and ga is not None and gb.level == "L1" and gb.details.get("l1_unavailable") is None and ga.details.get("l1_unavailable") is not None:
+        lost.append("grounding (L1)")
+    return lost
+
+
 def informative_of(checks: dict[str, CheckResult]) -> dict:
     g = checks.get("grounding")
     return (g.details.get("informative") or {}) if g is not None else {}
@@ -261,9 +272,12 @@ def apply_layer(run: DebateRun, ctx: DebateContext, llm: LLM | None, settings: S
                         capped = False
                         if silent and composite2 is not None and composite2 > composite:
                             composite2, capped = composite, True
-                        better = composite2 is not None and composite2 >= composite and not silent
+                        lost = lost_on_recheck(checks, checks2)
+                        better = composite2 is not None and composite2 >= composite and not silent and not lost
                         outcome = ("not improved: the retried side's claims only restate numbers (no inference claim), so the composite may not rise and the retry is not used"
-                                   if silent else "improved" if composite2 is not None and composite2 > composite
+                                   if silent else
+                                   f"re-check incomplete: {', '.join(lost)} did not run on the re-check, so its composite is not comparable and the original is kept"
+                                   if lost else "improved" if composite2 is not None and composite2 > composite
                                    else ("not improved" if composite2 is not None else "re-check unavailable"))
                         retry = RetryRecord(role=role, weakest_check=weakest, feedback=feedback, composite_before=composite, composite_after=composite2,
                                             kept="retry" if better else "original", steps=steps, outcome=outcome, prediction=retried, capped_by_informative=capped)
@@ -282,7 +296,7 @@ def apply_layer(run: DebateRun, ctx: DebateContext, llm: LLM | None, settings: S
             if said:
                 actions.append(said)
         elif retried is not None and kept is t and effective_direction(retried) != effective_direction(plain):
-            notes.append(f"the retry would have decided {effective_direction(retried)} against the plain {effective_direction(plain)} but was not kept (its composite was not higher)")
+            notes.append(f"the retry would have decided {effective_direction(retried)} against the plain {effective_direction(plain)} but was not kept ({retry.outcome if retry is not None else 'its composite was not higher'})")
     except Exception as exc:                                                        # noqa: BLE001 - a bug in the layer must not lose the plain run
         error = f"{type(exc).__name__}: {exc}"
         composite, weakest = composite_of(checks) if checks else (None, None)
