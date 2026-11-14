@@ -85,7 +85,7 @@ export function HealthCard() {
   }
 
   return (
-    <Card className="w-full max-w-md">
+    <Card className="w-full">
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <CardTitle>Backend status</CardTitle>

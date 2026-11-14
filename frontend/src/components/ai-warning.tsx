@@ -34,6 +34,9 @@ function subscribe(onChange: () => void) {
 const readAccepted = () => window.localStorage.getItem(STORAGE_KEY) === "yes";
 const serverAccepted = () => true; // nothing is shown during server rendering; the client decides
 
+// Repeated on every suggestion card (product brief).
+export const CARD_NOTICE = "AI-generated, not financial advice. Past ranges are not promises.";
+
 /** Banner shown at the top of every page. */
 export function AiWarningBanner() {
   return (
@@ -66,7 +69,7 @@ export function AiWarningGate() {
         </DialogHeader>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>Suggestions are averages with a range. Some picks will lose money.</li>
-          <li>Nothing here guarantees a profit. Past results do not predict future ones.</li>
+          <li>Past results do not predict future ones, and no pick is promised to gain.</li>
           <li>Trades here are on paper. You decide what, if anything, to do with your own money.</li>
         </ul>
         <label className="flex cursor-pointer items-start gap-3 text-sm">
