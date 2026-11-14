@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Explain } from "@/components/experience";
 import { EvidenceItemView } from "@/components/evidence-item";
 import { AsyncView, EmptyState, ErrorState } from "@/components/state-views";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/field";
 import { getAnnouncements, getIndicator, getMacroItems, getMarketContext, getNews, getTickers, readError } from "@/lib/api";
@@ -40,6 +41,8 @@ export function hiddenBy(latest: EvidenceItem[], shown: EvidenceItem[]): Evidenc
   return latest.filter((i) => !ids.has(i.id));
 }
 
+export const PAGE_SIZE = 50;
+
 function Results({ ticker, asOf, newest }: { ticker: string; asOf: string; newest: string }) {
   const [state, reload] = useAsync(async () => {
     const shown = await loadEvidence(ticker, asOf);
@@ -47,17 +50,19 @@ function Results({ ticker, asOf, newest }: { ticker: string; asOf: string; newes
     return { shown, hidden: hiddenBy(all.items, shown.items) };
   }, [ticker, asOf, newest]);
   const [kind, setKind] = useState("all");
+  const [pages, setPages] = useState(1);              // pages of PAGE_SIZE shown; a new stock, date or type starts again at one
 
   return (
     <AsyncView state={state} onRetry={reload} loadingLabel="Loading the evidence…" errorTitle="The evidence could not be loaded">
       {({ shown, hidden }) => {
         const kinds = Array.from(new Set(shown.items.map((i) => i.kind))).sort();
         const visible = kind === "all" ? shown.items : shown.items.filter((i) => i.kind === kind);
+        const page = visible.slice(0, pages * PAGE_SIZE);
         const newestHidden = hidden.map((h) => h.date).sort();
         return (
           <div className="space-y-4">
             <p role="status" className="text-sm" data-testid="evidence-count">
-              Showing {visible.length} item{visible.length === 1 ? "" : "s"} dated on or before {asOf}.{" "}
+              Showing {page.length} of {visible.length} item{visible.length === 1 ? "" : "s"} dated on or before {asOf}.{" "}
               {asOf !== newest && (
                 <span className="text-muted-foreground" data-testid="hidden-note">
                   {hidden.length} newer item{hidden.length === 1 ? " is" : "s are"} hidden
@@ -70,7 +75,10 @@ function Results({ ticker, asOf, newest }: { ticker: string; asOf: string; newes
             ))}
             <div className="max-w-xs">
               <Field label="Type" htmlFor="ev-kind">
-                <Select id="ev-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
+                <Select id="ev-kind" value={kind} onChange={(e) => {
+                  setKind(e.target.value);
+                  setPages(1);
+                }}>
                   <option value="all">All types</option>
                   {kinds.map((k) => (
                     <option key={k} value={k}>{k}</option>
@@ -81,13 +89,20 @@ function Results({ ticker, asOf, newest }: { ticker: string; asOf: string; newes
             {visible.length === 0 ? (
               <EmptyState title="No evidence on or before this date">Try a later as-of date.</EmptyState>
             ) : (
-              <ul className="space-y-3" aria-label="Evidence items">
-                {visible.map((it) => (
-                  <li key={it.id}>
-                    <EvidenceItemView item={it} />
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul className="space-y-3" aria-label="Evidence items">
+                  {page.map((it) => (
+                    <li key={it.id}>
+                      <EvidenceItemView item={it} />
+                    </li>
+                  ))}
+                </ul>
+                {page.length < visible.length && (
+                  <Button variant="outline" onClick={() => setPages((n) => n + 1)}>
+                    Load {Math.min(PAGE_SIZE, visible.length - page.length)} more ({visible.length - page.length} not shown yet)
+                  </Button>
+                )}
+              </>
             )}
           </div>
         );
@@ -138,7 +153,7 @@ export function EvidenceScreen() {
                       {date > c.as_of ? (
                         <ErrorState message={`The snapshot ends on ${c.as_of}. Choose that day or an earlier one.`} title="No data for this date" />
                       ) : date === "" ? null : (
-                        <Results ticker={ticker} asOf={date} newest={c.as_of} />
+                        <Results key={`${ticker}|${date}`} ticker={ticker} asOf={date} newest={c.as_of} />
                       )}
                     </>
                   );

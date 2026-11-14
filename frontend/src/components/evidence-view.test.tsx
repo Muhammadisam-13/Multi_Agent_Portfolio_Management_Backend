@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { dawnSnippet, EvidenceItemView } from "@/components/evidence-item";
-import { EvidenceScreen, hiddenBy } from "@/components/evidence-view";
+import { EvidenceScreen, hiddenBy, PAGE_SIZE } from "@/components/evidence-view";
 import * as api from "@/lib/api";
 import type { EvidenceItem } from "@/lib/types";
 import { dawnItem, priceItem } from "@/test/fixtures";
@@ -87,7 +87,7 @@ describe("evidence screen: no look-ahead is visible", () => {
 
   it("changing the as-of date to an earlier day removes newer items and says how many are hidden", async () => {
     render(<EvidenceScreen />);
-    await screen.findByText(/Showing \d+ item/);
+    await screen.findByText(/Showing \d+ of \d+ item/);
     expect(screen.getByText("Source: Dawn")).toBeInTheDocument(); // the Dawn item dated 2026-11-12 is visible at the newest date
 
     const date = screen.getByLabelText("As-of date");
@@ -108,5 +108,33 @@ describe("evidence screen: no look-ahead is visible", () => {
     render(<EvidenceScreen />);
     expect(await screen.findByText(/news: News source is down/)).toBeInTheDocument();
     expect(screen.getAllByTestId("evidence-item").length).toBeGreaterThan(0);
+  });
+
+  it("pages a long list: 50 first with the total, load more adds the rest, and a new date starts again at one page", async () => {
+    const many = Array.from({ length: 120 }, (_, i) => day("2026-11-10", `BULK-${String(i).padStart(3, "0")}`));
+    vi.mocked(api.getAnnouncements).mockImplementation(async (_t, asOf) => ({
+      ticker: "OGDC",
+      as_of: asOf,
+      snapshot: "snap-1",
+      count: many.length,
+      note: "",
+      items: many.filter((i) => i.date <= asOf),
+    }));
+    render(<EvidenceScreen />);
+    await screen.findByText(/Showing 50 of \d+ items/);
+    const total = Number(/of (\d+) items/.exec(screen.getByTestId("evidence-count").textContent ?? "")?.[1]);
+    expect(total).toBeGreaterThan(120);
+    expect(PAGE_SIZE).toBe(50);
+    expect(screen.getAllByTestId("evidence-item")).toHaveLength(50);
+    fireEvent.click(screen.getByRole("button", { name: /Load 50 more/ }));
+    await screen.findByText(new RegExp(`Showing 100 of ${total} items`));
+    expect(screen.getAllByTestId("evidence-item")).toHaveLength(100);
+    fireEvent.click(screen.getByRole("button", { name: /Load \d+ more/ }));
+    await screen.findByText(new RegExp(`Showing ${total} of ${total} items`));
+    expect(screen.queryByRole("button", { name: /Load \d+ more/ })).toBeNull();
+    // the date filter still works, and a new date starts at the first page again
+    fireEvent.change(screen.getByLabelText("As-of date"), { target: { value: "2026-11-06" } });
+    await waitFor(() => expect(screen.getByTestId("hidden-note")).toBeInTheDocument());
+    expect(screen.getAllByTestId("evidence-item").length).toBeLessThanOrEqual(PAGE_SIZE);
   });
 });
