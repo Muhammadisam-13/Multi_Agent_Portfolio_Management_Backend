@@ -109,6 +109,8 @@ export type Health = {
   version: string;
   llm_provider: string;
   live_fetch: boolean;
+  snapshot_name: string | null; // null: no usable snapshot
+  as_of: string | null; // the newest date in the snapshot
 };
 
 export const getHealth = (timeoutMs = 5000) => request<Health>("/health", { timeoutMs });

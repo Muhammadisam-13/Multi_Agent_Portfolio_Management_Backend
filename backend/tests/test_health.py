@@ -11,7 +11,8 @@ from app.main import create_app
 def test_health_reports_status_version_provider_and_fetch_mode(client):
     resp = client.get("/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok", "version": __version__, "llm_provider": "fake", "live_fetch": False}
+    assert resp.json() == {"status": "ok", "version": __version__, "llm_provider": "fake", "live_fetch": False,
+                           "snapshot_name": resp.json()["snapshot_name"], "as_of": resp.json()["as_of"]}
 
 
 def test_health_reflects_settings():

@@ -161,3 +161,19 @@ def test_market_context_reports_the_age_of_every_lagged_series(api):
     assert usd["observation_date"] == "2026-11-09" and usd["visible_from"] == "2026-11-10" and usd["age_days"] == 1 and not usd["stale"]
     assert "KSE100" not in {x["series"] for x in ctx["series"]}
     assert usd["age_text"].startswith("newest value is about 2026-11-09, 1 days before 2026-11-10")
+
+
+def test_health_carries_the_snapshot_name_and_newest_date(api):
+    client, st, _ = api
+    body = client.get("/health").json()
+    ctx = client.get("/market/context").json()
+    assert body["snapshot_name"] == ctx["snapshot"] and body["as_of"] == ctx["as_of"]
+    assert body["status"] == "ok"
+
+
+def test_health_stays_200_without_a_snapshot(tmp_path):
+    st = settings(tmp_path)
+    app = create_app(st)
+    app.dependency_overrides[get_settings] = lambda: st
+    r = TestClient(app).get("/health")
+    assert r.status_code == 200 and r.json()["snapshot_name"] is None and r.json()["as_of"] is None
