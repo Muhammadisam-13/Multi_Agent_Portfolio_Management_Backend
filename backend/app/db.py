@@ -42,6 +42,7 @@ def add_missing_columns(engine: Engine) -> list[str]:
 def make_engine(settings: Settings) -> Engine:
     """An engine with every table created (the directory of a SQLite file is created too) and missing columns added."""
     import app.agents.storage  # noqa: F401  - registers the tables on SQLModel.metadata
+    import app.portfolio.tables  # noqa: F401  - Prompt 8: profiles, holdings, suggestions, paper portfolio
 
     url = database_url(settings)
     if url.startswith("sqlite:///") and not url.startswith("sqlite:///:memory:"):
