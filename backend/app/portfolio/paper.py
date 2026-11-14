@@ -106,8 +106,11 @@ class PaperBook:
                     t.quantity, t.status, t.fill_date, t.fill_price, t.fees_pkr = qty, "filled", bar.date, bar.open, f.total_pkr
                     pf.cash_pkr = round(pf.cash_pkr + qty * bar.open - f.total_pkr, 2)
                     left = qty
+                    net = qty * bar.open - f.total_pkr
                     for p in held:                                  # first in, first out
                         take = min(left, p.quantity)
+                        if p.source == "profile":                   # a real holding: its proceeds are cash, not paper gain
+                            pf.profile_sale_net_pkr = round((pf.profile_sale_net_pkr or 0.0) + net * take / qty, 2)
                         p.quantity -= take
                         left -= take
                         if p.quantity == 0:
@@ -151,20 +154,30 @@ class PaperBook:
                 return {"exists": False, "note": "no paper portfolio yet: accept a suggestion to start one"}
             pos = s.exec(select(PaperPositionRow).where(PaperPositionRow.portfolio_id == pf.id).order_by(col(PaperPositionRow.id))).all()
             trades = s.exec(select(PaperTradeRow).where(PaperTradeRow.portfolio_id == pf.id).order_by(col(PaperTradeRow.id))).all()
-        open_rows = []
-        value = 0.0
+        open_rows, real_rows = [], []
+        value = real_value = 0.0
         for p in pos:
             if p.status != "open":
                 continue
             last = self.market.last_date_of(p.ticker)
             mark = float(self.market.frame_through(p.ticker, last)["close"].iloc[-1]) if last else p.avg_price
-            value += p.quantity * mark
-            open_rows.append({**p.model_dump(mode="json"), "mark_price": mark, "mark_date": str(last) if last else None, "mark_label": "last close in the data",
-                              "value_pkr": round(p.quantity * mark, 2), "unrealised_pkr": round(p.quantity * (mark - p.avg_price), 2)})
-        equity = pf.cash_pkr + value
-        return {"exists": True, "portfolio": pf.model_dump(mode="json"), "cash_pkr": pf.cash_pkr, "positions_value_pkr": round(value, 2),
-                "equity_pkr": round(equity, 2), "data_through": str(self.market.latest_date()), "snapshot": self.market.name,
-                "open_positions": open_rows, "closed_positions": [p.model_dump(mode="json") for p in pos if p.status != "open"],
+            row = {**p.model_dump(mode="json"), "mark_price": mark, "mark_date": str(last) if last else None, "mark_label": "last close in the data",
+                   "value_pkr": round(p.quantity * mark, 2), "unrealised_pkr": round(p.quantity * (mark - p.avg_price), 2)}
+            if p.source == "profile":
+                real_value += p.quantity * mark
+                real_rows.append(row)
+            else:
+                value += p.quantity * mark
+                open_rows.append(row)
+        # Paper equity = paper cash + paper positions, less what the sale of real holdings put into the cash. The real holdings are shown apart.
+        sale_net = pf.profile_sale_net_pkr or 0.0
+        equity = pf.cash_pkr + value - sale_net
+        return {"exists": True, "portfolio": pf.model_dump(mode="json"), "cash_pkr": round(pf.cash_pkr, 2), "positions_value_pkr": round(value, 2),
+                "equity_pkr": round(equity, 2), "paper_gain_pkr": round(equity - pf.start_cash_pkr, 2),
+                "real_sale_proceeds_pkr": round(sale_net, 2), "real_holdings_value_pkr": round(real_value, 2), "real_holdings": real_rows,
+                "data_through": str(self.market.latest_date()), "snapshot": self.market.name,
+                "open_positions": open_rows,
+                "closed_positions": [p.model_dump(mode="json") for p in pos if p.status != "open" and p.source != "profile"],
                 "trades": [t.model_dump(mode="json") for t in trades],
                 "rules": "orders fill at the next trading day's open with fees; stops and targets are checked on later daily highs and lows, stop first "
                          "on a tie; idle cash earns nothing; no slippage, market impact or capital-gains tax"}

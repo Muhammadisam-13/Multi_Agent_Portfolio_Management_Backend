@@ -299,6 +299,10 @@ export type PaperState =
       cash_pkr: number;
       positions_value_pkr: number;
       equity_pkr: number;
+      paper_gain_pkr: number;
+      real_sale_proceeds_pkr: number;
+      real_holdings_value_pkr: number;
+      real_holdings: PaperPosition[];
       data_through: string;
       snapshot: string;
       open_positions: PaperPosition[];

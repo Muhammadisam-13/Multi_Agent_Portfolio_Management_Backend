@@ -36,10 +36,10 @@ function Table({ caption, head, children }: { caption: string; head: string[]; c
 
 const cell = "px-2 py-1.5 tabular-nums first:pl-0";
 
-function Positions({ rows, open }: { rows: PaperPosition[]; open: boolean }) {
+function Positions({ rows, open, caption }: { rows: PaperPosition[]; open: boolean; caption?: string }) {
   return (
     <Table
-      caption={open ? "Open positions" : "Closed positions"}
+      caption={caption ?? (open ? "Open positions" : "Closed positions")}
       head={open ? ["Stock", "Shares", "Bought at", "Last close (date)", "Value", "Gain or loss", "Stop", "Target"] : ["Stock", "Shares", "Bought at", "Closed", "Sold at", "Why"]}
     >
       {rows.map((p) =>
@@ -118,7 +118,7 @@ export function PaperPortfolioView({ paper }: { paper: PaperState }) {
       </EmptyState>
     );
   }
-  const gain = paper.equity_pkr - paper.portfolio.start_cash_pkr;
+  const gain = paper.paper_gain_pkr;
   return (
     <div className="space-y-6" data-testid="paper-portfolio">
       <dl className="grid gap-3 sm:grid-cols-4">
@@ -135,9 +135,18 @@ export function PaperPortfolioView({ paper }: { paper: PaperState }) {
         ))}
       </dl>
       <p className="text-sm">
-        Positions are marked at the last close in the data, {paper.data_through} (snapshot {paper.snapshot}). Cash plus positions against the starting cash:{" "}
-        <span className={`font-medium ${gainLossClass(gain)}`}>{pkr(gain)}</span>. Paper results are not predictions and not real profit.
+        Positions are marked at the last close in the data, {paper.data_through} (snapshot {paper.snapshot}). Paper cash plus paper positions against the starting cash:{" "}
+        <span data-testid="paper-gain" className={`font-medium ${gainLossClass(gain)}`}>{pkr(gain)}</span>. Only orders filled in this paper portfolio count. Paper results are not predictions and not real profit.
       </p>
+      {paper.real_holdings.length > 0 && (
+        <section className="space-y-2" data-testid="real-holdings">
+          <h3 className="font-medium">Your real holdings (from your profile)</h3>
+          <p className="text-sm text-muted-foreground">
+            Worth {pkr(paper.real_holdings_value_pkr)} at the last close. They are not part of the paper gain or the equity above.
+          </p>
+          <Positions rows={paper.real_holdings} open caption="Real holdings" />
+        </section>
+      )}
 
       <section className="space-y-2">
         <h3 className="font-medium">Open positions</h3>

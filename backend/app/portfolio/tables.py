@@ -59,6 +59,7 @@ class PaperPortfolioRow(SQLModel, table=True):
     start_date: date                       # as_of of the first accepted suggestion
     start_cash_pkr: float
     cash_pkr: float
+    profile_sale_net_pkr: float | None = None   # net proceeds (after fees) of sales of the profile's real holdings: in cash, but not paper gain (None = 0)
 
 
 class PaperPositionRow(SQLModel, table=True):

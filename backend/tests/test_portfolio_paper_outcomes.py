@@ -112,10 +112,22 @@ def test_selling_a_profile_holding_and_marks(s):
     st = b.accept(save(repo, mini([sell], holdings=[holding("OGDC", 500, 90)])))
     t = st["trades"][0]
     assert t["side"] == "sell" and t["fill_price"] == 98 and t["quantity"] == 200
-    pos = st["open_positions"][0]
+    pos = st["real_holdings"][0]
     assert pos["quantity"] == 300 and pos["source"] == "profile" and pos["mark_price"] == 98.5 and pos["mark_date"] == str(DAYS[1])
+    assert not st["open_positions"]
     assert st["cash_pkr"] == pytest.approx(100_000 + 200 * 98 - fees("sell", 200, 98, s).total_pkr, abs=0.01)
-    assert st["equity_pkr"] == pytest.approx(st["cash_pkr"] + 300 * 98.5, abs=0.01)
+    # the sale of a real holding is cash, not paper gain; the real holdings are not in the paper equity
+    assert st["equity_pkr"] == pytest.approx(100_000, abs=0.01) and st["paper_gain_pkr"] == pytest.approx(0, abs=0.01)
+    assert st["real_holdings_value_pkr"] == pytest.approx(300 * 98.5, abs=0.01)
+
+
+def test_a_profile_holding_with_no_paper_fills_is_not_paper_gain(s):
+    b, repo = book(s, BASE + [(DAYS[1], 150, 151, 149, 150)])
+    hold = Action(ticker="OGDC", sector="x", action="HOLD", held_quantity=500, quantity=0, reference_price=100)
+    st = b.accept(save(repo, mini([hold], holdings=[holding("OGDC", 500, 90)])))
+    assert st["trades"] == [] and st["cash_pkr"] == 100_000
+    assert st["equity_pkr"] == 100_000 and st["paper_gain_pkr"] == 0 and st["positions_value_pkr"] == 0
+    assert st["real_holdings"][0]["quantity"] == 500 and st["real_holdings_value_pkr"] == 500 * 150
 
 
 # --- outcomes ---------------------------------------------------------------------------
