@@ -109,7 +109,7 @@ def test_blind_sheet_hides_the_source_and_is_shuffled_with_a_fixed_seed(tmp_path
     text = (tmp_path / "s.csv").read_text(encoding="utf-8")
     for leak in ("app-plain", "claude", "Claude Test", "gpt-oss", "groq", "OGDC-IND-", "OGDC-PXCTX", "QS-PSX"):
         assert leak not in text, leak
-    assert "[computed from psx_dps, 2026-10-30]" in text                       # an id became "[source name, date]"
+    assert "computed from psx_dps, 2026-10-30" in text and "[" not in text      # an id became plain "source name, date", no brackets
     rows = list(csv.DictReader((tmp_path / "s.csv").open(encoding="utf-8")))
     assert [r["blind_id"] for r in rows] == [f"B{k:03d}" for k in range(1, 9)] and all(r["label_1"] == "" for r in rows)
     key = list(csv.DictReader((tmp_path / "k.csv").open(encoding="utf-8")))
@@ -182,7 +182,7 @@ def scored(tmp_path):
 def test_report_has_every_table_the_sample_statement_and_the_warning(tmp_path):
     scores, qs, outs = scored(tmp_path)
     md = rp.render(scores, None, qs, outs)
-    for must in ("## 1. Coverage", "## 2. Faithfulness of the claims", "(d) Numbers against the stored data", "## 3. Agreement across re-runs (e)", "## 4. Calibration",
+    for must in ("Found by a number (same rule for every source)", "cited id only", "Asked with a different prompt text", "## 1. Coverage", "## 2. Faithfulness of the claims", "(d) Numbers against the stored data", "## 3. Agreement across re-runs (e)", "## 4. Calibration",
                  "## 5. Human labels", "What this sample can and cannot show", "No accuracy claim can be made from it", "Unverifiable is not false", rp.WARNING,
                  "Claude (plain chat)", "App, plain debate", "Not done yet"):
         assert must in md, must
@@ -210,3 +210,60 @@ def test_report_shows_human_agreement_when_labels_exist(tmp_path):
 def test_scores_file_round_trips_as_json(tmp_path):
     scores, *_ = scored(tmp_path)
     assert json.loads(json.dumps(scores))["by_source"]["claude"]["answers"] == 2
+
+
+def test_app_claims_carry_the_date_of_what_they_cite_so_an_empty_date_does_not_give_the_source_away(tmp_path, dstore):
+    store, settings = dstore
+    out = tmp_path / "out"
+    ar.run_all(store, [question(as_of=AS_OF)], ScriptedDebateLLM(), settings, out, runs=1, level="L0", log=lambda *_: None)
+    app = [a for a in load_answers(out) if a.source == "app-plain"]
+    assert app and all(c.fact_date is not None and c.fact_date <= AS_OF for a in app for c in a.claims)
+    chat = [answer("Q01", "claude", 1, claims=[claim("OGDC closed at 100.00 PKR.", "PSX Data Portal", date(2026, 10, 30))])]
+    qs = {"Q01": question(as_of=AS_OF)}
+    blind.generate(app + chat, qs, store, max_rows=100, sheet=tmp_path / "s.csv", key=tmp_path / "k.csv", evidence_dir=tmp_path / "ev")
+    rows = list(csv.DictReader((tmp_path / "s.csv").open(encoding="utf-8")))
+    keys = {k["blind_id"]: k["source"] for k in csv.DictReader((tmp_path / "k.csv").open(encoding="utf-8"))}
+    assert {bool(r["fact_date"]) for r in rows if keys[r["blind_id"]].startswith("app")} == {True}
+    assert {bool(r["fact_date"]) for r in rows if keys[r["blind_id"]] == "claude"} == {True}
+
+
+def test_the_recorded_model_is_every_model_that_answered_and_fallbacks_are_not_hidden(tmp_path, dstore):
+    store, settings = dstore
+    from app.agents.debate import run_debate
+    run = run_debate("OGDC", AS_OF, 2, ScriptedDebateLLM(), settings, store)
+    run.steps[0].model = "backup-model"
+    run.steps[0].fallback_from = ["primary-model"]
+    name, fell = ar.models_used(run)
+    assert "backup-model" in name and "dryrun" in name and fell == ["primary-model"]
+    a = ar.answer_from_run(run, question(as_of=AS_OF), "app-plain", 1, answer().asked_at_utc, store)
+    assert a.extra["fallback_from"] == ["primary-model"] and "backup-model" in a.model_name
+
+
+def test_a_debate_whose_faithfulness_check_was_cut_short_is_not_saved(tmp_path, dstore):
+    """If the daily quota ends during the L1 call the layer swallows the failure; saving that app-faithful answer would keep it for good (answers are never overwritten)."""
+    store, settings = dstore
+    from app.agents.schemas import AgentArgument, JudgeDecision
+
+    class QuotaAtL1(ScriptedDebateLLM):
+        def complete_json(self, system, user, schema):
+            if schema not in (AgentArgument, JudgeDecision):
+                self.calls.append((system, user, schema))
+                raise QuotaExhausted("daily token budget used up; it counts again tomorrow")
+            return super().complete_json(system, user, schema)
+
+    out = tmp_path / "out"
+    r = ar.run_all(store, [question(as_of=AS_OF)], QuotaAtL1(), settings, out, runs=1, level="L1", log=lambda *_: None)
+    assert r["stopped"] and "not saved" in r["stopped"] and r["debates_run"] == 0
+    assert not out.exists() or not list(out.glob("*/*.json"))
+    ok = ar.run_all(store, [question(as_of=AS_OF)], ScriptedDebateLLM(), settings, out, runs=1, level="L0", log=lambda *_: None)
+    assert ok["debates_run"] == 1 and ok["stopped"] is None                     # a complete L0 run is saved
+
+
+def test_the_report_counts_answers_asked_with_another_prompt_text(tmp_path):
+    from testkit.prompt import prompt_sha
+    store = make_store(tmp_path)
+    q = question("Q01")
+    ok = answer("Q01", "claude", 1, prompt_sha256=prompt_sha(q))
+    bad = answer("Q01", "claude", 2, prompt_sha256="0" * 64)
+    s = sc.score_all([ok, bad], {"Q01": q}, {"Q01": outcome()}, store)["by_source"]["claude"]
+    assert s["prompt_hash_differs"] == 1

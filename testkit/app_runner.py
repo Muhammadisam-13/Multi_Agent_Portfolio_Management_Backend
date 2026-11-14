@@ -12,7 +12,7 @@ It never opens outcomes.jsonl and never writes a stand-in model's answers into `
 
 import argparse
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -34,7 +34,16 @@ def make_real_llm(settings: Settings) -> LLM:
     return get_llm(settings.model_copy(update={"llm_max_output_tokens": settings.debate_max_output_tokens}), use_cache=False)
 
 
-def app_claims(run: DebateRun) -> list[AnswerClaim]:
+def cited_date(ids: list[str], store: EvidenceStore | None, as_of) -> date | None:
+    """The date the cited evidence is about: the shared date of the cited items, else the newest. Chats are asked to date every claim; the app's claims carry
+    the dates of what they cite, so a missing date cannot tell the two apart (in the checker or on the blind sheet)."""
+    if store is None:
+        return None
+    days = [it.date for it in (store.get(i, as_of) for i in ids) if it is not None]
+    return max(days) if days else None
+
+
+def app_claims(run: DebateRun, store: EvidenceStore | None = None) -> list[AnswerClaim]:
     """The claims the judge did not reject, from both sides and the rebuttals; every claim when there is no verdict. Source = the evidence ids it cites."""
     verdict = {v.claim_id: v.verdict for v in (run.judge.claim_verdicts if run.judge else [])}
     out: list[AnswerClaim] = []
@@ -42,22 +51,52 @@ def app_claims(run: DebateRun) -> list[AnswerClaim]:
         for c in (arg.claims if arg else []):
             if verdict.get(c.id) == "rejected":
                 continue
-            out.append(AnswerClaim(text=c.text[:700], source=", ".join(c.evidence_ids)[:400], fact_date=None))
+            out.append(AnswerClaim(text=c.text[:700], source=", ".join(c.evidence_ids)[:400], fact_date=cited_date(c.evidence_ids, store, run.as_of)))
     return out[:12]
 
 
-def answer_from_run(run: DebateRun, q: Question, source: str, run_no: int, now: datetime) -> Answer:
-    base = dict(question_id=q.id, source=source, run=run_no, model_name=f"{run.provider}:{run.model}", asked_at_utc=now, web_search=None, plan="",
+def models_used(run: DebateRun) -> tuple[str, list[str]]:
+    """The model name to record: every model that actually answered a step (a fallback is not hidden behind the primary), and the models fallen back from."""
+    names = [s.model for s in run.steps if s.model] + [c.model for c in (run.faithfulness.calls if run.faithfulness else []) if c.model]
+    used = sorted(set(names)) or ([run.model] if run.model else ["unknown"])
+    fell = sorted({m for s in run.steps for m in s.fallback_from})
+    return f"{run.provider}:{'+'.join(used)}", fell
+
+
+def degraded_reason(run: DebateRun, level: str) -> str | None:
+    """Why the faithfulness layer did NOT do what the level promised (a call failed, L1 did not run, the retry or L2 was skipped for budget), else None.
+    Such an answer is never saved: files are never overwritten, so a degraded `app-faithful` would stay in the data for good; the runner stops and the pair is run again later."""
+    rep = run.faithfulness
+    if rep is None:
+        return "the faithfulness layer did not run"
+    if rep.error:
+        return f"the layer failed: {rep.error}"
+    failed = [c for c in rep.calls if c.error]
+    if failed:
+        return f"a layer call failed ({failed[0].step}): {failed[0].error}"
+    g = rep.check("grounding")
+    if level in ("L1", "L2") and g is not None and "L1 did not run" in str(g.details.get("note", "")):
+        return f"the L1 check did not run: {g.details.get('note')}"
+    if rep.retry is not None and rep.retry.outcome.startswith("skipped"):
+        return f"the retry was skipped: {rep.retry.outcome}"
+    if level == "L2" and rep.token_guard and rep.token_guard.get("l2_started") is False:
+        return f"L2 was not started: {rep.token_guard.get('l2_note')}"
+    return None
+
+
+def answer_from_run(run: DebateRun, q: Question, source: str, run_no: int, now: datetime, store: EvidenceStore | None = None) -> Answer:
+    model_name, fell_from = models_used(run)
+    base = dict(question_id=q.id, source=source, run=run_no, model_name=model_name, asked_at_utc=now, web_search=None, plan="",
                 prompt_sha256=sha256_text(q.question))
     pred = run.final_prediction if source == "app-faithful" and run.final_prediction is not None else run.prediction
     if run.status != "ok" or pred is None:
         return Answer(**base, status="unparseable", raw_text=run.error or "the debate failed", problem=f"debate failed at {run.failed_step}: [{run.error_kind}]")
     rep = run.faithfulness
     extra = {"run_id": run.run_id, "snapshot": run.snapshot, "tokens": run.tokens, "bundle_hash": run.bundle_hash, "flags": run.flags,
-             "faith_level": rep.level if rep else None, "faith_composite": rep.composite if rep else None, "contested": rep.contested if rep else None,
+             "fallback_from": fell_from, "faith_level": rep.level if rep else None, "faith_composite": rep.composite if rep else None, "contested": rep.contested if rep else None,
              "note": "claims are the original debate's claims the judge did not reject; a retried case of the faithfulness layer is not used here"}
     return Answer(**base, direction=pred.direction, abstained=pred.abstained, confidence=pred.confidence, expected_move_pct=pred.expected_move_pct,
-                  claims=app_claims(run), extra=extra)
+                  claims=app_claims(run, store), extra=extra)
 
 
 def run_all(store: EvidenceStore, questions: list[Question], llm: LLM, settings: Settings, out_dir: Path, runs: int = 3, level: str = "L1",
@@ -82,9 +121,13 @@ def run_all(store: EvidenceStore, questions: list[Question], llm: LLM, settings:
                 break
             if run.status == "ok":
                 apply_layer(run, ctx, llm, settings, level, store)       # type: ignore[arg-type]
+                why = degraded_reason(run, level)
+                if why:
+                    stopped = f"{q.id} run {run_no}: not saved, {why}"
+                    break
             t = now()
             for s in APP_SOURCES:
-                save_answer(out_dir, answer_from_run(run, q, s, run_no, t))
+                save_answer(out_dir, answer_from_run(run, q, s, run_no, t, store))
             failed += run.status == "failed"
             done += 1
             final = (run.final_prediction or run.prediction) if run.prediction else None

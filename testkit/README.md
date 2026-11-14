@@ -17,7 +17,7 @@ Design and protocol: `docs/testkit.md`.
 | `check.py`, `score.py` | The deterministic claim checker and the scorer (a)-(g). Output `scores.json`. |
 | `blind.py` | `blind_labels.csv` (shuffled, source hidden, for two labellers), `blind_key.csv` (the key, NOT for them), `evidence/Qxx.txt` (what they judge against), agreement. |
 | `report.py` | `report.md`: tables with n, and the plain statement of what 30 questions can and cannot show. |
-| `tests/` | 69 tests with fixtures; no real model call, no network, no real snapshot. |
+| `tests/` | 77 tests with fixtures; no real model call, no network, no real snapshot. |
 
 ## How to run (PowerShell, repo root, venv active)
 
@@ -27,7 +27,9 @@ Design and protocol: `docs/testkit.md`.
 # 0. (done once) the questions and outcomes, from the snapshot. Re-running needs --force and would orphan recorded answers.
 python -m testkit.make_questions --snapshot psx-full-2026-11
 
-# 1. The app's answers (REAL model, uses free-tier tokens; resumable; stops cleanly when the daily budget is used up; run it again the next day)
+# 1. The app's answers (REAL model, uses free-tier tokens; resumable; stops cleanly when the daily budget is used up; run it again the next day).
+#    Set LLM_FALLBACK_MODELS= (empty) in backend/.env first, as the Prompt 7 verification did: a silent switch to another model would mix models in one source.
+#    The runner records every model that really answered, and saves nothing for a debate whose faithfulness layer was cut short (quota, skipped retry): that pair is run again.
 python -m testkit.app_runner --llm configured --runs 1 --level L1     # first pass: one run of each question
 python -m testkit.app_runner --llm configured --runs 3 --level L1     # then runs 2 and 3 (run 1 is skipped)
 #    a free pipeline check with a scripted stand-in (writes to testkit/_dryrun, never to responses/):

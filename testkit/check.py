@@ -16,6 +16,8 @@ Per source text: an evidence id (format of the store) is `resolved` when it exis
 exists but is dated after as_of. Free text ("PSX Data Portal", a URL) is never resolved or called invented: it is unverifiable. For the app the ids are the
 cited evidence ids; chats cite no ids, so for them the numbers carry the check.
 Whole numbers below 10 with no sign, decimals or % ("claim 1", "3 reasons") are not values and are left out.
+A claim cites ids only when it is the app's; "found by cited id" is therefore structural for the app (it can only cite what it was shown), and "found by a number" is the
+comparable figure. A number is compared with the items of the claim's own date, the one date in its text and the dates of the items it cites.
 Per claim: flags `invented` (an id in no store, or a contradicted number), `lookahead` (an id dated after as_of, or a fact_date after as_of; HARD), `lookahead_number`
 (heuristic, not part of the status). Status, first that applies: contradicted, lookahead, verified (a resolved id or a verified number), loose, unverifiable.
 """
@@ -87,6 +89,8 @@ class ClaimResult:
     lookahead_number: bool = False          # heuristic
     invented: bool = False
     fully_verified: bool = False            # a verified element and every role-resolved number verified
+    found_by_id: bool = False               # status verified, and a cited id resolved (the app cites ids; chats do not)
+    found_by_number: bool = False           # status verified, and at least one number was verified (the same rule for every source)
 
     @property
     def contradicted_numbers(self) -> int:
@@ -119,9 +123,12 @@ def check_claim(claim: AnswerClaim, ctx: CheckContext) -> ClaimResult:
         else:
             res.invented_ids.append(tok)
     text_dates = extract_dates(claim.text)
-    claim_date = claim.fact_date or (text_dates[0] if len(set(text_dates)) == 1 else None)
     res.lookahead_date = bool(claim.fact_date and claim.fact_date > q.as_of)
-    day_items = ctx.same_day.get(claim_date, []) if claim_date and claim_date <= q.as_of else []
+    # The dates a number may belong to: the claim's own date, the one date in its text, and the dates of the items it cites (resolved ids). A claim that cites
+    # OGDC-IND-2026-10-30 is about that day even if it never writes the date, so a wrong number is contradicted for the app exactly as it is for a chat that states a date.
+    dates = {d for d in (claim.fact_date, text_dates[0] if len(set(text_dates)) == 1 else None) if d}
+    dates |= {store.get(t, q.as_of).date for t in res.resolved_ids}
+    day_items = [i for d in sorted(dates) if d <= q.as_of for i in ctx.same_day.get(d, [])]
 
     text = normalise_text(claim.text)
     rb = {r.span: r for r in check_roles(text, ctx.bundle_items, TOL, skip_unmatched=False)}
@@ -157,6 +164,8 @@ def check_claim(claim: AnswerClaim, ctx: CheckContext) -> ClaimResult:
         res.status = "verified"
     elif any(n.status == "loose" for n in res.numbers):
         res.status = "loose"
+    res.found_by_id = res.status == "verified" and bool(res.resolved_ids)
+    res.found_by_number = res.status == "verified" and any(n.status in ("verified_bundle", "verified_store") for n in res.numbers)
     resolved_numbers = [n for n in res.numbers if n.status in ("verified_bundle", "verified_store", "contradicted")]
     res.fully_verified = res.status == "verified" and all(n.status in ("verified_bundle", "verified_store") for n in resolved_numbers)
     return res

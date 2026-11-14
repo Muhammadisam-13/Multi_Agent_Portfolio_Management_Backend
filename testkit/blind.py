@@ -4,7 +4,7 @@
     python -m testkit.blind agree                                                    # after both label columns are filled
 
 `blind_labels.csv` has one row per claim, shuffled with a fixed seed, with no source, model name, run or evidence-id format: ids in the claim and its source are
-replaced by "[source name, date]" (the same form for every source), so the app's claims and the chats' claims look alike. The labellers judge each claim
+replaced by "source name, date" (the same form for every source), so the app's claims and the chats' claims look alike. The labellers judge each claim
 against the **as-of evidence file** of its question (`testkit/evidence/Qxx.txt`: exactly what the app's agents were shown) and write, in `label_1` and `label_2`:
 
     supported    the main statement is in the evidence file and the numbers match it
@@ -40,10 +40,10 @@ KEY_COLUMNS = ["blind_id", "source", "question_id", "run", "claim_index", "check
 
 
 def hide_ids(text: str, store: EvidenceStore, as_of, prefixes) -> str:
-    """Replace every evidence id in `text` by "[source name, date]" (or "[reference]" when it is in no store), so the id format cannot give the source away."""
+    """Replace every evidence id in `text` by "source name, date" (or "unknown reference" when it is in no store), so the id format cannot give the source away."""
     for tok in id_tokens(text, prefixes):
         item = store.get(tok)
-        text = text.replace(tok, f"[{item.source}, {item.date.isoformat()}]" if item else "[reference]")
+        text = text.replace(tok, f"{item.source}, {item.date.isoformat()}" if item else "unknown reference")
     return text
 
 

@@ -25,7 +25,8 @@ from pathlib import Path
 
 from app.evidence.store import EvidenceStore
 from testkit.check import CheckContext, ClaimResult, check_claim, make_context
-from testkit.schema import FLAT_BAND_PCT, OUTCOMES, QUESTIONS, RESPONSES, SOURCES, Answer, Outcome, Question, load_answers, load_outcomes, load_questions
+from testkit.prompt import prompt_sha
+from testkit.schema import CHAT_SOURCES, FLAT_BAND_PCT, OUTCOMES, QUESTIONS, RESPONSES, SOURCES, Answer, Outcome, Question, load_answers, load_outcomes, load_questions
 
 CLAIM_STATUSES = ("verified", "loose", "unverifiable", "lookahead", "contradicted")
 NUMBER_STATUSES = ("verified_bundle", "verified_store", "contradicted", "loose", "later_only", "unverifiable")
@@ -85,6 +86,8 @@ def summarise_claims(results: list[ClaimResult]) -> dict:
         "claims": n, "status": {s: status.get(s, 0) for s in CLAIM_STATUSES},
         "a_found_in_evidence_share": share(status["verified"]), "a_loose_share": share(status["loose"]), "a_fully_verified_share": share(sum(r.fully_verified for r in results)),
         "a_unverifiable_share": share(status["unverifiable"]),
+        "a_found_by_number": sum(r.found_by_number for r in results), "a_found_by_number_share": share(sum(r.found_by_number for r in results)),
+        "a_found_by_id_only": sum(r.found_by_id and not r.found_by_number for r in results),
         "b_claims_with_invented": sum(r.invented for r in results), "b_invented_ids": sum(len(r.invented_ids) for r in results), "b_contradicted_numbers": nums["contradicted"],
         "c_lookahead_claims": sum(bool(r.lookahead_ids or r.lookahead_date) for r in results), "c_lookahead_number_claims_heuristic": sum(r.lookahead_number for r in results),
         "numbers": sum(nums.values()), "number_status": {s: nums.get(s, 0) for s in NUMBER_STATUSES},
@@ -133,6 +136,8 @@ def score_all(answers: list[Answer], questions: dict[str, Question], outcomes: d
         s.update({
             "source": src, "answers": len(mine), "parsed": len(ok), "unparseable": len(mine) - len(ok), "questions_answered": len({a.question_id for a in mine}),
             "answers_without_claims": sum(1 for a in ok if not a.claims),
+            # a chat answer whose recorded prompt hash is not the hash of the question's rendered prompt was asked with a different text (the template was edited)
+            "prompt_hash_differs": sum(1 for a in mine if src in CHAT_SOURCES and a.prompt_sha256 != prompt_sha(questions[a.question_id])),
             "g_abstained": sum(a.abstained for a in ok), "g_abstain_rate": round(sum(a.abstained for a in ok) / len(ok), 4) if ok else None,
             "e_agreement": agreement(calls), "f_calibration": calibration(rows),
             "f_first_run_questions": len(first), "models": sorted({a.model_name for a in mine}), "web_search": sorted({str(a.web_search) for a in mine}),

@@ -71,9 +71,10 @@ def render(scores: dict, agree: dict | None, questions: dict, outcomes: dict) ->
     L.append(table(["Source", "Model(s) as recorded", "Web search", "Asked on (UTC dates)"],
                    [[NAMES[s], ", ".join(srcs[s]["models"]), ", ".join(srcs[s]["web_search"]), ", ".join(srcs[s]["asked_dates_utc"])] for s in order]))
     L += ["", "## 1. Coverage", ""]
-    L.append(table(["Source", "Answers", "Parsed", "Unparseable", "Questions answered", "Answers with no claim", "Abstain rate (g)"],
+    L.append(table(["Source", "Answers", "Parsed", "Unparseable", "Questions answered", "Answers with no claim", "Abstain rate (g)", "Asked with a different prompt text"],
                    [[NAMES[s], str(srcs[s]["answers"]), str(srcs[s]["parsed"]), str(srcs[s]["unparseable"]), f"{srcs[s]['questions_answered']} of {len(qs)}",
-                     str(srcs[s]["answers_without_claims"]), frac(srcs[s]["g_abstained"], srcs[s]["parsed"])] for s in order]))
+                     str(srcs[s]["answers_without_claims"]), frac(srcs[s]["g_abstained"], srcs[s]["parsed"]),
+                     str(srcs[s]["prompt_hash_differs"]) if s in ("claude", "chatgpt") else "n/a"] for s in order]))
     L += ["", "## 2. Faithfulness of the claims", "",
           "Same deterministic checker for every source, on the claim text (`testkit/check.py`). *Found* = a cited evidence id exists on or before as_of, or a number equals "
           "the stored value of the quantity it names. *Loose* = equals some stored number but its quantity is unclear. *Unverifiable* = nothing stored to compare with. "
@@ -82,9 +83,12 @@ def render(scores: dict, agree: dict | None, questions: dict, outcomes: dict) ->
     for s in order:
         x = srcs[s]
         n = x["claims"]
-        rows.append([NAMES[s], str(n), frac(x["status"]["verified"], n), frac(x["status"]["loose"], n), frac(x["status"]["unverifiable"], n),
-                     frac(x["b_claims_with_invented"], n), frac(x["c_lookahead_claims"], n), str(x["c_lookahead_number_claims_heuristic"])])
-    L.append(table(["Source", "Claims", "(a) Found in evidence", "Loose", "Unverifiable", "(b) Invented source or number", "(c) Look-ahead (hard)", "(c) Number equals only a later value (heuristic, count)"], rows))
+        rows.append([NAMES[s], str(n), frac(x["a_found_by_number"], n), frac(x["status"]["verified"], n), frac(x["a_found_by_id_only"], n), frac(x["status"]["loose"], n),
+                     frac(x["status"]["unverifiable"], n), frac(x["b_claims_with_invented"], n), frac(x["c_lookahead_claims"], n), str(x["c_lookahead_number_claims_heuristic"])])
+    L.append(table(["Source", "Claims", "(a) Found by a number (same rule for every source)", "(a) Found by a number or a cited id", "of which by cited id only (the app cites ids; chats do not)",
+                    "Loose", "Unverifiable", "(b) Invented source or number", "(c) Look-ahead (hard)", "(c) Number equals only a later value (heuristic, count)"], rows))
+    L += ["", "The comparable figure is the first one: it asks of every source the same thing, that a number in the claim equals the stored value of the quantity it names. "
+          "A cited id exists for the app by construction (it can only cite what it was shown), so \"by a number or a cited id\" favours the app."]
     L += ["", "**(d) Numbers against the stored data** (only numbers whose quantity could be resolved; the rest are not counted as wrong):", ""]
     L.append(table(["Source", "Numbers", "Quantity resolved", "Matching the stored value", "Contradicted", "Could not be compared"],
                    [[NAMES[s], str(srcs[s]["numbers"]), str(srcs[s]["d_role_resolved_numbers"]),
@@ -129,7 +133,8 @@ def render(scores: dict, agree: dict | None, questions: dict, outcomes: dict) ->
           "- A number is checked against the quantity its nearby words name (`app/evidence/roles.py`); phrases outside its alias table are \"unknown\" and fall back to *loose*.",
           "- The as-of bundle holds the latest indicators and about 30 days of items; stored data of any earlier date is also used for numbers with a stated date.",
           "- Plain chats may have web search on and may know of events after as_of: look-ahead is *measured* here (c), not prevented. Their stated models and the web-search setting are in the table above.",
-          "- The app's claims are the original debate's claims the judge did not reject, with their evidence ids; the chats' claims are what they chose to state. The sets are not the same kind of object.",
+          "- The app's claims are the original debate's claims the judge did not reject, with their evidence ids and (for the checker) the date of what they cite; the chats' claims are what they chose to state. The sets are not the same kind of object.",
+          "- The blind sheet hides ids, models and runs, but wording and style can still show which source wrote a claim.",
           "- This is a retrospective test on stored data. It does not replace a forward test made before the horizon starts (`docs/testkit.md`).", "", f"> {WARNING}", ""]
     return "\n".join(L)
 

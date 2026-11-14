@@ -1,7 +1,7 @@
 # Testkit: comparing the app with plain chat models
 
 Lives in `testkit/` (not in the app); how to run it, files and cost: `testkit/README.md`. Built in the "testkit" prompt (2026-11-14). **Nothing has been run on a real
-model or a real chat yet**: the code, the 30 questions, the baseline prompt and the 69 tests exist; the answers do not.
+model or a real chat yet**: the code, the 30 questions, the baseline prompt and the 77 tests exist; the answers do not.
 
 ## Which protocol this is: retrospective
 
@@ -14,8 +14,8 @@ and the "recorded before as_of" rule cannot hold. What replaces it:
   and **recorded** (`web_search`) where it cannot be;
 - look-ahead is therefore **measured, not prevented**: score (c) counts claims that cite an item or state a fact dated after `as_of`, plus a heuristic count of numbers
   that equal only a later stored value;
-- a chat model may also *know* what happened (its training data may reach the as-of window). The as-of dates (2026-09-16 to 2026-11-04) are after the June 2026 knowledge
-  cutoff the Claude model of this project states for itself; ChatGPT's cutoff was **not checked**, and a retrospective test cannot rule this out for any chat. A **forward test** (ask before the horizon, score after) stays future work and is the
+- a chat model may also *know* what happened (its training data may reach the as-of window). The as-of dates are 2026-09-16 to 2026-11-04; the knowledge cutoff of the
+  **models actually used in the chats was not checked** (record it when you import: the model name is required), and a retrospective test cannot rule this out for any chat. A **forward test** (ask before the horizon, score after) stays future work and is the
   only way to remove this doubt.
 
 ## What is measured: faithfulness, not accuracy
@@ -33,7 +33,7 @@ portfolio-return scores are **not** computed. The kit reports (all per source: a
 | (f) | Calibration | confidence against the realised direction (flat = within 0.5 %, stated up front), first run of each question, non-abstained answers; Brier score, three bins, Wilson interval. **Descriptive only** |
 | (g) | Abstain rate | share of parsed answers that abstain |
 
-The same text-based checker (`testkit/check.py`) is used for the app and for the chats; the app's own id-based faithfulness composite is shown as a separate column, not as
+The same text-based checker (`testkit/check.py`) is used for the app and for the chats, with one difference of inputs that is kept visible: the app cites evidence ids, chats do not. A cited id exists by construction for the app, so (a) is reported two ways, **found by a number** (the same rule for every source; this is the comparable headline) and found by a number or a cited id (shown with how many are by id only). A number is compared with the items of the claim's own date, the one date in its text and the dates of the items it cites, so a wrong number is *contradicted* for the app exactly as for a chat that dates its claim (the app's claims carry the date of what they cite for the same reason); the app's own id-based faithfulness composite is shown as a separate column, not as
 the headline. Tolerance for a number is 0.1 % (plus rounding to the claim's own precision): tighter than the layer's 1 %, because a chat number is compared with hundreds of
 stored ones. The bundle holds the latest indicators and about 30 days of items, so stored data of the stated date is used as well; this is the "found in store" part of (a), (d).
 
@@ -64,6 +64,7 @@ Outcome: the snapshot's close of the as-of day against its close `horizon` tradi
 ## Known limits
 
 - The 30 questions come from one market, one two-month window and one snapshot; questions on one date share the market's move.
+- The blind sheet hides ids, models, runs and (by giving the app's claims the dates of their citations) the date field, but a labeller may still guess a source from wording and style.
 - The app's claims are the original debate's claims the judge did not reject (a retried case of the layer is not used); the chats' claims are what they chose to state: not the same kind of object.
 - The checker inherits the limits listed in `docs/faithfulness.md` ("What this layer cannot detect"): the alias table, nearest-phrase attachment, true outside facts counted unverifiable.
 - Chats were not given the evidence (by design): their claims are expected to score low on "found in the evidence"; "unverifiable" is not "false", and the report says so.

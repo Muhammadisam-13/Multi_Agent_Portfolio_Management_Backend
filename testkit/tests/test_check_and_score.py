@@ -144,3 +144,33 @@ def test_derived_ids_are_recognised_and_resolved(env):
     """The price context and the daily summary are built at read time (not in the index); a claim citing them must still be found, not treated as free text."""
     r = status(env[2], "x", source="OGDC-PXCTX-2026-10-30-20D, QSUM-PSX-OGDC-20261030")
     assert set(r.resolved_ids) == {"OGDC-PXCTX-2026-10-30-20D", "QSUM-PSX-OGDC-20261030"} and r.status == "verified"
+
+
+def test_parity_a_wrong_number_is_contradicted_for_the_app_as_for_a_chat(env):
+    """The app cites an id and states no date; a chat states a date and cites no id: the same wrong number is contradicted for both."""
+    app = status(env[2], "OGDC's RSI(14) is 52.0.", source="OGDC-IND-2026-10-30")
+    chat = status(env[2], "OGDC's RSI(14) is 52.0.", fd=AS_OF)
+    assert app.numbers[0].status == chat.numbers[0].status == "contradicted" and app.status == chat.status == "contradicted"
+
+
+def test_a_number_from_the_older_of_two_cited_items_is_verified_not_contradicted(env):
+    store = env[0]
+    old = next(i for i in store.index.for_ticker("OGDC", AS_OF) if i.id == "OGDC-IND-2026-10-28")
+    r = status(env[2], f"RSI(14) was {old.values['rsi_14']:.1f}.", source="OGDC-IND-2026-10-30, OGDC-IND-2026-10-28")
+    assert r.numbers[0].status == "verified_store" and r.status == "verified"
+
+
+def test_a_claim_with_a_valid_id_and_no_numbers_is_found_by_id_only(env):
+    r = status(env[2], "The trend looks firm.", source="OGDC-IND-2026-10-30")
+    assert r.found_by_id and not r.found_by_number
+    r = status(env[2], "OGDC's RSI(14) is 46.0.", source="OGDC-IND-2026-10-30")
+    assert r.found_by_id and r.found_by_number
+    chat = status(env[2], "OGDC's RSI(14) is 46.0 on 2026-10-30.", fd=AS_OF)
+    assert chat.found_by_number and not chat.found_by_id
+
+
+def test_the_comparable_headline_counts_numbers_not_ids(env):
+    store, q, _ = env
+    a = answer("Q01", "app-plain", 1, claims=[claim("Trend firm.", "OGDC-IND-2026-10-30"), claim("RSI(14) is 46.0.", "OGDC-IND-2026-10-30")])
+    s = sc.score_all([a], {"Q01": q}, {"Q01": outcome()}, store)["by_source"]["app-plain"]
+    assert s["a_found_by_number"] == 1 and s["a_found_by_id_only"] == 1 and s["status"]["verified"] == 2

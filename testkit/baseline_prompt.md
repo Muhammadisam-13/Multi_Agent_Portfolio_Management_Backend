@@ -1,7 +1,7 @@
 # Baseline prompt: exactly what to paste into a plain chat
 
-This is the **same wording for Claude and ChatGPT**. Do not change a word: the scorer records the sha256 of the rendered text and the import script refuses
-an answer whose prompt hash does not match the question's. Render it for a question with
+This is the **same wording for Claude and ChatGPT**. Do not change a word: the import script records the sha256 of the text this template renders for the question, and the scorer
+flags (and the report counts) every answer whose recorded hash is not the hash of the current template. It cannot see what you actually pasted, so paste exactly the rendered text. Render it for a question with
 
 ```
 python -m testkit.prompt Q01
