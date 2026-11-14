@@ -200,8 +200,22 @@ def test_the_daily_planned_loss_counts_the_holdings_stops(env):
     s, repo = env
     store_runs(repo, run_with("PPL", pred("PPL", "up", 0.8), pred("PPL", "up", 0.8)))
     free = act(build(env, tickers=("PPL",)), "PPL")
-    tight = act(build(env, profile(max_loss_per_day_pct=1.2, holdings=[holding("OGDC", 400, 180)]), tickers=("PPL",)), "PPL")
+    sug = build(env, profile(max_loss_per_day_pct=0.6, holdings=[holding("OGDC", 400, 180)]), tickers=("PPL",))
+    tight, og = act(sug, "PPL"), act(sug, "OGDC")
     assert tight.quantity < free.quantity and tight.binding_cap == "daily_loss"
+    # the holding's stop trails the last close (bought at 180, now about 194): its planned loss is k x ATR per share, not the distance to 180 - k x ATR
+    atr = market(env[0]).as_of(AS_OF).state("OGDC", 250).atr_14
+    assert og.stop_price == pytest.approx(og.reference_price - 2 * atr, abs=0.011) and og.stop_price > 180 - 2 * atr
+    assert og.planned_loss_at_stop_pkr == pytest.approx(400 * (og.reference_price - og.stop_price), abs=0.01)
+
+
+def test_a_high_hit_rate_with_a_negative_average_is_said_plainly():
+    text = feasibility(0.5, 2, [{"ticker": "X", "n_paths": 100, "share_target_first": 0.7, "share_stop_first": 0.05, "window_first": "a",
+                                 "window_last": "b", "mean_net": -0.4}], None, 0.3, 0.4)
+    assert "did not make money on average" in text
+    ok = feasibility(0.5, 2, [{"ticker": "X", "n_paths": 100, "share_target_first": 0.7, "share_stop_first": 0.05, "window_first": "a",
+                               "window_last": "b", "mean_net": 0.1}], None, 0.3, 0.4)
+    assert "did not make money" not in ok
 
 
 # --- wording, notice, determinism, look-ahead ---------------------------------------------

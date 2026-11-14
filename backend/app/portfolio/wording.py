@@ -65,7 +65,10 @@ def feasibility(target_pct: float, horizon: int, picks: list[dict], portfolio: d
         out.append(f"{p['ticker']}: in {p['n_paths']} past {horizon}-day windows ({p['window_first']} to {p['window_last']}), entering at the next open, the "
                    f"target was reached before the stop in {pct(p['share_target_first'])} of them and the stop came first in {pct(p['share_stop_first'])}: "
                    f"{likelihood(p['share_target_first'], unlikely)}."
-                   + (f" The average result of those windows after fees was {mean:+.2f} % (an average; some windows lost)." if mean is not None else ""))
+                   + (f" The average result of those windows after fees was {mean:+.2f} % (an average; some windows lost)." if mean is not None else "")
+                   + (" A high hit rate with a negative average means the losses at the stop and at the end of the losing windows were larger than the "
+                      "small gains at the target: reaching the target often did not make money on average."
+                      if mean is not None and mean < 0 and (p.get("share_target_first") or 0) >= 0.5 else ""))
     if portfolio and portfolio.get("share_reach_target") is not None:
         out.append(f"The whole proposed portfolio (return on all your money, idle cash included) reached the target in {pct(portfolio['share_reach_target'])} "
                    f"of re-sampled historical windows ({portfolio['n_distinct_windows']} distinct, about {portfolio['n_non_overlapping']} non-overlapping, "

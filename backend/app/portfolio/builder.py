@@ -257,11 +257,14 @@ class Builder:
             st = states[t]
             lk = lookups.get(t)
             dsum = summarize(lk) if lk else DebateSummary(source="none", reason=f"not debated: MAX_DEBATES is {self.max_debates}")
-            stop = tick_ceil(avg - self.k * st.atr_14, s.tick_size_pkr) if st.atr_14 is not None else None
-            stop = stop if stop is not None and stop > 0 else None
+            stop = None
+            if st.atr_14 is not None:                    # the higher of the buy-price stop and a stop trailing the last close (both k x ATR(14))
+                stop = tick_ceil(max(avg, ref) - self.k * st.atr_14, s.tick_size_pkr)
+                stop = stop if stop > 0 else None
             a = Action(ticker=t, sector=self.sector.get(t, "unknown"), action="HOLD", held_quantity=q, reference_price=ref,
                        reference_label=f"last close on {self.as_of} (as printed by PSX)", stop_price=stop,
-                       stop_rule=(f"your average buy price {avg:g} - {self.k:g} x ATR(14) ({st.atr_14:.2f})" if stop else None),
+                       stop_rule=(f"the higher of your average buy price {avg:g} and the last close {ref:g}, minus {self.k:g} x ATR(14) ({st.atr_14:.2f})"
+                                  if stop else None),
                        target_price=self.target_for(ref), target_rule=f"last close + your target {p.target_return_pct:g} % + round-trip fees", debate=dsum)
             weight = q * ref / equity if equity > 0 else 0
             fin = dsum.final_prediction
@@ -451,7 +454,7 @@ class Builder:
         return {"capital": "the cash you have available; equity = capital + holdings at the last close", "equity_pkr": round(equity, 2),
                 "reference_price": "the last close on as_of as printed by PSX; paper fills are at the next trading day's open",
                 "stop": f"{self.k:g} x ATR(14) below the last close, at most one day's price limit, rounded up to the tick",
-                "holding_stop": f"average buy price - {self.k:g} x ATR(14)", "target": "your target return + round-trip fees above the last close",
+                "holding_stop": f"the higher of (average buy price, last close) - {self.k:g} x ATR(14); the last close at or below it: SELL", "target": "your target return + round-trip fees above the last close",
                 "tie_rule": "stop and target touched on the same day: the stop is assumed first",
                 "fees": {"broker_pct": s.fee_broker_pct, "broker_min_per_share_pkr": s.fee_broker_min_per_share_pkr,
                          "sales_tax_on_commission_pct": s.fee_sales_tax_on_commission_pct, "exchange_clearing_pct": s.fee_exchange_clearing_pct,
