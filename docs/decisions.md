@@ -430,3 +430,14 @@ snapshot manifests were written under the old single entry and were not rebuilt 
 - **After the final review** (advisor; numbers unchanged): constructed evidence ids (IND, BASERATE) are cited only if the snapshot holds them (the raw prices reach back to 2016, the items about 12 months), the debate's own ids pass through; contested without a kept retry needs a final CALL in another direction (a policy hold is not contested); per-check scores on every pick; `resolve` by as_of; a non-trading-day as_of is refused; the reason model calls are off is shown (a missing key no longer silently means stored-only).
 - **Earlier code changed**: `app/db.py` imports the new tables; `app/main.py` adds the router and allows PUT and DELETE in CORS; `tests/test_config.py` lists the new `.env.example` names. Every earlier test passes unchanged otherwise.
 - **Not done / not trustworthy**: no real model debate in this prompt; the fee, lot and tick defaults are unverified; the questionnaire, the level table and the risk-fit weights are ours; every share the simulation reports rests on about 125 (2-day) or 50 (5-day) non-overlapping windows.
+
+## D39. Final review: an item as seen on as_of; a re-check that lost a check is not comparable (Claude, 2026-11-14; details in `docs/final-review.md`)
+
+- **`EvidenceItem.visible_on(as_of)`** (`app/schemas.py`). A de-duplicated event keeps the earliest report and lists later re-postings in `sources` /
+  `details.reports` / `details.merged_ids`; PSX's REVOKED / REVISED tag is recorded at fetch time. On an earlier as_of these are removed: reports dated after as_of
+  (the counts and merged ids follow), and the tag before the fetch day. Applied by `build_bundle`, `EvidenceStore.get(id, as_of)` and `SnapshotReader.qual_items`; without
+  an as_of the stored item is returned as frozen. **`EvidenceBundle` also refuses an item that lists a report dated after as_of** (rule 1 now covers nested dates). The
+  rendered context never used these fields, so the four stored runs keep identical context and bundle hashes, and no testkit question bundle changes.
+- **Retry rule (`pipeline.lost_on_recheck`).** A retry is kept only when its re-check is at least as complete as the first check: every check available before is still
+  available, L1 still ran, and L1 answered at least the same share of the claims it was asked about. Otherwise the outcome is "re-check incomplete" and the original
+  is kept. Reason: the composite is a minimum over the available checks, so a check that does not run can only raise it. No threshold was changed.

@@ -124,3 +124,25 @@ def test_a_retry_with_a_lower_composite_is_not_kept(dstore, tmp_path):
     r = run.faithfulness
     assert r.retry.composite_before == 0.5 and r.retry.composite_after == pytest.approx(1 / 3, abs=1e-3)
     assert r.retry.kept == "original" and r.composite == 0.5 and run.final_prediction.confidence == 0.5
+
+
+def test_a_retry_whose_recheck_left_the_retried_claims_unanswered_is_not_kept(dstore, tmp_path):
+    """The second path to H1 (found while checking the fix): the L1 call ran but the model answered only the unchanged claims, so the retried claims counted at
+    L0 alone (0.5 -> 0.8). The answered share fell (4 of 4 -> 2 of 4): not comparable, the original is kept."""
+    run, ctx = plain_run(dstore, tmp_path)
+    new_bull = bull_arg(ctx)
+    new_bull = new_bull.model_copy(update={"claims": [c.model_copy(update={"text": c.text.rstrip(".") + ", suggesting a small edge."}) for c in new_bull.claims]})
+    llm = FakeLLM([support({"B1": "partly", "B2": "unsupported", "R1": "partly", "R2": "partly"}), new_bull, judge_dec(ctx), support({"R9": "partly"})])
+    apply_layer(run, ctx, llm, dsettings(tmp_path), "L1", dstore)
+    r = run.faithfulness
+    assert r.retry.composite_after == 0.8 and r.retry.kept == "original"
+    assert r.retry.outcome.startswith("re-check incomplete: grounding (L1: 2 of 4 claims unanswered)")
+    assert r.composite == 0.5 and run.final_prediction.confidence == 0.5
+
+
+def test_lost_on_recheck_counts_a_lower_answered_share():
+    g = lambda asked, answered: CheckResult(name="grounding", score=0.5, available=True, level="L1", method="mixed", definition="d",   # noqa: E731
+                                            details={"l1_unavailable": None, "l1_asked": asked, "l1_answered": answered})
+    assert lost_on_recheck({"grounding": g(4, 4)}, {"grounding": g(4, 3)}) == ["grounding (L1: 1 of 4 claims unanswered)"]
+    assert lost_on_recheck({"grounding": g(4, 3)}, {"grounding": g(4, 3)}) == []         # no worse than the first check
+    assert lost_on_recheck({"grounding": g(4, 4)}, {"grounding": g(2, 2)}) == []

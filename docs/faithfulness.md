@@ -165,6 +165,8 @@ composite < FAITH_RETRY_THRESHOLD (0.7):  retry ONCE the single failing role wit
       any other check -> the judge.  An agent retry is its first-round case again, then the judge again on the new case (2 calls; rebuttals kept as they were).
       the token guard must afford the retry AND its re-check (else the retry is skipped and the report says so)
       re-check (L1 answers reused for unchanged claims); keep the answer with the higher composite (ties: the retry); a failed retry keeps the original
+      final review (D39): a re-check that lost a check (one available before is not available after, L1 did not run, or L1 answered a smaller share of the claims)
+          is "re-check incomplete" and the original is kept: the composite is a minimum over the available checks, so a missing check would only raise it
       7b: a retried SIDE whose new claims have no inference claim ("no inference, only restated numbers") cannot raise the composite (it is capped at the
           pre-retry value) and is never kept: restating numbers makes grounding trivially perfect, it is not a better case
 still < FAITH_RETRY_THRESHOLD:  confidence = min(confidence, composite)

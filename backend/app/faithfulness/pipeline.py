@@ -189,8 +189,13 @@ def lost_on_recheck(before: dict[str, CheckResult], after: dict[str, CheckResult
     lost = [n for n in CHECK_ORDER if n in before and before[n].available and before[n].score is not None
             and (n not in after or not after[n].available or after[n].score is None)]
     gb, ga = before.get("grounding"), after.get("grounding")
-    if gb is not None and ga is not None and gb.level == "L1" and gb.details.get("l1_unavailable") is None and ga.details.get("l1_unavailable") is not None:
-        lost.append("grounding (L1)")
+    if gb is not None and ga is not None and gb.level == "L1" and gb.details.get("l1_unavailable") is None:
+        if ga.details.get("l1_unavailable") is not None:
+            lost.append("grounding (L1)")
+        else:                                   # the call ran but left claims unanswered: those count at L0 alone, which can only raise their score
+            share = lambda d: (d.get("l1_answered", 0) / d["l1_asked"]) if d.get("l1_asked") else 1.0     # noqa: E731
+            if share(ga.details) < share(gb.details):
+                lost.append(f"grounding (L1: {ga.details.get('l1_asked', 0) - ga.details.get('l1_answered', 0)} of {ga.details.get('l1_asked', 0)} claims unanswered)")
     return lost
 
 
@@ -276,7 +281,7 @@ def apply_layer(run: DebateRun, ctx: DebateContext, llm: LLM | None, settings: S
                         better = composite2 is not None and composite2 >= composite and not silent and not lost
                         outcome = ("not improved: the retried side's claims only restate numbers (no inference claim), so the composite may not rise and the retry is not used"
                                    if silent else
-                                   f"re-check incomplete: {', '.join(lost)} did not run on the re-check, so its composite is not comparable and the original is kept"
+                                   f"re-check incomplete: {', '.join(lost)} did not (fully) run on the re-check, so its composite is not comparable and the original is kept"
                                    if lost else "improved" if composite2 is not None and composite2 > composite
                                    else ("not improved" if composite2 is not None else "re-check unavailable"))
                         retry = RetryRecord(role=role, weakest_check=weakest, feedback=feedback, composite_before=composite, composite_after=composite2,
