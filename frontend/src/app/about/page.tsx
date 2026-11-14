@@ -42,7 +42,7 @@ export default function AboutPage() {
         <CardContent className="space-y-2 text-sm">
           <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
             <li>Every number is dated and has a source. A suggestion for an as-of date only uses data dated on or before it.</li>
-            <li>Return figures are averages of past windows with a 10th to 90th percentile range, after fees. Some picks will lose. Past ranges are not promises.</li>
+            <li>Past ranges (10th to 90th percentile of close-to-close moves) are before fees. Averages that follow a target or a path walk are after fees and come with their own range. Some picks will lose. Past ranges are not promises.</li>
             <li>The faithfulness scores say whether an argument can be checked against its evidence. They do not say it is right.</li>
             <li>Fees, lot size and tick size are defaults that have not been confirmed with a broker. Capital-gains tax is not modelled.</li>
             <li>Dawn items show the headline, a link and a short extract, and name Dawn as the source.</li>

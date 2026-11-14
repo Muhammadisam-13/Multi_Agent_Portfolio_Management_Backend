@@ -101,7 +101,7 @@ function DebateBlock({ a }: { a: Action }) {
       </p>
       {d.contested && (
         <p role="note" className="rounded-lg bg-muted px-3 py-2">
-          <strong>Contested.</strong> The plain debate said {d.plain_direction} and the retry said {d.retried_direction}: two directions, so no buy or sell was made on it.
+          <strong>Contested.</strong> The plain debate said {d.plain_direction} and the retry said {d.retried_direction}: two directions, so the debate did not decide this action.
         </p>
       )}
       {d.template_note && <p className="text-xs text-muted-foreground">{d.template_note}</p>}

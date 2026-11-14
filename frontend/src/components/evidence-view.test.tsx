@@ -45,6 +45,11 @@ describe("evidence item", () => {
     const item: EvidenceItem = { ...dawnItem, text: "News (Dawn business RSS, 2026-11-12): Title - It said petrolâ€¦ [Source: Dawn]", details: { title: "Title" } };
     expect(dawnSnippet(item)).toBe("It said petrol…");
   });
+
+  it("shows no snippet when the feed text is only a link", () => {
+    const item: EvidenceItem = { ...dawnItem, text: "News (Dawn business RSS, 2026-11-12): Title - https://www.dawn.com/news/2043898 [Source: Dawn]", details: { title: "Title" } };
+    expect(dawnSnippet(item)).toBe("");
+  });
 });
 
 const ctx = { as_of: "2026-11-12", snapshot: "snap-1", series: [] };

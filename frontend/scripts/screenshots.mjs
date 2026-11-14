@@ -23,7 +23,17 @@ const stored = runs.find((r) => r.ticker === "OGDC") ?? runs[0];
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const taken = [];
 
+// Runtime check of the banned wording on what is actually on screen (backend text included). Built from fragments so this file does not hold the words.
+const BANNED = [
+  ["guarantee*", new RegExp("guar" + "ant", "i")],
+  ["sure profit", new RegExp("sure[\\s-]+pro" + "fit", "i")],
+  ["risk-free", new RegExp("risk[\\s-]*fr" + "ee", "i")],
+];
+const bannedHits = [];
+
 async function shot(page, name, size, { full = true } = {}) {
+  const text = await page.innerText("body");
+  for (const [label, re] of BANNED) if (re.test(text)) bannedHits.push(`${name}-${size}: "${label}"`);
   const file = path.join(OUT, `${name}-${size}.jpg`);
   await page.screenshot({ path: file, fullPage: full, type: "jpeg", quality: 60 });
   taken.push(path.basename(file));
@@ -166,3 +176,5 @@ for (const [size, viewport] of Object.entries(SIZES)) {
 
 await browser.close();
 console.log(`${taken.length} screenshots in ${OUT}`);
+console.log(`banned-wording check on the rendered text of ${taken.length} screens: ${bannedHits.length ? "HITS " + bannedHits.join("; ") : "no hits"}`);
+if (bannedHits.length) process.exitCode = 1;

@@ -54,7 +54,21 @@ function Positions({ rows, open }: { rows: PaperPosition[]; open: boolean }) {
             <td className={cell}>{pkr(p.value_pkr)}</td>
             <td className={`${cell} ${gainLossClass(p.unrealised_pkr)}`}>{pkr(p.unrealised_pkr)}</td>
             <td className={cell}>{p.stop_price ? price(p.stop_price) : "none"}</td>
-            <td className={cell}>{p.target_price ? price(p.target_price) : "none"}</td>
+            <td className={cell}>
+              {p.target_price ? price(p.target_price) : "none"}
+              {p.target_price && (
+                <span className="block text-xs text-muted-foreground">
+                  A planned exit, not a forecast.{" "}
+                  {p.suggestion_id ? (
+                    <Link href={`/suggestions/${p.suggestion_id}`} className="text-primary hover:underline">
+                      Past average after fees and range
+                    </Link>
+                  ) : (
+                    "Past average after fees: see the suggestion."
+                  )}
+                </span>
+              )}
+            </td>
           </tr>
         ) : (
           <tr key={p.id}>

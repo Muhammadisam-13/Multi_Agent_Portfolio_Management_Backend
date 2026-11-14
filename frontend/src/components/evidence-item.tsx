@@ -28,6 +28,7 @@ export function dawnSnippet(item: EvidenceItem): string {
   body = body.replace(/^News \([^)]*\):\s*/, "").replace(/\s*\[Source:[^\]]*\]\s*$/, "");
   const title = headlineOf(item);
   if (title && body.startsWith(title)) body = body.slice(title.length).replace(/^\s*[-–—:]\s*/, "");
+  if (/^https?:\/\/\S+$/.test(body.trim())) return ""; // some feed entries carry only a link as their text
   return clip(body, 200);
 }
 
@@ -64,7 +65,7 @@ export function EvidenceItemView({ item }: { item: EvidenceItem }) {
             ) : (
               <p className="font-medium">{headline}</p>
             ))}
-          <p className="text-muted-foreground">{dawnSnippet(item)}</p>
+          {dawnSnippet(item) && <p className="text-muted-foreground">{dawnSnippet(item)}</p>}
           <p className="text-xs text-muted-foreground">Source: Dawn</p>
         </div>
       ) : (

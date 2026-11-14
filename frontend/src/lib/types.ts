@@ -259,6 +259,7 @@ export type OutcomeSummary = {
 
 export type PaperPosition = {
   id: number;
+  suggestion_id?: string | null;
   ticker: string;
   quantity: number;
   avg_price: number;
