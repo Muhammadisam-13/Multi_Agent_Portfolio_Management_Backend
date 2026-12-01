@@ -1,4 +1,4 @@
-"""Mizan -> FaithfulTrader bridge (FYP integration, docs/decisions.md D39).
+"""Mizan -> FaithfulTrader bridge (FYP integration, docs/decisions.md D40).
 
 Mizan's retrieval layer (`mizan/` at the repo root, Isam) stores evidence as frozen dataclasses with a free-text `type`; FaithfulTrader
 (`trader/backend/app`, Shahzeb) uses Pydantic items with a fixed `kind`, a `market` and numeric fields. This module converts one into the

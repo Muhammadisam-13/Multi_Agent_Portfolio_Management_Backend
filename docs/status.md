@@ -1,4 +1,14 @@
-# Status (as of 2026-10-15, the day before the FYP-1 mid on 2026-10-16)
+# Status
+
+## Update 2026-12-01: FaithfulTrader integrated on branch `claude/project-thread-5s7d6l` (D19)
+- `trader/` holds FaithfulTrader (debate, faithfulness layer L0 to L2, portfolio builder, testkit, Next.js UI) with its history; a bridge lets
+  it run on Mizan snapshots and use Mizan's BM25. Guide and limits: `docs/integration.md`.
+- **Checked with fakes only:** Mizan `pytest` 448 passed, 2 skipped; `trader/backend` `pytest` 1,055 passed, 6 skipped. Both APIs started once
+  with uvicorn on a synthetic snapshot.
+- **Not done:** no real model run (Qwen3-8B on the lab GPU is still unmeasured), no run on real snapshot data, duplicate code in `trader/`
+  not merged, branch not merged into `main`.
+
+# Older status (as of 2026-10-15, the day before the FYP-1 mid on 2026-10-16)
 
 Written by Claude Code from the repository and test runs on 2026-10-15; Isam to correct anything that is out of date.
 Nothing here is marked done unless it exists in the repo and is tested. Scope: `docs/mid-and-next-plan.md` (decision D6).

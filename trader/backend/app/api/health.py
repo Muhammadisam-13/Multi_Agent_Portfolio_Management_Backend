@@ -29,7 +29,7 @@ class HealthResponse(BaseModel):
 def health(request: Request, settings: Settings = Depends(get_settings)) -> HealthResponse:
     name = as_of = None
     try:
-        if settings.evidence_source == "mizan":          # D39: the debate reads a Mizan snapshot through the bridge
+        if settings.evidence_source == "mizan":          # D40: the debate reads a Mizan snapshot through the bridge
             from app.api.evidence import get_evidence_store
             store = get_evidence_store(request, settings)
             name, as_of = store.snapshot_name, store.latest_date()

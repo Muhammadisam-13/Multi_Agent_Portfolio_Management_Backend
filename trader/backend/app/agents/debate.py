@@ -136,7 +136,7 @@ def build_debate_context(store: EvidenceStore, ticker: str, as_of: date | None, 
         raise DebateInputError(f"{ticker} has no price data on or before {as_of} in snapshot {store.snapshot_name}")
     tokenizer = None
     if settings.debate_question_ranker != "plain":
-        from app.bridge.mizan import question_tokenizer                 # D39: Mizan's normalised BM25 words, only when configured
+        from app.bridge.mizan import question_tokenizer                 # D40: Mizan's normalised BM25 words, only when configured
         tokenizer = question_tokenizer(settings)
     sel = select_context(bundle, settings.debate_context_budget, question, settings.context_chars_per_token, horizon_days, tokenizer=tokenizer)
     return DebateContext(ticker, as_of, horizon_days, question, bundle, sel,

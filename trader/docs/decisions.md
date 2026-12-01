@@ -441,3 +441,17 @@ snapshot manifests were written under the old single entry and were not rebuilt 
 - **Retry rule (`pipeline.lost_on_recheck`).** A retry is kept only when its re-check is at least as complete as the first check: every check available before is still
   available, L1 still ran, and L1 answered at least the same share of the claims it was asked about. Otherwise the outcome is "re-check incomplete" and the original
   is kept. Reason: the composite is a minimum over the available checks, so a check that does not run can only raise it. No threshold was changed.
+
+
+## D40. FaithfulTrader now lives inside the Mizan backend repo, and reads Mizan snapshots through a bridge (Shahzeb, Isam agreed; 2026-12-01)
+- **Decision:** this repo was added to `Muhammadisam-13/Multi_Agent_Portfolio_Management_Backend` under `trader/` by `git subtree add` (history kept) for
+  the FYP. `app/bridge/mizan.py` converts Mizan items (`type`, dataclass) into ours (`kind`, Pydantic) without changing either side:
+  ids, tickers, sources, dates and texts kept; the Mizan type kept in `details["mizan_type"]`; OHLCV read from Mizan's price text; indicator and
+  base-rate items computed by our own code from those closes; an empty signal store (Mizan has no cards); an unknown Mizan type is refused.
+- **Settings (defaults keep the old behaviour):** `EVIDENCE_SOURCE` faithful | mizan; `MIZAN_ROOT` (empty = the folder above `trader/`);
+  `MIZAN_SNAPSHOTS_DIR` (empty = `<MIZAN_ROOT>/data/snapshots`); `MIZAN_SNAPSHOT_NAME` (empty = newest); `DEBATE_QUESTION_RANKER` plain |
+  mizan_normalized (Mizan's stemmed BM25 with finance abbreviations, its D15; `select_context` takes an optional tokenizer).
+- **Why:** the FYP promises the debate and faithfulness evaluation on the team's retrieval layer and a local model; the debate can now cite the
+  same evidence ids the Mizan API serves to the Flutter app.
+- **Checked with fakes only:** 22 new tests (`tests/test_bridge_mizan.py`, `tests/test_integration_smoke.py`); full suite 1,055 passed, 6 skipped.
+  Not run on a real model or on a real Mizan snapshot. The Mizan side records this as its D19 (`docs/integration.md` at the repo root).

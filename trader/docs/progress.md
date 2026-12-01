@@ -2,6 +2,13 @@
 
 ## Handoff
 
+- **FYP integration (2026-12-01, D40), on branch `claude/project-thread-5s7d6l` of the Mizan backend repo.** This repo is now `trader/` inside
+  it. Done: the Mizan bridge (`app/bridge/mizan.py`), settings `EVIDENCE_SOURCE`, `MIZAN_ROOT`, `MIZAN_SNAPSHOTS_DIR`, `MIZAN_SNAPSHOT_NAME`,
+  `DEBATE_QUESTION_RANKER`, the API reading a Mizan snapshot, tests `tests/test_bridge_mizan.py` and `tests/test_integration_smoke.py`.
+  Checked: `python -m pytest` in `trader/backend`: 1,055 passed, 6 skipped. Not done: a real Qwen3-8B run on the lab GPU through Ollama; a
+  run on the real `demo-v3` snapshot. Run guide: `../docs/integration.md` (repo root). **Exact next step:** on the lab box, run one debate
+  with `EVIDENCE_SOURCE=mizan LLM_PROVIDER=ollama LLM_MODEL=qwen3:8b` and record tokens, seconds and whether the prompts fit the context.
+
 - **Final review (2026-11-14), done; read `docs/final-review.md` first.** No feature was added.
   - **Two bugs fixed,** each with tests that fail without the fix:
     - (H1) a faithfulness retry whose re-check lost a check (L1 call failed, or an L2 check did not run) was kept as "improved" and skipped the confidence cut. Now the original is kept (`lost_on_recheck`).

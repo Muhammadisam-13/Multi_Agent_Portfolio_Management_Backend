@@ -1,4 +1,4 @@
-"""Mizan -> FaithfulTrader bridge (D39): conversion, no look-ahead, ticker isolation, MACRO items, stable ids, derived items, Mizan's BM25 in the
+"""Mizan -> FaithfulTrader bridge (D40): conversion, no look-ahead, ticker isolation, MACRO items, stable ids, derived items, Mizan's BM25 in the
 debate's context selection, and a debate plus the faithfulness layer run on a Mizan snapshot with a scripted fake model (no network)."""
 
 import json

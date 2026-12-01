@@ -160,7 +160,7 @@ def evidence(evidence_id: str, as_of: date | None = None, store: EvidenceStore =
 
 
 def _mizan_store(request: Request, settings: Settings) -> EvidenceStore:
-    """EVIDENCE_SOURCE=mizan (D39): the store is built from a verified Mizan snapshot through app/bridge/mizan.py, cached per snapshot file."""
+    """EVIDENCE_SOURCE=mizan (D40): the store is built from a verified Mizan snapshot through app/bridge/mizan.py, cached per snapshot file."""
     from app.bridge.mizan import BridgeError, load_mizan_store, mizan_snapshot_folder
     try:
         folder = mizan_snapshot_folder(settings)

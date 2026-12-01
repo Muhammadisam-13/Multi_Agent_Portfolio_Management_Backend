@@ -1,4 +1,4 @@
-"""Smoke test of the integrated backend (D39): Isam's Mizan API (`api/` at the repo root) and the FaithfulTrader API (`trader/backend/app`)
+"""Smoke test of the integrated backend (D40): Isam's Mizan API (`api/` at the repo root) and the FaithfulTrader API (`trader/backend/app`)
 both start on the SAME Mizan snapshot with fake models, and the routes the apps use answer: /health on both, Mizan's POST /ask, a debate with the
 faithfulness layer, and GET /debate/{id}/faithfulness. No network, no GPU; the scripted fakes stand in for Qwen3-8B on Ollama."""
 

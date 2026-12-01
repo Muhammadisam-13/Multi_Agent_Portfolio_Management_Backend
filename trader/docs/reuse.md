@@ -1,5 +1,10 @@
 # Reuse map
 
+**Update 2026-12-01 (D40):** this repo now sits inside the source repo itself, under `trader/`. Nothing below was re-copied; instead
+`app/bridge/mizan.py` imports the repo root's `mizan/` package directly (`mizan.retrieval.store.SnapshotStore`, `mizan.retrieval.lexical`,
+`mizan.schemas`) to read Mizan snapshots and rank with Mizan's BM25. The copies listed below stay as they are; merging them back into one
+copy is planned after the FYP demo.
+
 What we will copy from the teammate's backend (`../Multi_Agent_Portfolio_Management_Backend`, package `mizan/`) and
 what we only take ideas from in our earlier Flutter app (`../Multi-Agent-Portfolio-Management`). **Copied so far (Prompt 2):**
 `llm/ollama.py` and `llm/selftest.py` (adapted; commit `ac2b73f` of the source repo), with the cases of `test_llm_chat.py`. **Prompt 3:** `fetcher/{errors,client,cache,base,dps_session}.py`, `data/{prices,tickers,snapshot,build_snapshot}.py` and their tests (rows below). **Prompt 5 (2026-11-13):** `retrieval/{bundle,store,context,bm25}.py` and their tests (rows below). **Prompt 4a (2026-11-12):** `fetcher/announcements.py`, `fetcher/results_table.py`, `data/pdf_extract.py`, `data/reports.py` and their tests; `dps_session.py` was already copied in Prompt 3. The prompt numbers below are provisional until the prompt list is fixed;

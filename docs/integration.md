@@ -1,0 +1,84 @@
+# Integrated backend: Mizan retrieval + FaithfulTrader debate and faithfulness
+
+Written 2026-12-01 on branch `claude/project-thread-5s7d6l` (decision D19). Everything here was checked with fake models only:
+**no real model, no GPU, and no real snapshot data were used.**
+
+## What is where
+
+| Part | Folder | Owner | What it does |
+|---|---|---|---|
+| Retrieval layer | `mizan/` | Isam | PSX fetchers, snapshots with manifests, as-of bundles (no look-ahead, ticker isolation), normalised BM25, context selector, `ask()` |
+| Mizan API | `api/` (port 8000) | Isam, Shahzeb (`/model/test`, `/ask`) | `/health`, `/tickers`, bundles, evidence, prices, `/model/health`, `/model/test`, `POST /ask` |
+| FaithfulTrader | `trader/` | Shahzeb (earlier work, brought in with its 58 commits by `git subtree add`) | bull / bear / judge debate, the faithfulness layer (grounding, flip scoring, cross-agent alignment, decision consistency; levels L0 to L2), portfolio builder, paper trading, outcome tracker, testkit, Next.js UI |
+| The bridge | `trader/backend/app/bridge/mizan.py` | new | Mizan items and snapshots into FaithfulTrader's evidence store; Mizan's normalised BM25 for debate questions |
+
+FaithfulTrader was built from this repo's code (its `docs/reuse.md` lists every file it copied, with the source commit `ac2b73f`). Its data
+contract is a superset of `mizan/schemas.py`: Pydantic instead of dataclasses, a fixed `kind` instead of the free `type`, plus `market`,
+`value`, `values` and optional qualitative fields. The bridge converts in both directions without changing either side's code:
+
+- ids, tickers, sources, dates and texts are kept exactly, so an id cited in a debate is the id `GET /evidence/{id}` on the Mizan API serves;
+- `type` -> `kind`: price -> price; announcement -> announcement; financial_results, report_section, presentation_section -> filing;
+  fundamentals -> fundamental; news -> news; policy_rate, inflation, exchange_rate, macro -> macro (MACRO ticker). Any other type is refused
+  with a readable error (add it to `TYPE_TO_KIND` on purpose);
+- open, high, low, close and volume are read from Mizan's price text, and FaithfulTrader's own code computes the indicator and base-rate
+  items from those closes (each item for a day uses closes up to that day only; a test cuts the snapshot and compares);
+- Mizan has no signal cards, so the store gets an empty signal store; the debate works without cards;
+- SBP macro items, when Mizan's loader produces them, need no extra work: their types already map to `macro`.
+
+Both repos' hard rules still hold: FaithfulTrader's `EvidenceBundle` refuses a later-dated item or another ticker's item, and the API never
+fetches live.
+
+## Run both APIs (PowerShell, from the repo root)
+
+One-time set-up, two virtual environments (the two apps pin different FastAPI and Pydantic versions):
+
+```powershell
+python -m venv venv;        .\venv\Scripts\Activate.ps1;  pip install -r requirements.txt;  deactivate
+python -m venv trader\.venv; .\trader\.venv\Scripts\Activate.ps1; pip install -r trader\backend\requirements.txt; deactivate
+```
+
+Copy `.env.example` to `.env` and set the values (or set them in the shell). Then, in two terminals:
+
+```powershell
+# terminal 1: Mizan API, port 8000 (Flutter: --dart-define=MIZAN_API_URL=http://localhost:8000)
+.\venv\Scripts\Activate.ps1
+$env:MIZAN_SNAPSHOT="demo-v3"; $env:MIZAN_OLLAMA_MODEL="qwen3:8b"
+uvicorn api.main:app --host 0.0.0.0 --port 8000
+
+# terminal 2: FaithfulTrader API on the same Mizan snapshot, port 8001 (Flutter: --dart-define=MIZAN_DEBATE_URL=http://localhost:8001)
+.\trader\.venv\Scripts\Activate.ps1; cd trader\backend
+$env:EVIDENCE_SOURCE="mizan"; $env:MIZAN_SNAPSHOT_NAME="demo-v3"; $env:DEBATE_QUESTION_RANKER="mizan_normalized"
+$env:LLM_PROVIDER="ollama"; $env:LLM_MODEL="qwen3:8b"; $env:OLLAMA_URL="http://<gpu-box>:11434"; $env:LLM_TIMEOUT_S="180"
+uvicorn app.main:app --host 0.0.0.0 --port 8001
+```
+
+With `LLM_PROVIDER=fake` the FaithfulTrader API starts and serves evidence, and `POST /debate` answers 503 saying what to set. The
+snapshot `demo-v3` must be present locally (`data/snapshots/demo-v3/items.jsonl`, from the team's demo-data zip, D17): it is not in git.
+
+FaithfulTrader can still run on its own snapshots (`EVIDENCE_SOURCE=faithful`, the default, with `trader/data/snapshots/...` on Shahzeb's
+PC) and its Next.js UI still works against port 8001 (`trader/frontend`, `NEXT_PUBLIC_API_URL=http://localhost:8001`).
+
+## Tests (no network, no GPU)
+
+```powershell
+.\venv\Scripts\Activate.ps1; python -m pytest; deactivate                                # Mizan: 448 passed, 2 skipped (live-model tests)
+.\trader\.venv\Scripts\Activate.ps1; cd trader\backend; python -m pytest; cd ..\..          # FaithfulTrader + bridge: 1055 passed, 6 skipped
+```
+
+The six skipped FaithfulTrader tests need its real snapshots, which are git-ignored. New tests: `trader/backend/tests/test_bridge_mizan.py`
+(17: conversion, every type, look-ahead, isolation, MACRO, stable ids, derived items use earlier closes only, tampered snapshot refused,
+Mizan BM25 ranking, a debate and the L0 faithfulness layer on a Mizan snapshot) and `test_integration_smoke.py` (5: both apps start on one
+Mizan snapshot with fake models; `/health` on both, Mizan `POST /ask`, a bundle, `POST /debate` with the faithfulness layer and
+`GET /debate/{id}/faithfulness`, and a readable 503 for a missing snapshot). Both apps were also started once with uvicorn on a synthetic
+snapshot (2026-12-01): `/health` on both and a FaithfulTrader bundle answered; `/debate` and `/ask` answered with their readable "set the model" and
+"Ollama not reachable" errors, as expected without a model.
+
+## Not done or not verified
+
+- **No real model run.** The debate on Qwen3-8B through Ollama, its token counts, timing and whether the prompts fit its context are unknown.
+  FaithfulTrader's debate prompts were sized for Groq's `gpt-oss-120b`; measure on the lab GPU before the demo.
+- **No real data.** All tests use synthetic snapshots; `demo-v3` and FaithfulTrader's `psx-full-2026-11` are only on team laptops.
+- **Duplicated code stays.** FaithfulTrader keeps its own copies of the fetcher, Ollama client and BM25 (copied from `mizan/` in November).
+  Merging them into one is planned after the demo; nothing was deleted.
+- **Two APIs, two ports.** Mounting FaithfulTrader's routers inside `api/main.py` was not done: the two apps pin different FastAPI and
+  Pydantic versions, so one process would mean upgrading Mizan's pins first.

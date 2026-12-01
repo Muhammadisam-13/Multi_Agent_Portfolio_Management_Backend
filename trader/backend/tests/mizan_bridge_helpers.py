@@ -1,4 +1,4 @@
-"""A small synthetic Mizan snapshot for the bridge tests (D39), written with Mizan's own code (prices_to_items, write_snapshot).
+"""A small synthetic Mizan snapshot for the bridge tests (D40), written with Mizan's own code (prices_to_items, write_snapshot).
 
 OGDC and HBL get 300 business days of prices in Mizan's exact price text, plus announcements, a results row, report passages and MACRO
 policy-rate and inflation items. One OGDC announcement and one MACRO item are dated after LAST_PRICE, so look-ahead can be tested."""

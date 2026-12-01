@@ -30,7 +30,7 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "FEE_SALES_TAX_ON_COMMISSION_PCT": "15.0", "FEE_EXCHANGE_CLEARING_PCT": "0.02", "FEE_CVT_PCT": "0.02",
                        "SIM_DRAWS": "10000", "SIM_BLOCK_DAYS": "5", "SIM_SEED": "20261114", "HISTORY_LOOKBACK_DAYS": "250",
                        "TARGET_UNLIKELY_SHARE": "0.3", "SUGGEST_STORED_ONLY": "false", "SUGGEST_ACCEPT_OLDER_TEMPLATES": "false",
-                       # Mizan bridge (D39)
+                       # Mizan bridge (D40)
                        "EVIDENCE_SOURCE": "faithful", "DEBATE_QUESTION_RANKER": "plain"}
 
 

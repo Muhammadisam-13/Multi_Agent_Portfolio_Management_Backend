@@ -153,7 +153,7 @@ def _order(bundle_items, question: str | None, tokenizer=None) -> tuple[list[tup
         scores = {}
     elif tokenizer is None:
         scores = search.scores(qual, question)
-    else:                                                                       # e.g. Mizan's normalised tokenizer (app/bridge/mizan.py, D39)
+    else:                                                                       # e.g. Mizan's normalised tokenizer (app/bridge/mizan.py, D40)
         scores = search.scores(qual, question, tokenizer=tokenizer)
 
     def key(item: EvidenceItem):
