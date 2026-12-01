@@ -29,8 +29,13 @@ class HealthResponse(BaseModel):
 def health(request: Request, settings: Settings = Depends(get_settings)) -> HealthResponse:
     name = as_of = None
     try:
-        reader = get_reader(request, settings)
-        name, as_of = reader.name, reader.latest_date()
+        if settings.evidence_source == "mizan":          # D39: the debate reads a Mizan snapshot through the bridge
+            from app.api.evidence import get_evidence_store
+            store = get_evidence_store(request, settings)
+            name, as_of = store.snapshot_name, store.latest_date()
+        else:
+            reader = get_reader(request, settings)
+            name, as_of = reader.name, reader.latest_date()
     except HTTPException:
         pass                                    # no usable snapshot: the backend is still up
     return HealthResponse(status="ok", version=__version__, llm_provider=settings.llm_provider, live_fetch=settings.live_fetch,

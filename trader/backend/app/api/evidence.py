@@ -29,6 +29,8 @@ NOTE = ("Every item is dated on or before as_of and carries its source. Signal c
 
 
 def get_evidence_store(request: Request, settings: Settings = Depends(get_settings)) -> EvidenceStore:
+    if settings.evidence_source == "mizan":
+        return _mizan_store(request, settings)
     try:
         snap = resolve_snapshot_folder(settings.snapshot_name, settings.data_dir / "snapshots")
         sig = resolve_store(settings.signals_store, settings.data_dir / "cache" / "signals")
@@ -155,3 +157,18 @@ def evidence(evidence_id: str, as_of: date | None = None, store: EvidenceStore =
             f"built for as_of {as_of or 'its own date'}: expected moves, decay and sources of a card depend on the date it is read for")
     return EvidenceOut(id=item.id, as_of=as_of, as_of_note=note, snapshot=store.snapshot_name, signal_store=store.signals.name,
                        attribution=attribution_for(item), warning=AI_WARNING, item=item)
+
+
+def _mizan_store(request: Request, settings: Settings) -> EvidenceStore:
+    """EVIDENCE_SOURCE=mizan (D39): the store is built from a verified Mizan snapshot through app/bridge/mizan.py, cached per snapshot file."""
+    from app.bridge.mizan import BridgeError, load_mizan_store, mizan_snapshot_folder
+    try:
+        folder = mizan_snapshot_folder(settings)
+        key = ("mizan", folder, (folder / "manifest.json").stat().st_mtime_ns, settings.bundle_window_days)
+        cache = request.app.state.evidence_cache
+        if cache.get("key") != key:
+            cache.clear()
+            cache.update(key=key, store=load_mizan_store(settings))
+        return cache["store"]
+    except (BridgeError, OSError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
