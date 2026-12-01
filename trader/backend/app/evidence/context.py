@@ -147,8 +147,14 @@ class ContextSelection:
         return dict(sorted(out.items()))
 
 
-def _order(bundle_items, question: str | None) -> tuple[list[tuple[int, EvidenceItem]], dict[str, float]]:
-    scores = search.scores([i for i in bundle_items if group_of(i) == 5], question) if question else {}
+def _order(bundle_items, question: str | None, tokenizer=None) -> tuple[list[tuple[int, EvidenceItem]], dict[str, float]]:
+    qual = [i for i in bundle_items if group_of(i) == 5]
+    if not question:
+        scores = {}
+    elif tokenizer is None:
+        scores = search.scores(qual, question)
+    else:                                                                       # e.g. Mizan's normalised tokenizer (app/bridge/mizan.py, D39)
+        scores = search.scores(qual, question, tokenizer=tokenizer)
 
     def key(item: EvidenceItem):
         g = group_of(item)
@@ -168,14 +174,14 @@ def _order(bundle_items, question: str | None) -> tuple[list[tuple[int, Evidence
 
 
 def select_context(bundle: EvidenceBundle, budget_tokens: int = 3500, question: str | None = None,
-                   chars_per_token: float = 3.0, horizon_days: int | None = None) -> ContextSelection:
+                   chars_per_token: float = 3.0, horizon_days: int | None = None, tokenizer=None) -> ContextSelection:
     """Items of `bundle` under `budget_tokens`, in priority order (module docstring); used tokens and every dropped item are reported.
 
     With `horizon_days`, the base rates of the other horizons are left out (and reported as dropped): a debate about 2 days must not
-    take its range from the 5-day distribution."""
+    take its range from the 5-day distribution. `tokenizer` (default: plain words) ranks the qualitative items against the question."""
     if budget_tokens < 0:
         raise ValueError("budget_tokens must not be negative")
-    ordered, scores = _order(bundle.items, question.strip() if question else None)
+    ordered, scores = _order(bundle.items, question.strip() if question else None, tokenizer)
     chosen: list[Selected] = []
     dropped: list[Dropped] = []
     used = 0
