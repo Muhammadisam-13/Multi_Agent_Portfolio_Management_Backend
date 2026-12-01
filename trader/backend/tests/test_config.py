@@ -29,7 +29,9 @@ NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:1
                        "LOT_SIZE_PSX": "1", "TICK_SIZE_PKR": "0.01", "FEE_BROKER_PCT": "0.15", "FEE_BROKER_MIN_PER_SHARE_PKR": "0.03",
                        "FEE_SALES_TAX_ON_COMMISSION_PCT": "15.0", "FEE_EXCHANGE_CLEARING_PCT": "0.02", "FEE_CVT_PCT": "0.02",
                        "SIM_DRAWS": "10000", "SIM_BLOCK_DAYS": "5", "SIM_SEED": "20261114", "HISTORY_LOOKBACK_DAYS": "250",
-                       "TARGET_UNLIKELY_SHARE": "0.3", "SUGGEST_STORED_ONLY": "false", "SUGGEST_ACCEPT_OLDER_TEMPLATES": "false"}
+                       "TARGET_UNLIKELY_SHARE": "0.3", "SUGGEST_STORED_ONLY": "false", "SUGGEST_ACCEPT_OLDER_TEMPLATES": "false",
+                       # Mizan bridge (D39)
+                       "EVIDENCE_SOURCE": "faithful", "DEBATE_QUESTION_RANKER": "plain"}
 
 
 def read_example() -> dict[str, str]:

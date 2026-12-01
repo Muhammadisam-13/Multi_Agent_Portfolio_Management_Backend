@@ -115,6 +115,23 @@ class Settings(BaseSettings):
     debate_rounds: int = Field(1, ge=1, le=2)            # 1 = bull and bear once, then the judge; 2 adds one rebuttal round (more tokens)
     debate_max_output_tokens: int = Field(4000, ge=1)    # answer size asked of the model in a debate (a reasoning model thinks first: gpt-oss-120b needed about 3,500 for a judge answer)
 
+    # --- Mizan bridge (FYP integration, D39): read Isam's Mizan snapshots and use Mizan's normalised BM25; defaults keep FaithfulTrader unchanged ---
+    evidence_source: Literal["faithful", "mizan"] = "faithful"   # where the evidence store comes from: our snapshot (default) or a Mizan snapshot
+    mizan_root: Path = REPO_ROOT.parent                  # the Mizan backend repo root (holds mizan/ and data/snapshots/); trader/ sits inside it
+    mizan_snapshots_dir: Path | None = None              # where Mizan snapshots live; empty = <mizan_root>/data/snapshots
+    mizan_snapshot_name: str = ""                        # Mizan snapshot in that folder; empty = the newest one
+    debate_question_ranker: Literal["plain", "mizan_normalized"] = "plain"   # how a debate question ranks qualitative items: our plain BM25 or Mizan's stemmed BM25 (D15 there)
+
+    @field_validator("mizan_root", mode="before")
+    @classmethod
+    def _mizan_root_default(cls, v: object) -> object:
+        return REPO_ROOT.parent if v is None or (isinstance(v, str) and not v.strip()) else v     # MIZAN_ROOT= (empty) keeps the default
+
+    @field_validator("mizan_snapshots_dir", mode="before")
+    @classmethod
+    def _mizan_snapshots_default(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v                           # empty = <mizan_root>/data/snapshots
+
     # --- storage and web ---
     database_url: str = ""                               # empty = SQLite file data/faithful_trader.db (git-ignored); runs of the debate are stored there
     data_dir: Path = REPO_ROOT / "data"
