@@ -3,6 +3,7 @@
 ## Handoff
 
 - **FYP integration (2026-12-01, D40), on branch `claude/project-thread-5s7d6l` of the Mizan backend repo.** This repo is now `trader/` inside
+- **Flutter recordings (2026-12-01):** `backend/tests/record_flutter_samples.py` writes real `POST /debate` and `GET /debate/{id}/faithfulness` replies (scripted FakeLLM, synthetic Mizan snapshot) that the Flutter app's tests read. The Flutter web app needs its origin in `CORS_ORIGINS` (default is port 3000 only).
   it. Done: the Mizan bridge (`app/bridge/mizan.py`), settings `EVIDENCE_SOURCE`, `MIZAN_ROOT`, `MIZAN_SNAPSHOTS_DIR`, `MIZAN_SNAPSHOT_NAME`,
   `DEBATE_QUESTION_RANKER`, the API reading a Mizan snapshot, tests `tests/test_bridge_mizan.py` and `tests/test_integration_smoke.py`.
   Checked: `python -m pytest` in `trader/backend`: 1,055 passed, 6 skipped. Not done: a real Qwen3-8B run on the lab GPU through Ollama; a

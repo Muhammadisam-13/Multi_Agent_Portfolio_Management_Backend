@@ -49,8 +49,14 @@ uvicorn api.main:app --host 0.0.0.0 --port 8000
 .\trader\.venv\Scripts\Activate.ps1; cd trader\backend
 $env:EVIDENCE_SOURCE="mizan"; $env:MIZAN_SNAPSHOT_NAME="demo-v3"; $env:DEBATE_QUESTION_RANKER="mizan_normalized"
 $env:LLM_PROVIDER="ollama"; $env:LLM_MODEL="qwen3:8b"; $env:OLLAMA_URL="http://<gpu-box>:11434"; $env:LLM_TIMEOUT_S="180"
+$env:CORS_ORIGINS='["http://localhost:3000","http://localhost:5000"]'   # the Flutter web app's origin (see below)
 uvicorn app.main:app --host 0.0.0.0 --port 8001
 ```
+
+The Flutter app reaches both: `flutter run -d chrome --web-port 5000 --dart-define=MIZAN_API_URL=http://localhost:8000
+--dart-define=MIZAN_DEBATE_URL=http://localhost:8001` (Flutter repo, plan step 10, its D14). The Mizan API already allows any
+`localhost` port; the FaithfulTrader API only allows the origins in `CORS_ORIGINS` (default: the Next.js UI on port 3000), so
+without the line above the browser blocks every debate call and the app says "Backend not reachable".
 
 With `LLM_PROVIDER=fake` the FaithfulTrader API starts and serves evidence, and `POST /debate` answers 503 saying what to set. The
 snapshot `demo-v3` must be present locally (`data/snapshots/demo-v3/items.jsonl`, from the team's demo-data zip, D17): it is not in git.
@@ -73,8 +79,19 @@ Mizan snapshot with fake models; `/health` on both, Mizan `POST /ask`, a bundle,
 snapshot (2026-12-01): `/health` on both and a FaithfulTrader bundle answered; `/debate` and `/ask` answered with their readable "set the model" and
 "Ollama not reachable" errors, as expected without a model.
 
+## Checked in a browser (2026-12-01, fake model, synthetic snapshot)
+
+The Flutter web build (`flutter build web --release` with both URLs) was opened in headless Chromium against both APIs
+started with uvicorn on a synthetic Mizan snapshot, the FaithfulTrader API with a scripted fake model and `CORS_ORIGINS`
+including `http://localhost:5000`. The Agents page showed the Mizan API as reachable with its ticker list, and a debate for
+OGDC as of 2026-10-09 went through the browser to `POST /debate` and back: AI warning, plain prediction (down) and final
+prediction (hold), the four faithfulness checks (flip "not run at L1"), the issues, both sides' claims with evidence ids and
+verdicts, the judge and the run details all rendered. The fake model ran out of scripted replies for the judge retry, and the
+page showed that failure as text. Recorded replies for the Flutter tests come from `trader/backend/tests/record_flutter_samples.py`.
+
 ## Not done or not verified
 
+- **CORS default.** FaithfulTrader's default `CORS_ORIGINS` is the Next.js UI only; the Flutter web origin must be added (above).
 - **No real model run.** The debate on Qwen3-8B through Ollama, its token counts, timing and whether the prompts fit its context are unknown.
   FaithfulTrader's debate prompts were sized for Groq's `gpt-oss-120b`; measure on the lab GPU before the demo.
 - **No real data.** All tests use synthetic snapshots; `demo-v3` and FaithfulTrader's `psx-full-2026-11` are only on team laptops.
