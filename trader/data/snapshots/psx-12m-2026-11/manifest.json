@@ -1,0 +1,224 @@
+{
+  "created_utc": "2026-11-11T17:59:24+00:00",
+  "item_count": 14139,
+  "items_by_ticker": {
+    "AKBL": 496,
+    "ATRL": 496,
+    "BAFL": 496,
+    "DGKC": 496,
+    "EFERT": 496,
+    "ENGROH": 496,
+    "FATIMA": 496,
+    "FCCL": 496,
+    "FFC": 496,
+    "HBL": 496,
+    "HUBC": 496,
+    "LUCK": 496,
+    "MACRO": 1739,
+    "MARI": 496,
+    "MCB": 496,
+    "MEBL": 496,
+    "MLCF": 496,
+    "NBP": 496,
+    "OGDC": 496,
+    "POL": 496,
+    "PPL": 496,
+    "PSO": 496,
+    "SNGP": 496,
+    "SYS": 496,
+    "TRG": 496,
+    "UBL": 496
+  },
+  "items_by_kind": {
+    "indicator": 6200,
+    "macro": 1739,
+    "price": 6200
+  },
+  "date_range": [
+    "2025-11-12",
+    "2026-11-11"
+  ],
+  "items_sha256": "5b136d57cb0a62ed7851d9aaf230ef61e7cf677f4008c994062460caadae4d5d",
+  "raw_sha256": {
+    "prices/AKBL.csv": "6fa82490ba467c7b612bb4ccc1726f43e3b80ef1c6b4446fec7c63050ea8dee6",
+    "prices/ATRL.csv": "14bdd5d08c7389261d306ce99156f3083ada138a41e437a882105804d81a32cf",
+    "prices/BAFL.csv": "e784589c8d0612cb137706f3604990c936f569eefe3839f7e35152e85dd37e85",
+    "prices/BKTI.csv": "f19c42c610678be3482f874d64ce1686f8cf5aab38e3e8f09523dd4a2b8da0ab",
+    "prices/DGKC.csv": "bce48f6fd94f307427432c877297bf37389dc219fed1219db211a056e9708044",
+    "prices/EFERT.csv": "4048964ccd5cfa0b97c4cba595cc61abf623a67652dca37dde9e87bbb5e22013",
+    "prices/ENGROH.csv": "614bf5c4fc9aa8df8920ece1a71deadbd7f1fc92c34a71238b9b6e76b6000531",
+    "prices/FATIMA.csv": "119a79456c83b53ca97c39847a5c47151964bb093fc148369f78d2162a59dbe6",
+    "prices/FCCL.csv": "3e92bcc32fddd81a3f5ee25cccba180eb365113f5abd581df85a6165c51ed759",
+    "prices/FFC.csv": "d8ebd31e7c5e85ef3ad0b2f6bdda0cb3208def2a609df6a6932e20fc03aa12d8",
+    "prices/HBL.csv": "6865b88da1231b9954bc1e26ccafc4fbf21a5d829ba4939b875957dd994988fc",
+    "prices/HUBC.csv": "2560a4cc553f2485ff33f35f4e453f726b2630fe0e3b0ba5b9674d849a1ec3db",
+    "prices/KSE100.csv": "4ee0aa1d37baa12f6eb80ebb3fb91a5ffd57c22a7eb3b90d2efd972e9872463a",
+    "prices/LUCK.csv": "0b7da606324aebe1b4b0e2a719a06e12c2fa24d0cd73ad19361189433bd43748",
+    "prices/MARI.csv": "18c8c3641cc6dbec5af804912af7ed9e119018f4257b8eaba81f9db540f50d4a",
+    "prices/MCB.csv": "c18eb51f3422c82ef14dd8e33e2f88bef7bafea2d7b37dd6478b3855dc3dd461",
+    "prices/MEBL.csv": "3d9841123fe08ba821800668eff84d4700b93ff629a353bdb703bb84ca6c1332",
+    "prices/MLCF.csv": "06e2acff7f3be0abd58303aa47c525677f29fa0b4b99ac3495beacb8af0cfa71",
+    "prices/NBP.csv": "75a6c2d49b9e62dac90717e9df10b7c530a10093e72b26858d01fbb6735290df",
+    "prices/OGDC.csv": "65fe876304135f6789670022935e0c45e4475ed68e7eead5aca7f23002d85c35",
+    "prices/OGTI.csv": "b7569ace43761c24af3ab29a85db57bb4474a8a8e45e690d85f5cffe481f6121",
+    "prices/POL.csv": "c999ffd4af79bb9e05b62a7cdc9fe2f346316853ed9c7c2fdea4ea95cb7957af",
+    "prices/PPL.csv": "1bdf37cc67170c17d2b96f267deb249ee19e5d0a30288b7a639b2be7e0c91d99",
+    "prices/PSO.csv": "b3df57816a64971440126b11ea82031217411626f6f005efc2649150269e6387",
+    "prices/SNGP.csv": "1cd33b54bf86698cb045bcb2d6db79be2a03fb3709709d43d16a672ec4bc4ba5",
+    "prices/SYS.csv": "e7c3faca58c831362f62157074b4e59365ea07f23d6aa842a48b7a0b24876ac0",
+    "prices/TRG.csv": "7d1de83676a524520a974ef47de85f500fde27d5765a6eaf7a5dc219cdda10c1",
+    "prices/UBL.csv": "99d230b6da20236c0b24b37c90b7e21d14bb2ef9ed2532855617f84e612eb499"
+  },
+  "tickers": [
+    "OGDC",
+    "PPL",
+    "POL",
+    "MARI",
+    "PSO",
+    "SNGP",
+    "ATRL",
+    "HUBC",
+    "LUCK",
+    "DGKC",
+    "MLCF",
+    "FCCL",
+    "FFC",
+    "EFERT",
+    "FATIMA",
+    "MCB",
+    "UBL",
+    "HBL",
+    "MEBL",
+    "NBP",
+    "AKBL",
+    "BAFL",
+    "SYS",
+    "TRG",
+    "ENGROH"
+  ],
+  "window": [
+    "2025-11-12",
+    "2026-11-11"
+  ],
+  "price_source_setting": "psx_dps",
+  "price_source_used": {
+    "OGDC": "psx_dps",
+    "PPL": "psx_dps",
+    "POL": "psx_dps",
+    "MARI": "psx_dps",
+    "PSO": "psx_dps",
+    "SNGP": "psx_dps",
+    "ATRL": "psx_dps",
+    "HUBC": "psx_dps",
+    "LUCK": "psx_dps",
+    "DGKC": "psx_dps",
+    "MLCF": "psx_dps",
+    "FCCL": "psx_dps",
+    "FFC": "psx_dps",
+    "EFERT": "psx_dps",
+    "FATIMA": "psx_dps",
+    "MCB": "psx_dps",
+    "UBL": "psx_dps",
+    "HBL": "psx_dps",
+    "MEBL": "psx_dps",
+    "NBP": "psx_dps",
+    "AKBL": "psx_dps",
+    "BAFL": "psx_dps",
+    "SYS": "psx_dps",
+    "TRG": "psx_dps",
+    "ENGROH": "psx_dps"
+  },
+  "psxdata_version": "1.2.0",
+  "price_limit_pct": 10.0,
+  "price_limit_schedule": [
+    [
+      "2023-11-11",
+      10.0
+    ]
+  ],
+  "corporate_actions": {
+    "PPL": [
+      "2018-10-12: close 210.01 -> 177.50 (-15.48% as printed); not adjusted (ratio 1.183 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2019-10-16: close 136.26 -> 114.61 (-15.89% as printed); not adjusted (ratio 1.189 is not within 5% of any clean ratio), windows crossing it are left out of the indicators"
+    ],
+    "POL": [
+      "2018-09-17: close 659.20 -> 520.09 (-21.10% as printed); adjusted by inferred factor 1.25 (residual move -1.38%)",
+      "2023-09-28: close 439.49 -> 389.76 (-11.32% as printed); not adjusted (ratio 1.128 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2024-10-09: close 692.88 -> 607.26 (-12.36% as printed); not adjusted (ratio 1.141 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2026-10-12: close 764.29 -> 673.03 (-11.94% as printed); not adjusted (ratio 1.136 is not within 5% of any clean ratio), windows crossing it are left out of the indicators"
+    ],
+    "MARI": [
+      "2024-09-16: close 3536.83 -> 415.90 (-88.24% as printed); not adjusted (ratio 8.504 is not within 5% of any clean ratio), windows crossing it are left out of the indicators"
+    ],
+    "PSO": [
+      "2017-10-11: close 433.71 -> 351.27 (-19.01% as printed); adjusted by inferred factor 1.25 (residual move +1.24%)",
+      "2018-10-05: close 309.60 -> 244.06 (-21.17% as printed); adjusted by inferred factor 1.25 (residual move -1.46%)",
+      "2019-10-16: close 174.87 -> 145.80 (-16.62% as printed); adjusted by inferred factor 1.25 (residual move +4.22%)"
+    ],
+    "SNGP": [
+      "2019-05-14: close 66.78 -> 58.22 (-12.82% as printed); not adjusted (ratio 1.147 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2022-07-22: close 36.39 -> 31.43 (-13.63% as printed); not adjusted (ratio 1.158 is not within 5% of any clean ratio), windows crossing it are left out of the indicators"
+    ],
+    "ATRL": [
+      "2018-09-17: close 206.77 -> 162.61 (-21.36% as printed); adjusted by inferred factor 1.25 (residual move -1.70%)"
+    ],
+    "HUBC": [
+      "2022-10-11: close 79.03 -> 64.18 (-18.79% as printed); adjusted by inferred factor 1.25 (residual move +1.51%)"
+    ],
+    "LUCK": [
+      "2025-04-28: close 1751.45 -> 358.88 (-79.51% as printed); adjusted by inferred factor 5 (residual move +2.45%)"
+    ],
+    "UBL": [
+      "2025-06-23: close 524.19 -> 261.81 (-50.05% as printed); adjusted by inferred factor 2 (residual move -0.11%)"
+    ],
+    "MEBL": [
+      "2021-09-09: close 154.63 -> 136.46 (-11.75% as printed); not adjusted (ratio 1.133 is not within 5% of any clean ratio), windows crossing it are left out of the indicators"
+    ],
+    "NBP": [
+      "2017-04-05: close 74.18 -> 63.35 (-14.60% as printed); not adjusted (ratio 1.171 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2026-03-17: close 228.42 -> 190.00 (-16.82% as printed); adjusted by inferred factor 1.25 (residual move +3.98%)"
+    ],
+    "AKBL": [
+      "2020-03-18: close 17.15 -> 14.51 (-15.39% as printed); not adjusted (ratio 1.182 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2021-03-19: close 23.97 -> 20.45 (-14.69% as printed); not adjusted (ratio 1.172 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2026-03-09: close 83.11 -> 73.22 (-11.90% as printed); not adjusted (ratio 1.135 is not within 5% of any clean ratio), windows crossing it are left out of the indicators"
+    ],
+    "BAFL": [
+      "2018-09-14: close 55.98 -> 49.08 (-12.33% as printed); not adjusted (ratio 1.141 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2020-03-18: close 36.84 -> 32.23 (-12.51% as printed); not adjusted (ratio 1.143 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2026-04-20: close 125.34 -> 64.69 (-48.39% as printed); adjusted by inferred factor 2 (residual move +3.22%)"
+    ],
+    "SYS": [
+      "2019-04-18: close 106.07 -> 93.06 (-12.27% as printed); not adjusted (ratio 1.140 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2022-03-31: close 717.72 -> 378.87 (-47.21% as printed); not adjusted (ratio 1.894 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2025-06-02: close 544.10 -> 103.40 (-81.00% as printed); adjusted by inferred factor 5 (residual move -4.98%)"
+    ],
+    "ENGROH": [
+      "2023-05-05: close 116.78 -> 102.21 (-12.48% as printed); not adjusted (ratio 1.143 is not within 5% of any clean ratio), windows crossing it are left out of the indicators",
+      "2025-01-06: close 275.28 -> 237.92 (-13.57% as printed); not adjusted (ratio 1.157 is not within 5% of any clean ratio), windows crossing it are left out of the indicators"
+    ]
+  },
+  "indices": {
+    "KSE100": "ok (2478 rows from psx_dps)",
+    "BKTI": "ok (871 rows from psx_dps)",
+    "OGTI": "ok (871 rows from psx_dps)"
+  },
+  "macro_available": {
+    "USDPKR": 239,
+    "US10Y": 250,
+    "BRENT": 252,
+    "USD_BROAD": 254
+  },
+  "macro_unavailable": {
+    "VIX": "not used: Cboe's terms (cboe.com/terms section 2, cboe.com/global-disclaimers, read 2026-11-11) forbid storing its content or index values in a retrieval system without prior written permission, and we cache and freeze everything",
+    "EEM": "yfinance is switched off (YFINANCE_ENABLED=false)",
+    "FM": "yfinance is switched off (YFINANCE_ENABLED=false)"
+  },
+  "warnings": [
+    "KSE100: dropped 1 identical duplicate row(s)",
+    "BKTI: dropped 2 identical duplicate row(s)",
+    "OGTI: dropped 2 identical duplicate row(s)",
+    "USDPKR: STALE: newest observation is 2026-10-30, 12 days before 2026-11-11",
+    "BRENT: STALE: newest observation is 2026-11-03, 8 days before 2026-11-11"
+  ]
+}

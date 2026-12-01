@@ -1,0 +1,25 @@
+{
+  "note": "Hand labels (Claude, 2026-11-13) of claims from the three stored real runs of Prompt 6, against the cited evidence only: supported = every statement is in the evidence; partly = the numbers are right but the claim adds an inference, trend or rule of thumb; unsupported = the main statement is not in the evidence, or an inference drawn from the numbers is wrong. Written before the L1 check was run on them; not changed afterwards.",
+  "claims": [
+    {"run_id": "0899c8edbde744b484c02e5fbd1efb0b", "claim_id": "B1", "label": "supported", "reason": "+0.19%, +2.90% and +0.92% vs SMA20 are all in the indicator item; 'positive short-term momentum' is a fair description of positive returns"},
+    {"run_id": "0899c8edbde744b484c02e5fbd1efb0b", "claim_id": "B2", "label": "partly", "reason": "the z-score +3.42 is in the item; 'buying pressure which often precedes price gains' is a rule of thumb the item does not state"},
+    {"run_id": "0899c8edbde744b484c02e5fbd1efb0b", "claim_id": "B3", "label": "partly", "reason": "EPS 13.60 and the 50% dividend are in the filing; that they attract investors and lift the price is not"},
+    {"run_id": "0899c8edbde744b484c02e5fbd1efb0b", "claim_id": "B4", "label": "partly", "reason": "115.22 USD on 2026-10-20 is in the item; 'underpins higher revenue expectations' is an inference"},
+    {"run_id": "0899c8edbde744b484c02e5fbd1efb0b", "claim_id": "B5", "label": "supported", "reason": "+3.72% (90th percentile) and 48.8% up windows are in the base rate; 'odds close to even' is a fair reading of 48.8%"},
+    {"run_id": "0899c8edbde744b484c02e5fbd1efb0b", "claim_id": "R1", "label": "partly", "reason": "median -0.08% and 48.8% are right; 'a slight edge to downside over the next two sessions' turns a near coin flip into a forecast"},
+    {"run_id": "5305d734e9e545dfa04695ca8f2313d4", "claim_id": "B1", "label": "partly", "reason": "+14.15% is in the item; 'could extend into the next 5-day horizon' is an inference"},
+    {"run_id": "5305d734e9e545dfa04695ca8f2313d4", "claim_id": "B3", "label": "partly", "reason": "z-score +3.02 is in the item; 'supporting further price gains' is not"},
+    {"run_id": "5305d734e9e545dfa04695ca8f2313d4", "claim_id": "B4", "label": "partly", "reason": "RSI 71.4 is in the item; 'typically precedes continued appreciation' is a rule of thumb"},
+    {"run_id": "5305d734e9e545dfa04695ca8f2313d4", "claim_id": "R1", "label": "partly", "reason": "+14.15% and the 90th percentile +8.82% are right and the comparison is right; 'a pull-back is likely' is an inference the base rate does not make"},
+    {"run_id": "5305d734e9e545dfa04695ca8f2313d4", "claim_id": "R3", "label": "unsupported", "reason": "median +0.33% and standard deviation 6.34% are right, but 14.15 / 6.34 is about 2.2 deviations, not within one: the inference is wrong"},
+    {"run_id": "5305d734e9e545dfa04695ca8f2313d4", "claim_id": "R4", "label": "partly", "reason": "+2.69% (KSE-100, one day) and +14.15% (5-day) are right but are not 'the same 5-day span'; 'could correct toward the market' is an inference"},
+    {"run_id": "5305d734e9e545dfa04695ca8f2313d4", "claim_id": "R5", "label": "unsupported", "reason": "278.587 and 4.48% are single levels; 'weakening PKR' and 'higher US rates' are trends the items do not contain, and the cost-of-inputs link is outside knowledge"},
+    {"run_id": "5f75f0ed07454223848d93bb31b705af", "claim_id": "B1", "label": "partly", "reason": "median +0.41% and 51.8% are in the base rate; 'a slight upside bias for the next five sessions' is a forecast the item says it is not"},
+    {"run_id": "5f75f0ed07454223848d93bb31b705af", "claim_id": "B2", "label": "partly", "reason": "RSI 36.1 and the 20-day low 214.32 are in the items; 'oversold, poised for a corrective bounce' is an inference"},
+    {"run_id": "5f75f0ed07454223848d93bb31b705af", "claim_id": "B4", "label": "unsupported", "reason": "the card's -0.01% is a weak-reliability expected move used as a direction argument, and the base rate has no 'modest upside expectation'"},
+    {"run_id": "5f75f0ed07454223848d93bb31b705af", "claim_id": "R1", "label": "supported", "reason": "-2.07% and -1.43% are in the item; 'recent downward momentum' is a fair description of two negative returns"},
+    {"run_id": "5f75f0ed07454223848d93bb31b705af", "claim_id": "R2", "label": "supported", "reason": "RSI 36.1, -3.50% vs SMA20 and -5.38% vs SMA50 are in the item; 'technicals are weak' is a fair description"},
+    {"run_id": "5f75f0ed07454223848d93bb31b705af", "claim_id": "R4", "label": "partly", "reason": "-0.49%, -0.61% and 130.03 USD are right; 'adding cost pressure' is an inference (and a high oil price is not a cost for an oil producer)"},
+    {"run_id": "5f75f0ed07454223848d93bb31b705af", "claim_id": "R5", "label": "unsupported", "reason": "the numbers are right, but 51.8% up windows is above half: 'a further fall is more probable than a rise' contradicts the base rate it cites"}
+  ]
+}
