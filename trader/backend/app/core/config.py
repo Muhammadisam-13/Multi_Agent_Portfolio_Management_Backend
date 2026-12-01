@@ -1,0 +1,204 @@
+"""Settings from backend/.env (git-ignored) via pydantic-settings.
+
+The .env path is absolute, so the settings are the same whatever directory uvicorn or pytest is started from.
+Secrets are SecretStr and never printed. backend/.env.example lists every name with an empty value.
+"""
+
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+REPO_ROOT = BACKEND_DIR.parent
+ENV_FILE = BACKEND_DIR / ".env"
+
+LLMProvider = Literal["fake", "groq", "gemini", "openrouter", "anthropic", "ollama"]
+PriceSourceName = Literal["psxdata", "psx_dps"]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
+
+    # --- language model (all calls go through app/llm) ---
+    llm_provider: LLMProvider = "fake"
+    llm_model: str = ""
+    groq_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
+    ollama_url: str = "http://localhost:11434"
+    llm_timeout_s: float = Field(60.0, gt=0)         # one model request; raise it for slow local models
+    llm_rpm: int = Field(10, ge=0)                   # client-side requests per minute per provider (0 = no limit)
+    llm_tpm: int = Field(6000, ge=0)                 # client-side tokens per minute per model (0 = no limit)
+    llm_tpd: int = Field(150000, ge=0)               # tokens per day per model, counted in data/cache/llm_usage.json (0 = off)
+    llm_fallback_models: str = ""                    # comma-separated models of the same provider, tried in order
+    llm_max_output_tokens: int = Field(1200, ge=1)   # largest answer asked of the model, every call
+    llm_cache: bool = True                           # answer repeated identical requests from data/cache/llm
+    llm_temperature: float = Field(0.2, ge=0, le=2)
+
+    # --- free data sources ---
+    reddit_client_id: str = ""
+    reddit_client_secret: SecretStr | None = None
+    fred_api_key: SecretStr | None = None
+    youtube_api_key: SecretStr | None = None
+    bluesky_handle: str = ""
+    bluesky_app_password: SecretStr | None = None
+    contact_email: str = ""          # goes into the scraper User-Agent only if set; never sent elsewhere
+
+    # master switch: False = no network requests to data sources; everything comes from data/cache
+    live_fetch: bool = False
+
+    # --- polite fetching (app/data/fetch) ---
+    fetch_min_interval_s: float = Field(5.0, ge=0)   # minimum gap between two live requests
+    fetch_timeout_s: float = Field(30.0, gt=0)
+    fetch_max_retries: int = Field(3, ge=0)          # retries after the first attempt (timeouts, 5xx, 429)
+    fetch_backoff_s: float = Field(2.0, ge=0)        # waits backoff_s, 2x, 4x ... between retries
+    fetch_max_age_hours: float = Field(24.0, ge=0)   # a cached page older than this is refreshed when live
+
+    # --- quantitative data (app/data/quant) ---
+    price_source: PriceSourceName = "psx_dps"       # primary price source; the other one is the fallback (D22)
+    # PSX daily price limit as (start date, percent) entries; the newest entry started on or before a date applies.
+    # Source (D28): PSX notice reported by ProPakistani on 2024-05-21: 7.5 % stepping up to 10 % in five fortnightly steps, 27 May to
+    # 22 July 2024. The 7.5 % before 27 May 2024 is the notice's "existing level" (its own start date is 2023-11-11, the start of the
+    # window we checked, not the date PSX introduced it). No change after July 2024 has been checked; the exact +-10 % moves in the
+    # data support 10 % since then. Older values are deliberately absent. In .env as JSON:
+    # PRICE_LIMIT_SCHEDULE=[["2023-11-11", 7.5], ["2024-05-27", 8.0], ["2024-06-10", 8.5], ["2024-06-24", 9.0], ["2024-07-08", 9.5], ["2024-07-22", 10.0]]
+    price_limit_schedule: list[tuple[date, float]] = Field(default_factory=lambda: [
+        (date(2023, 11, 11), 7.5), (date(2024, 5, 27), 8.0), (date(2024, 6, 10), 8.5),
+        (date(2024, 6, 24), 9.0), (date(2024, 7, 8), 9.5), (date(2024, 7, 22), 10.0)])
+    price_limit_near_fraction: float = Field(0.9, gt=0, le=1)   # "near the limit" = move >= this share of the limit
+    jump_tolerance_pct: float = Field(1.0, ge=0)     # a close-to-close move beyond limit + tolerance is a suspected unadjusted event
+    adjust_residual_pct: float = Field(5.0, ge=0)    # a jump is back-adjusted only if a clean ratio explains it to within this many % (D27)
+    usdpkr_lag_trading_days: int = Field(1, ge=0)    # SBP rate for day D is dated D + this many PSX trading days (D23)
+    fred_enabled: bool = False                       # FRED terms forbid caching its data: stays off until the user decides (D24)
+    yfinance_enabled: bool = False                   # optional EEM / FM proxies; may fail
+    # --- qualitative sources (app/data/qual, D29) ---
+    qual_disabled_sources: str = ""                  # comma-separated source ids switched off on top of the registry (never called)
+    qual_fetch_pdfs: bool = False                    # download PSX announcement PDFs (text stays local, git-ignored); off by default
+    qual_max_pdfs: int = Field(30, ge=0)             # most PDFs downloaded in one run
+    gdelt_min_interval_s: float = Field(10.0, ge=0)  # GDELT answered HTTP 429 at 5 s spacing in the first live check (2026-11-12)
+    qual_max_pages_per_ticker: int = Field(6, ge=1)  # announcement list pages (50 rows each) read per ticker
+    snapshot_name: str = ""                          # snapshot the API serves; empty = the newest one in data/snapshots
+
+    # --- qualitative scoring and signal cards (Prompt 4b, D30; every value below is an assumption written down there) ---
+    qual_llm_max_calls: int = Field(10, ge=0)            # hard per-run cap on LLM calls by the rubric scorer
+    qual_llm_max_tokens: int = Field(40000, ge=0)        # hard per-run cap on tokens (estimated before each call); Groq free tier ~200,000/day
+    qual_llm_batch_size: int = Field(8, ge=1)            # items per rubric call
+    qual_llm_max_output_tokens: int = Field(2400, ge=1)  # answer size asked of the model for one batch (a reasoning model needs room)
+    qual_llm_recent_days: int = Field(45, ge=0)          # only items this recent (vs the build end) go to the LLM; history is rules only
+    qual_lm_path: str = ""                               # your own Loughran-McDonald CSV (academic research use only); empty = off
+    qual_finbert: bool = False                           # optional FinBERT scorer (heavy install); not built in, off
+    qual_close_cutoff_pkt: str = "13:00"                 # published before this (Pakistan time) on a trading day: tradable at that day's close
+    qual_half_life_days: dict[str, float] = Field(default_factory=lambda: {
+        "results": 10, "dividend_or_bonus": 10, "rights_issue": 15, "guidance_or_outlook": 15, "management_or_auditor_change": 10,
+        "board_meeting_notice": 3, "insider_dealing": 5, "legal_or_regulatory": 15, "merger_or_acquisition": 20,
+        "governance_problem": 20, "large_contract": 10, "macro_or_policy": 5, "sector_news": 5, "rumour_or_opinion": 2, "other": 5})
+    qual_credibility: dict[str, float] = Field(default_factory=lambda: {
+        "psx_results": 1.0, "psx_announcements": 0.9, "dawn_business": 0.7, "gdelt_tone": 0.5, "social": 0.2})
+    signals_min_cases: int = Field(20, ge=1)             # fewer events of a type: "not enough history", no expected move
+    signals_bootstrap_draws: int = Field(2000, ge=100)   # bootstrap resamples for the 90 % interval (seeded)
+    signals_lookback_days: int = Field(90, ge=1)         # cards older than this (calendar days) leave the daily summary
+    signals_store: str = ""                              # signal store the API serves (data/cache/signals/<name>); empty = newest
+
+    # --- evidence store, as-of bundles and context selection (Prompt 5, D33) ---
+    context_budget_tokens: int = Field(3500, ge=1)       # default token budget of select_context (the rendered lines are costed)
+    context_chars_per_token: float = Field(3.0, gt=0)    # token estimate = characters / this (3 = pessimistic for number-heavy text)
+    bundle_window_days: int = Field(30, ge=1)            # announcements, news, tone and cards older than this (calendar days) are left out of a bundle
+    price_context_days: int = Field(20, ge=1)            # trading days in the one compact price-context item
+
+    # --- the plain bull / bear / judge debate (Prompt 6, D35) ---
+    debate_context_budget: int = Field(2200, ge=1)       # tokens of evidence shown to each agent (free tiers limit tokens per minute and per day)
+    debate_rounds: int = Field(1, ge=1, le=2)            # 1 = bull and bear once, then the judge; 2 adds one rebuttal round (more tokens)
+    debate_max_output_tokens: int = Field(4000, ge=1)    # answer size asked of the model in a debate (a reasoning model thinks first: gpt-oss-120b needed about 3,500 for a judge answer)
+
+    # --- Mizan bridge (FYP integration, D40): read Isam's Mizan snapshots and use Mizan's normalised BM25; defaults keep FaithfulTrader unchanged ---
+    evidence_source: Literal["faithful", "mizan"] = "faithful"   # where the evidence store comes from: our snapshot (default) or a Mizan snapshot
+    mizan_root: Path = REPO_ROOT.parent                  # the Mizan backend repo root (holds mizan/ and data/snapshots/); trader/ sits inside it
+    mizan_snapshots_dir: Path | None = None              # where Mizan snapshots live; empty = <mizan_root>/data/snapshots
+    mizan_snapshot_name: str = ""                        # Mizan snapshot in that folder; empty = the newest one
+    debate_question_ranker: Literal["plain", "mizan_normalized"] = "plain"   # how a debate question ranks qualitative items: our plain BM25 or Mizan's stemmed BM25 (D15 there)
+
+    @field_validator("mizan_root", mode="before")
+    @classmethod
+    def _mizan_root_default(cls, v: object) -> object:
+        return REPO_ROOT.parent if v is None or (isinstance(v, str) and not v.strip()) else v     # MIZAN_ROOT= (empty) keeps the default
+
+    @field_validator("mizan_snapshots_dir", mode="before")
+    @classmethod
+    def _mizan_snapshots_default(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v                           # empty = <mizan_root>/data/snapshots
+
+    # --- storage and web ---
+    database_url: str = ""                               # empty = SQLite file data/faithful_trader.db (git-ignored); runs of the debate are stored there
+    data_dir: Path = REPO_ROOT / "data"
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"])
+
+    # --- faithfulness layer (Prompt 7, docs/faithfulness.md, D36); every number is a default to confirm ---
+    faith_level: Literal["L0", "L1", "L2"] = "L1"            # L0 deterministic checks only; L1 adds one claim-support model call; L2 adds flip and consistency reruns
+    faith_retry_threshold: float = Field(0.7, ge=0, le=1)    # composite (weakest check) below this: retry the failing role once with feedback
+    faith_abstain_threshold: float = Field(0.4, ge=0, le=1)  # composite still below this after the retry: abstain ("hold: not enough reliable evidence")
+    faith_grounding_min: float = Field(0.8, ge=0, le=1)      # per-check minimum: marks the check as failing in the report (the policy acts on the composite)
+    faith_flip_min: float = Field(0.6, ge=0, le=1)
+    faith_alignment_min: float = Field(0.7, ge=0, le=1)
+    faith_consistency_min: float = Field(0.67, ge=0, le=1)
+    faith_decision_min: float = Field(0.75, ge=0, le=1)
+    faith_consistency_runs: int = Field(3, ge=1)             # L2: k judge reruns (the first on the same input, the others paraphrased and shuffled)
+    faith_number_tolerance_pct: float = Field(1.0, ge=0)     # a quoted number may differ from the item's value by this %
+    faith_close_score_gap: float = Field(1.5, ge=0)          # |bull_score - bear_score| below this is "close" (the judge prompt's own abstain rule)
+    faith_low_confidence: float = Field(0.5, ge=0, le=1)     # a close gap requires confidence at or below this, or an abstention
+    faith_large_score_gap: float = Field(3.0, ge=0)          # an abstention with scores this far apart is inconsistent
+    faith_flip_control: bool = True                          # L2: also remove the same number of tokens of uncited evidence (the control)
+    faith_flip_move_change_pct: float = Field(1.0, ge=0)     # L2: an expected move shifted by more than this many percentage points counts as a changed decision
+    # Prompt 7b (D37)
+    contested_policy: Literal["hold", "adopt"] = "hold"      # a retry that ends in another direction than the plain debate: hold = mark the run contested and hold; adopt = use the re-checked answer
+    faith_token_budget: int = Field(0, ge=0)                 # tokens the layer may spend in one run (0 = no per-run cap; the daily LLM_TPD left is always respected); L2 is not started unless it fits
+
+    # --- portfolio builder, paper portfolio and outcome tracker (Prompt 8, docs/portfolio.md, D38); every value is OUR default, to confirm ---
+    max_debates: int = Field(3, ge=0, le=10)                 # debates per suggestion (held stocks first, then the shortlist); each costs about 20,000 tokens
+    buy_confidence_min: float = Field(0.6, ge=0, le=1)       # a BUY needs a final "up" prediction, not abstained, not contested, with at least this confidence
+    sell_confidence_min: float = Field(0.6, ge=0, le=1)      # a held stock is SOLD on a final "down" prediction with at least this confidence
+    liquidity_max_share: float = Field(0.05, gt=0, le=1)     # an order may be at most this share of the 20-day median traded value
+    lot_size_psx: int = Field(1, ge=1)                       # shares per lot on PSX: TO CONFIRM against the PSX rules
+    tick_size_pkr: float = Field(0.01, gt=0)                 # price step on PSX: TO CONFIRM (PSX tick sizes may depend on the price)
+    fee_broker_pct: float = Field(0.15, ge=0)                # broker commission per side, % of the traded value: TO CONFIRM with your broker
+    fee_broker_min_per_share_pkr: float = Field(0.03, ge=0)  # minimum commission per share per side (the higher of the two applies): TO CONFIRM
+    fee_sales_tax_on_commission_pct: float = Field(15.0, ge=0)   # provincial sales tax on the commission: TO CONFIRM
+    fee_exchange_clearing_pct: float = Field(0.02, ge=0)     # exchange, clearing and depository charges per side, % of value: TO CONFIRM
+    fee_cvt_pct: float = Field(0.02, ge=0)                   # capital value tax on purchases, % of value: TO CONFIRM
+    sim_draws: int = Field(10000, ge=100)                    # block-bootstrap draws of the portfolio simulation
+    sim_block_days: int = Field(5, ge=1)                     # block length in trading days (>= the horizon: one draw = one historical stretch)
+    sim_seed: int = 20261114                                 # fixed seed: the same inputs give the same simulation
+    history_lookback_days: int = Field(250, ge=30)           # trading days of history for the path statistics, correlations and the simulation (= the base rate's)
+    target_unlikely_share: float = Field(0.3, ge=0, le=1)    # a target reached (before the stop) in fewer past windows than this is "unlikely historically"
+    suggest_stored_only: bool = False                        # true: /suggest never calls a model; only stored debate runs are used
+    suggest_accept_older_templates: bool = False             # true: a stored run made with OLDER prompt templates may be used (the pick says so)
+
+    @field_validator("price_limit_schedule")
+    @classmethod
+    def _schedule_ok(cls, v):
+        from app.data.quant.limits import PriceLimitSchedule      # validates: non-empty, positive, unique dates
+
+        PriceLimitSchedule(v)
+        return sorted(v)
+
+    @property
+    def price_limit_pct(self) -> float:
+        """The current (newest) price limit percent."""
+        return self.price_limit_schedule[-1][1]
+
+    @property
+    def disabled_sources(self) -> set[str]:
+        return {m.strip() for m in self.qual_disabled_sources.split(",") if m.strip()}
+
+    @property
+    def fallback_models(self) -> list[str]:
+        return [m.strip() for m in self.llm_fallback_models.split(",") if m.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

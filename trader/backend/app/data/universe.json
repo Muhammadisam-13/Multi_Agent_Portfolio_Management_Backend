@@ -1,0 +1,532 @@
+{
+  "_note": "Checked live against dps.psx.com.pk on 2026-11-11 (docs/data-sources.md, 'Universe check'): every ticker below trades through 2026-11-11; `name_as_shown` and `sector_as_shown` are what the company page printed (an 'XD' suffix means ex-dividend that day). Symbol, name and sector are verified; KSE-100 or other index membership is NOT recorded here because the page does not show it. Tickers are kept when the median daily traded value over the last 120 sessions is at least 100 million PKR (computed from the cached, unadjusted prices). Index codes are PSX's own.",
+  "stocks": [
+    {
+      "ticker": "OGDC",
+      "names": [
+        "Oil & Gas Development Company Limited"
+      ],
+      "sector": "Oil & Gas Exploration Companies",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Oil & Gas Development Company Limited XD",
+      "sector_as_shown": "OIL & GAS EXPLORATION COMPANIES",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 912.7,
+      "aliases": [
+        "Oil and Gas Development",
+        "OGDCL"
+      ]
+    },
+    {
+      "ticker": "PPL",
+      "names": [
+        "Pakistan Petroleum Limited"
+      ],
+      "sector": "Oil & Gas Exploration Companies",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Pakistan Petroleum Limited XD",
+      "sector_as_shown": "OIL & GAS EXPLORATION COMPANIES",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 821.9,
+      "aliases": [
+        "Pakistan Petroleum"
+      ]
+    },
+    {
+      "ticker": "POL",
+      "names": [
+        "Pakistan Oilfields Limited"
+      ],
+      "sector": "Oil & Gas Exploration Companies",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Pakistan Oilfields Limited",
+      "sector_as_shown": "OIL & GAS EXPLORATION COMPANIES",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 111.8,
+      "aliases": [
+        "Pakistan Oilfields"
+      ]
+    },
+    {
+      "ticker": "MARI",
+      "names": [
+        "Mari Energies Limited",
+        "Mari Petroleum Company Limited"
+      ],
+      "sector": "Oil & Gas Exploration Companies",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Mari Energies Limited",
+      "sector_as_shown": "OIL & GAS EXPLORATION COMPANIES",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 292.2,
+      "aliases": [
+        "Mari Energies",
+        "Mari Petroleum"
+      ]
+    },
+    {
+      "ticker": "PSO",
+      "names": [
+        "Pakistan State Oil Company Limited"
+      ],
+      "sector": "Oil & Gas Marketing Companies",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Pakistan State Oil Company Limited XD",
+      "sector_as_shown": "OIL & GAS MARKETING COMPANIES",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 629.4,
+      "aliases": [
+        "Pakistan State Oil"
+      ]
+    },
+    {
+      "ticker": "SNGP",
+      "names": [
+        "Sui Northern Gas Pipelines Limited"
+      ],
+      "sector": "Oil & Gas Marketing Companies",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Sui Northern Gas Pipelines Limited",
+      "sector_as_shown": "OIL & GAS MARKETING COMPANIES",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 171.5,
+      "aliases": [
+        "Sui Northern Gas",
+        "SNGPL"
+      ]
+    },
+    {
+      "ticker": "ATRL",
+      "names": [
+        "Attock Refinery Limited"
+      ],
+      "sector": "Refinery",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Attock Refinery Limited",
+      "sector_as_shown": "REFINERY",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 510.5,
+      "aliases": [
+        "Attock Refinery"
+      ]
+    },
+    {
+      "ticker": "HUBC",
+      "names": [
+        "The Hub Power Company Limited"
+      ],
+      "sector": "Power Generation & Distribution",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "The Hub Power Company Limited XD",
+      "sector_as_shown": "POWER GENERATION & DISTRIBUTION",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 478.9,
+      "aliases": [
+        "Hub Power",
+        "Hubco"
+      ]
+    },
+    {
+      "ticker": "LUCK",
+      "names": [
+        "Lucky Cement Limited"
+      ],
+      "sector": "Cement",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Lucky Cement Limited",
+      "sector_as_shown": "CEMENT",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2473
+      },
+      "median_traded_value_120d_mpkr": 484.6,
+      "aliases": [
+        "Lucky Cement"
+      ]
+    },
+    {
+      "ticker": "DGKC",
+      "names": [
+        "D.G. Khan Cement Company Limited"
+      ],
+      "sector": "Cement",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "D.G. Khan Cement Company Limited",
+      "sector_as_shown": "CEMENT",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 705.2,
+      "aliases": [
+        "DG Khan Cement",
+        "D G Khan Cement"
+      ]
+    },
+    {
+      "ticker": "MLCF",
+      "names": [
+        "Maple Leaf Cement Factory Limited"
+      ],
+      "sector": "Cement",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Maple Leaf Cement Factory Limited",
+      "sector_as_shown": "CEMENT",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 949.6,
+      "aliases": [
+        "Maple Leaf Cement"
+      ]
+    },
+    {
+      "ticker": "FCCL",
+      "names": [
+        "Fauji Cement Company Limited"
+      ],
+      "sector": "Cement",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Fauji Cement Company Limited",
+      "sector_as_shown": "CEMENT",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 236.3,
+      "aliases": [
+        "Fauji Cement"
+      ]
+    },
+    {
+      "ticker": "FFC",
+      "names": [
+        "Fauji Fertilizer Company Limited"
+      ],
+      "sector": "Fertilizer",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Fauji Fertilizer Company Limited XD",
+      "sector_as_shown": "FERTILIZER",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 479.9,
+      "aliases": [
+        "Fauji Fertilizer"
+      ]
+    },
+    {
+      "ticker": "EFERT",
+      "names": [
+        "Engro Fertilizers Limited"
+      ],
+      "sector": "Fertilizer",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Engro Fertilizers Limited XD",
+      "sector_as_shown": "FERTILIZER",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 144.1,
+      "aliases": [
+        "Engro Fertilizers"
+      ]
+    },
+    {
+      "ticker": "FATIMA",
+      "names": [
+        "Fatima Fertilizer Company Limited"
+      ],
+      "sector": "Fertilizer",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Fatima Fertilizer Company Limited",
+      "sector_as_shown": "FERTILIZER",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2475
+      },
+      "median_traded_value_120d_mpkr": 100.6,
+      "aliases": [
+        "Fatima Fertilizer"
+      ]
+    },
+    {
+      "ticker": "MCB",
+      "names": [
+        "MCB Bank Limited"
+      ],
+      "sector": "Commercial Banks",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "MCB Bank Limited XD",
+      "sector_as_shown": "COMMERCIAL BANKS",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 130.3,
+      "aliases": [
+        "MCB Bank"
+      ]
+    },
+    {
+      "ticker": "UBL",
+      "names": [
+        "United Bank Limited"
+      ],
+      "sector": "Commercial Banks",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "United Bank Limited",
+      "sector_as_shown": "COMMERCIAL BANKS",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 607.6,
+      "aliases": [
+        "United Bank"
+      ]
+    },
+    {
+      "ticker": "HBL",
+      "names": [
+        "Habib Bank Limited"
+      ],
+      "sector": "Commercial Banks",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Habib Bank Limited",
+      "sector_as_shown": "COMMERCIAL BANKS",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 348.1,
+      "aliases": [
+        "Habib Bank"
+      ]
+    },
+    {
+      "ticker": "MEBL",
+      "names": [
+        "Meezan Bank Limited"
+      ],
+      "sector": "Commercial Banks",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Meezan Bank Limited XD",
+      "sector_as_shown": "COMMERCIAL BANKS",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2460
+      },
+      "median_traded_value_120d_mpkr": 446.6,
+      "aliases": [
+        "Meezan Bank"
+      ]
+    },
+    {
+      "ticker": "NBP",
+      "names": [
+        "National Bank of Pakistan"
+      ],
+      "sector": "Commercial Banks",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "National Bank of Pakistan",
+      "sector_as_shown": "COMMERCIAL BANKS",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 435.7,
+      "aliases": [
+        "National Bank of Pakistan"
+      ]
+    },
+    {
+      "ticker": "AKBL",
+      "names": [
+        "Askari Bank Limited"
+      ],
+      "sector": "Commercial Banks",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Askari Bank Limited XD",
+      "sector_as_shown": "COMMERCIAL BANKS",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2477
+      },
+      "median_traded_value_120d_mpkr": 204.4,
+      "aliases": [
+        "Askari Bank"
+      ]
+    },
+    {
+      "ticker": "BAFL",
+      "names": [
+        "Bank Alfalah Limited"
+      ],
+      "sector": "Commercial Banks",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Bank Alfalah Limited XD",
+      "sector_as_shown": "COMMERCIAL BANKS",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2477
+      },
+      "median_traded_value_120d_mpkr": 121.5,
+      "aliases": [
+        "Bank Alfalah"
+      ]
+    },
+    {
+      "ticker": "SYS",
+      "names": [
+        "Systems Limited"
+      ],
+      "sector": "Technology & Communication",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Systems Limited",
+      "sector_as_shown": "TECHNOLOGY & COMMUNICATION",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2465
+      },
+      "median_traded_value_120d_mpkr": 150.2,
+      "aliases": [
+        "Systems Limited"
+      ]
+    },
+    {
+      "ticker": "TRG",
+      "names": [
+        "TRG Pakistan Limited"
+      ],
+      "sector": "Technology & Communication",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "TRG Pakistan Limited",
+      "sector_as_shown": "TECHNOLOGY & COMMUNICATION",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2478
+      },
+      "median_traded_value_120d_mpkr": 171.2,
+      "aliases": [
+        "TRG Pakistan"
+      ]
+    },
+    {
+      "ticker": "ENGROH",
+      "names": [
+        "Engro Holdings Limited"
+      ],
+      "sector": "Inv. Banks / Inv. Cos. / Securities Cos.",
+      "verified_on": "2026-11-11",
+      "name_as_shown": "Engro Holdings Limited",
+      "sector_as_shown": "INV. BANKS / INV. COS. / SECURITIES COS.",
+      "history": {
+        "first": "2016-11-11",
+        "last": "2026-11-11",
+        "rows": 2458
+      },
+      "median_traded_value_120d_mpkr": 361.8,
+      "aliases": [
+        "Engro Holdings",
+        "Engro Corporation"
+      ]
+    }
+  ],
+  "excluded_for_liquidity": [
+    {
+      "ticker": "CHCC",
+      "name": "Cherat Cement Company Limited",
+      "median_traded_value_120d_mpkr": 53.7
+    },
+    {
+      "ticker": "BAHL",
+      "name": "Bank AL Habib Limited",
+      "median_traded_value_120d_mpkr": 57.6
+    },
+    {
+      "ticker": "EPCL",
+      "name": "Engro Polymer & Chemicals Limited",
+      "median_traded_value_120d_mpkr": 16.8
+    },
+    {
+      "ticker": "INDU",
+      "name": "Indus Motor Company Limited",
+      "median_traded_value_120d_mpkr": 23.9
+    },
+    {
+      "ticker": "MTL",
+      "name": "Millat Tractors Limited",
+      "median_traded_value_120d_mpkr": 54.5
+    }
+  ],
+  "indices": [
+    {
+      "code": "KSE100",
+      "name": "KSE-100 Index",
+      "role": "benchmark"
+    },
+    {
+      "code": "BKTI",
+      "name": "KSE Banking Tradable Index",
+      "role": "sector"
+    },
+    {
+      "code": "OGTI",
+      "name": "KSE Oil & Gas Tradable Index",
+      "role": "sector"
+    }
+  ],
+  "_aliases_note": "aliases: short names used to link news to a ticker (case-insensitive phrase match, '&' read as 'and'; the ticker itself matches only in capitals). Written by hand, 2026-11-12; to be audited via matched_alias on each item."
+}

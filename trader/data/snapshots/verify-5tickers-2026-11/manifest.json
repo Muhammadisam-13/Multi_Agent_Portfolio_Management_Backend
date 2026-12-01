@@ -1,0 +1,70 @@
+{
+  "created_utc": "2026-11-11T17:18:09+00:00",
+  "item_count": 582,
+  "items_by_ticker": {
+    "FFC": 84,
+    "HBL": 84,
+    "HUBC": 84,
+    "LUCK": 84,
+    "MACRO": 162,
+    "OGDC": 84
+  },
+  "items_by_kind": {
+    "indicator": 210,
+    "macro": 162,
+    "price": 210
+  },
+  "date_range": [
+    "2026-09-14",
+    "2026-11-11"
+  ],
+  "items_sha256": "01771b68bf4bba2c621b5c32d20e0aeab76d8fec8aa9171c75fc0d79fb679828",
+  "raw_sha256": {
+    "prices/BKTI.csv": "f19c42c610678be3482f874d64ce1686f8cf5aab38e3e8f09523dd4a2b8da0ab",
+    "prices/FFC.csv": "d8ebd31e7c5e85ef3ad0b2f6bdda0cb3208def2a609df6a6932e20fc03aa12d8",
+    "prices/HBL.csv": "6865b88da1231b9954bc1e26ccafc4fbf21a5d829ba4939b875957dd994988fc",
+    "prices/HUBC.csv": "2560a4cc553f2485ff33f35f4e453f726b2630fe0e3b0ba5b9674d849a1ec3db",
+    "prices/KSE100.csv": "4ee0aa1d37baa12f6eb80ebb3fb91a5ffd57c22a7eb3b90d2efd972e9872463a",
+    "prices/LUCK.csv": "0b7da606324aebe1b4b0e2a719a06e12c2fa24d0cd73ad19361189433bd43748",
+    "prices/OGDC.csv": "65fe876304135f6789670022935e0c45e4475ed68e7eead5aca7f23002d85c35",
+    "prices/OGTI.csv": "b7569ace43761c24af3ab29a85db57bb4474a8a8e45e690d85f5cffe481f6121"
+  },
+  "tickers": [
+    "OGDC",
+    "HBL",
+    "LUCK",
+    "FFC",
+    "HUBC"
+  ],
+  "window": [
+    "2026-09-12",
+    "2026-11-11"
+  ],
+  "price_source_setting": "psx_dps",
+  "price_source_used": {
+    "OGDC": "psx_dps",
+    "HBL": "psx_dps",
+    "LUCK": "psx_dps",
+    "FFC": "psx_dps",
+    "HUBC": "psx_dps"
+  },
+  "psxdata_version": "1.2.0",
+  "price_limit_pct": 10.0,
+  "indices": {
+    "KSE100": "ok (2478 rows from psx_dps)",
+    "BKTI": "ok (871 rows from psx_dps)",
+    "OGTI": "ok (871 rows from psx_dps)"
+  },
+  "macro_available": {
+    "USDPKR": 36
+  },
+  "macro_unavailable": {
+    "BRENT": "FRED is switched off (FRED_ENABLED=false): its terms forbid caching its data, see D24",
+    "VIX": "FRED is switched off (FRED_ENABLED=false): its terms forbid caching its data, see D24",
+    "USD_BROAD": "FRED is switched off (FRED_ENABLED=false): its terms forbid caching its data, see D24",
+    "US10Y": "FRED is switched off (FRED_ENABLED=false): its terms forbid caching its data, see D24",
+    "EEM": "yfinance is switched off (YFINANCE_ENABLED=false)",
+    "FM": "yfinance is switched off (YFINANCE_ENABLED=false)"
+  },
+  "warnings": []
+}

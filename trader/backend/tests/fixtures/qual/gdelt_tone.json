@@ -1,0 +1,7 @@
+{"query_details": {"title": "hand-written sample, not GDELT data"},
+ "timeline": [{"series": "Average Tone", "data": [
+   {"date": "20261105T000000Z", "value": -2.0},
+   {"date": "20261106T000000Z", "value": -1.0},
+   {"date": "20261109T000000Z", "value": 0.5},
+   {"date": "20261110T000000Z", "value": -3.0},
+   {"date": "20261112T000000Z", "value": 1.0}]}]}

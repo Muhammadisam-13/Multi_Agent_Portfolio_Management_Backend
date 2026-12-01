@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- HAND-WRITTEN SAMPLE, NOT DAWN DATA: the shape of an RSS 2.0 business feed (title, link, guid, pubDate, an HTML-escaped description)
+     with invented headlines. What each item is for in the tests:
+       1  OGDC named in full ("Oil and Gas Development Company") -> OGDC, matched alias recorded; description is long HTML (snippet cut to 200)
+       2  nearly the same headline as 1, two hours later -> merged into one event listing both links
+       3  market-wide (no company named) -> MACRO
+       4  "luck" in lower case inside a sentence -> NOT a match for LUCK -> MACRO
+       5  "LUCK" in capitals -> LUCK, matched alias "LUCK"
+       6  no pubDate -> cannot be dated, dropped
+       7  dated after the moment the feed copy was fetched -> dropped
+       8  names four listed companies -> a market wrap -> MACRO
+     Dates are Pakistan time (+0500). The test fetches this copy at 2026-11-12 07:00 UTC (12:00 in Pakistan). -->
+<rss version="2.0"><channel>
+<title>Business - hand-written sample</title><link>https://example.invalid/business</link><description>sample</description>
+<lastBuildDate>Thu, 12 Nov 2026 11:59:52 +0500</lastBuildDate>
+<item><title>Oil and Gas Development Company announces new gas discovery in Sindh</title><link>https://example.invalid/story/1001</link><guid isPermaLink="false">1001</guid><pubDate>Thu, 12 Nov 2026 08:52:32 +0500</pubDate>
+<description>&lt;p&gt;The company said on Thursday that its exploration well found gas at a depth of about 3,000 metres. &lt;/p&gt;&lt;p&gt;The flow test is expected to continue for several weeks before the company decides on the next steps, officials told reporters at the site, adding that no reserves estimate had yet been prepared.&lt;/p&gt;</description></item>
+<item><title>Oil and Gas Development Company announces gas discovery in Sindh - Example Paper</title><link>https://example.invalid/other/2002</link><guid isPermaLink="false">2002</guid><pubDate>Thu, 12 Nov 2026 10:05:00 +0500</pubDate>
+<description>Short plain description.</description></item>
+<item><title>Central bank keeps policy rate unchanged at 11pc</title><link>https://example.invalid/story/1003</link><guid isPermaLink="false">1003</guid><pubDate>Wed, 11 Nov 2026 16:30:00 +0500</pubDate>
+<description>The monetary policy committee kept the rate unchanged.</description></item>
+<item><title>Best of luck to the finance team as the budget talks begin</title><link>https://example.invalid/story/1004</link><guid isPermaLink="false">1004</guid><pubDate>Tue, 10 Nov 2026 12:00:00 +0500</pubDate>
+<description>Plain text.</description></item>
+<item><title>LUCK reports record cement dispatches for October</title><link>https://example.invalid/story/1005</link><guid isPermaLink="false">1005</guid><pubDate>Mon, 09 Nov 2026 09:00:00 +0500</pubDate>
+<description>Dispatches rose on strong local demand.</description></item>
+<item><title>An entry that has no publication date</title><link>https://example.invalid/story/1006</link><guid isPermaLink="false">1006</guid>
+<description>Cannot be dated.</description></item>
+<item><title>An entry dated after the feed was fetched</title><link>https://example.invalid/story/1007</link><guid isPermaLink="false">1007</guid><pubDate>Fri, 20 Nov 2026 09:00:00 +0500</pubDate>
+<description>Future.</description></item>
+<item><title>OGDC, PPL, HBL and MCB lead gains as KSE-100 closes higher</title><link>https://example.invalid/story/1008</link><guid isPermaLink="false">1008</guid><pubDate>Mon, 09 Nov 2026 17:00:00 +0500</pubDate>
+<description>Market wrap.</description></item>
+</channel></rss>

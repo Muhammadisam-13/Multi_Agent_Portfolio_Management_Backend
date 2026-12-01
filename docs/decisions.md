@@ -220,3 +220,20 @@ confirm or correct those lines before the report.
   `tests/test_api_ask.py` (marker items dated after `as_of` or of another ticker never appear in any message sent to the fake model,
   and citing them is rejected).
 - Tested with `FakeLLM` only; not yet run on the real model. Agreement with Isam: [to confirm].
+
+## D19. FaithfulTrader brought into this repo under `trader/`, joined to Mizan by a bridge (team, 2026-12-01)
+Numbered D19 because branch `docs/post-mid-status` (not yet merged) already adds D14 to D18.
+- **Decision:** Shahzeb's FaithfulTrader (bull / bear / judge debate, the four-check faithfulness layer, portfolio builder, testkit, Next.js
+  UI; built in November from this repo's code) is added under `trader/` with `git subtree add`, keeping its 58 commits. Isam agreed
+  (relayed by Shahzeb, 2026-12-01). A bridge (`trader/backend/app/bridge/mizan.py`) lets the debate read a Mizan snapshot and use Mizan's
+  normalised BM25; both sides' code is otherwise unchanged and nothing was deleted.
+- **Reasoning:** the FYP promises the debate and the faithfulness evaluation on a local model; FaithfulTrader already implements and tests
+  them (1,033 tests before the bridge), and porting it file by file into `mizan/` would take days. One repo keeps every member's commits in
+  one history and lets the debate cite the same evidence ids the Mizan API serves.
+- **How:** `EVIDENCE_SOURCE=mizan` (FaithfulTrader setting) builds its evidence store from a verified Mizan snapshot; `DEBATE_QUESTION_RANKER=
+  mizan_normalized` ranks evidence against a debate question with Mizan's tokenizer (D15). Defaults keep FaithfulTrader's old behaviour.
+  Run guide and limits: `docs/integration.md`.
+- **Checked with fakes only (2026-12-01):** Mizan 448 passed, 2 skipped; FaithfulTrader with the bridge 1,055 passed, 6 skipped (they need its
+  git-ignored snapshots). **Not yet run on a real model or real data.**
+- **Open:** two APIs on two ports (8000 Mizan, 8001 FaithfulTrader) because they pin different FastAPI/Pydantic versions; the duplicated
+  fetcher, Ollama client and BM25 inside `trader/` are to be merged after the demo.

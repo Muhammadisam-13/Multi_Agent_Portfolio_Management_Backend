@@ -9,3 +9,6 @@ data/cache/
 # Snapshots stay local and untracked; only each snapshot's manifest.json (counts, date range, sha256) is committed
 data/snapshots/*/*
 !data/snapshots/*/manifest.json
+
+# local settings (copied from .env.example)
+.env
