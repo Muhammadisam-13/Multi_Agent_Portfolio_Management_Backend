@@ -1,10 +1,74 @@
-# Status (updated 2026-10-20, after the FYP-1 mid; older sections from 2026-10-15 below)
+# Status
+
+## Update 2026-12-03: where the project is, before the FYP-1 Final on 2026-12-10
+Written for the docs update of 2026-12-03 from the repo's docs, the code and the Handoff blocks. **Tests were not re-run for this update** (no
+virtual environment on the machine used): the counts below are the last recorded runs. Fake models only unless stated.
+
+**What it is.** Ikhlaas (formerly Mizan): a PSX portfolio app with an AI decision-support part and a faithfulness evaluation part. FYP-1 Mid was
+held on 2026-10-16; **the FYP-1 Final is on 2026-12-10.**
+
+**Where the code is.**
+1. This repo: `mizan/` (retrieval, fetchers, snapshots, BM25, `LLM` interface, `ask()`), `api/` (FastAPI, port 8000) and `trader/` (FaithfulTrader,
+   brought in with its history by `git subtree add`, D19; its own API on port 8001 and a Next.js UI). Guide: `docs/integration.md`.
+2. The Flutter app is a separate repo (`shahzeb4444/Multi-Agent-Portfolio-Management`). It is not in this repo, so nothing about it is checked here;
+   what is written about it comes from the project notes (`docs/integration.md`).
+
+**Done and tested (last recorded runs, 2026-12-01, fakes only).** Mizan 448 passed, 2 skipped; `trader/backend` 1,055 passed, 6 skipped
+(`trader/docs/progress.md`, Handoff).
+- Retrieval layer: fetchers, snapshots with committed manifests, as-of bundles (no look-ahead, ticker isolation), plain and normalized BM25,
+  context selector, two gold sets (normalized BM25 recall@5 / MRR 0.87/0.86 and 0.78/0.74 on `demo-v3`, D15; labels written by the assistant, not reviewed).
+- Mizan API endpoints 1 to 8 (`docs/api.md`, matches the routes in `api/main.py`).
+- FaithfulTrader (`trader/`): debate (bull, bear, judge) and a faithfulness layer of up to five checks (grounding, alignment, decision, consistency, flip;
+  consistency and flip only at level L2; `trader/docs/faithfulness.md`), plus the evidence store, portfolio builder, outcome tracker, a Next.js UI and a `testkit/`.
+- The bridge (`trader/backend/app/bridge/mizan.py`): with `EVIDENCE_SOURCE=mizan` the debate reads a Mizan snapshot, and with
+  `DEBATE_QUESTION_RANKER=mizan_normalized` it uses Mizan's normalized BM25.
+
+**Not done (plainly).**
+- **No run on a real Qwen3-8B on the lab GPU.** The exact next step in the Handoff: one debate with `EVIDENCE_SOURCE=mizan LLM_PROVIDER=ollama
+  LLM_MODEL=qwen3:8b`, recording tokens, seconds and whether the prompts fit the context. `POST /ask` on a real model failed once on 2026-10-16
+  (reply cut off); the fix has not been re-run. The mid demo used a 4B model (D12).
+- No run on the real `demo-v3` snapshot through the bridge, and the testkit has not been run on a real model, so **no accuracy claim exists**.
+- The stored debates are three real runs made with older (v1) prompts. Fees, lot size and tick, and many of FaithfulTrader's own defaults
+  (D34 to D38 there) are marked TO CONFIRM in `trader/docs/progress.md`.
+- Duplicate code inside `trader/` (fetcher, Ollama client, BM25) is not merged; there are two APIs on two ports because they pin different FastAPI and
+  Pydantic versions (D19).
+- Flutter side: per the project notes it has not been run in a browser or against the real Supabase project and its manual checklist is not run yet
+  (not checked from this repo).
+
+**Constraints that still hold.** PSX and Dawn gave written permission by email, relayed by the team lead (`trader/docs/permissions.md`); the wording does
+not cover redistributing raw data, and the app is not to be made public for now. So it stays a private demo, raw data and snapshots stay out of git (only
+manifests are committed), and the API has no authentication and must not be exposed publicly (D21).
+
+**Data layer, decided 2026-12-01 (D23).** One central Postgres database for market evidence, run by Isam on a server he manages, with a refresh
+schedule he controls; teammates read through the API or a database URL instead of copying data. It partly supersedes D16 and D17 (the zip stays as a
+fallback) and the "only on the GPU box" part of D21. Market evidence (Isam's server) and user data (the Flutter app's Supabase Postgres) stay
+separate. **Nothing of it is built yet:** the code still reads `items.jsonl` snapshot files, and `trader/` uses SQLite unless `DATABASE_URL` is set.
+Open, with the server details (host, schedule) left for Isam: vector database (pgvector or none), schema, access. Details in D23.
+Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
+possible confound.
+
+**RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
+are under review. The three-way post-mid split is D22.
+
+**To confirm (Isam).** Final-evaluation rubric (only the mid rubric is in the repo); names of the two post-mid teammates (still `[name]`) and supervisor
+feedback from the mid; whether to rewrite git history to drop the 30 removed screenshots before the first push (`trader/docs/final-review.md`);
+fees, lot size, tick and the other TO CONFIRM defaults; the "reviewed / changed" column of the AI usage log.
+
+## Update 2026-12-01: FaithfulTrader integrated (D19; merged into `main` as PR #2, `ed94519`)
+- `trader/` holds FaithfulTrader (debate, faithfulness layer, portfolio builder, testkit, Next.js UI) with its history; a bridge lets
+  it run on Mizan snapshots and use Mizan's BM25. Guide and limits: `docs/integration.md`.
+- **Checked with fakes only:** Mizan `pytest` 448 passed, 2 skipped; `trader/backend` `pytest` 1,055 passed, 6 skipped. Both APIs started once
+  with uvicorn on a synthetic snapshot.
+- **Not done:** no real model run (Qwen3-8B on the lab GPU is still unmeasured), no run on real snapshot data, duplicate code in `trader/`
+  not merged.
+
+# Older status (written 2026-10-20 after the FYP-1 mid; sections from 2026-10-15 follow). Superseded where it disagrees with the sections above.
 
 Written by Claude Code from the repository and test runs on 2026-10-15; Isam to correct anything that is out of date.
-Nothing here is marked done unless it exists in the repo and is tested. Current scope: CLAUDE.md and decision D19 (the mid scope,
+Nothing here is marked done unless it exists in the repo and is tested. Current scope: CLAUDE.md and decision D22 (drafted as D19; the mid scope,
 D6/D10, is in `docs/archive/mid-and-next-plan.md`).
 
-## Next iteration (from 2026-10-20, decision D19)
+## Next iteration (from 2026-10-20, decision D22)
 Re-checked 2026-10-20 on this branch: `pytest -q` gives 448 passed, 2 skipped. Nothing in this section is started yet.
 
 | Owner | Work | Plan | Next steps |

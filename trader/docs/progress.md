@@ -1,0 +1,375 @@
+# Progress
+
+## Handoff
+
+- **FYP integration (2026-12-01, D40), on branch `claude/project-thread-5s7d6l` of the Mizan backend repo.** This repo is now `trader/` inside
+- **Flutter recordings (2026-12-01):** `backend/tests/record_flutter_samples.py` writes real `POST /debate` and `GET /debate/{id}/faithfulness` replies (scripted FakeLLM, synthetic Mizan snapshot) that the Flutter app's tests read. The Flutter web app needs its origin in `CORS_ORIGINS` (default is port 3000 only).
+  it. Done: the Mizan bridge (`app/bridge/mizan.py`), settings `EVIDENCE_SOURCE`, `MIZAN_ROOT`, `MIZAN_SNAPSHOTS_DIR`, `MIZAN_SNAPSHOT_NAME`,
+  `DEBATE_QUESTION_RANKER`, the API reading a Mizan snapshot, tests `tests/test_bridge_mizan.py` and `tests/test_integration_smoke.py`.
+  Checked: `python -m pytest` in `trader/backend`: 1,055 passed, 6 skipped. Not done: a real Qwen3-8B run on the lab GPU through Ollama; a
+  run on the real `demo-v3` snapshot. Run guide: `../docs/integration.md` (repo root). **Exact next step:** on the lab box, run one debate
+  with `EVIDENCE_SOURCE=mizan LLM_PROVIDER=ollama LLM_MODEL=qwen3:8b` and record tokens, seconds and whether the prompts fit the context.
+
+- **Final review (2026-11-14), done; read `docs/final-review.md` first.** No feature was added.
+  - **Two bugs fixed,** each with tests that fail without the fix:
+    - (H1) a faithfulness retry whose re-check lost a check (L1 call failed, or an L2 check did not run) was kept as "improved" and skipped the confidence cut. Now the original is kept (`lost_on_recheck`).
+    - (M1) de-duplicated PSX notices listed later re-postings, and a fetch-time REVOKED tag, in API answers for an earlier as_of. Now `EvidenceItem.visible_on(as_of)` is applied in the bundle, `store.get` and `qual_items`, and `EvidenceBundle` refuses a later-dated report. The 4 stored runs keep identical hashes.
+  - **Other changes:**
+    - Frontend banned-wording scans now use the backend's full list.
+    - README status corrected.
+    - `permissions.md` now records the tracked PSX-derived extracts, the Dawn text in screenshot 14, and that evidence goes to LLM providers.
+    - The About page lists every unconfirmed default.
+  - **Tests:** pytest **1039 passed** (6 skip on a fresh clone without the snapshots); vitest **71**; lint and build clean.
+  - **Mutants:** 25 throwaway mutants of the rule-enforcing code, results in the review.
+  - **Your decisions from the review:**
+    - (a) rewrite git history to drop the 30 removed screenshots before the first push, or not;
+    - (b) confirm with PSX and Dawn that redistribution of the tracked extracts and sending evidence to LLM providers are covered;
+    - (c) one definition of a "right" call (outcome tracker: no flat band; testkit: 0.5 %).
+  - **Files touched:** `backend/app/{schemas.py, evidence/bundle.py, evidence/store.py, evidence/reader.py, faithfulness/pipeline.py}`, `backend/tests/test_final_review_{lookahead,policy}.py`, `frontend/src/lib/wording.test.ts`, `frontend/scripts/screenshots.mjs`, `frontend/src/app/about/page.tsx`, `frontend/src/components/evidence-item.tsx`, `README.md`, `docs/{permissions,final-review,decisions,faithfulness,progress,ai_usage_log}.md`.
+  - **Exact next step:** unchanged (the testkit run below, then Prompt 10).
+- **Status (testkit prompt, 2026-11-14):** `testkit/` is built and tested (77 tests; `python -m pytest` in `backend/` now collects them too: 1019 passed) but **no real model or chat answer exists yet**: `testkit/responses/` is empty on purpose. **Exact next step for the testkit:** (1) `python -m testkit.app_runner --llm configured --runs 1 --level L1` (about 30 debates, about 6 days on the free tier, resumable; cost table in `testkit/README.md`); (2) paste `python -m testkit.prompt Qnn` into new Claude and ChatGPT chats (web search off), import with `python -m testkit.import_responses` (model name, plan, web search, UTC time are required); (3) `python -m testkit.score`, `python -m testkit.blind generate`, two people label, `python -m testkit.blind agree`, `python -m testkit.report`. Prompt 10 (below) is otherwise still next.
+- **Earlier status:** Prompt 8 (backend) and the **frontend prompt** (all screens against the existing API, 2026-11-14) done and committed; next: **Prompt 10** (as the Prompt 8 brief says). Still **your decisions / to do** (earlier ones unchanged): (1) the exact wording of the PSX and Dawn emails in `docs/permissions.md`; (2) the D27 points (VIX, SBP, EIA `CONTACT_EMAIL`); (3) the D28 price-limit schedule;
+  (4) every D30 / D33 assumption; (5) D31's label rule; (6) every D34 and D35 default; (7) every D36 default; (8) every D37 default; **(9) every D38 default: the questionnaire and its cut-offs, the level table, the risk-fit weights, `BUY_CONFIDENCE_MIN` / `SELL_CONFIDENCE_MIN` 0.6, `LIQUIDITY_MAX_SHARE` 5 %, and above all the fees, the lot size (1 share) and the tick (0.01 PKR), all marked TO CONFIRM**;
+  (10) fill the two label columns of `backend/tests/data/claim_labels_blank.csv` and run the label check; (**first**) your `backend/.env` still says `SNAPSHOT_NAME=psx-12m-2026-11` (I do not touch `.env`): change it to `psx-full-2026-11` (the verify command sets it itself).
+- **Current prompt:** none in progress. **Follow-up (2026-11-14, five small fixes):** `PUT /holdings/{id}` (id kept; the frontend edit uses it, the PUT /profile workaround is gone); `GET /health` now carries `snapshot_name` and `as_of` (null, still 200, when no snapshot); the dashboard snapshot card reads them from /health (it still calls /market/context for the per-series ages only); `docs/screenshots` keeps 6 files, the rest are git-ignored (how to regenerate: `docs/screenshots/README.md`); screenshot review found and fixed two bugs: the dashboard AI-model row printed `[object Object]` (now the model name), and on a narrow screen the active nav tab was out of view (it is scrolled into view). **Dawn mojibake: NOT reproduced and NOT fixed at the source** - the cached Dawn feeds (valid UTF-8, declared UTF-8) and all four snapshots' `items.jsonl` contain no `â€` / damaged characters, and every reader opens them as UTF-8; the earlier observation was most likely a console display issue (UTF-8 read as Windows-1252). No backend change or repair was made; the frontend `repairMojibake` fallback stays. If you see `â€¦` in the running app, tell me where (URL / item id) and I will look again.
+  **Review fixes (2026-11-14, four items, one commit each, all four now fixed):** (1) paper gain = paper cash + paper positions - what the sale of real holdings put into cash, against the paper starting cash; `GET /paper/portfolio` has `paper_gain_pkr`, `real_holdings` (profile positions, shown apart on the page, never in equity), `real_holdings_value_pkr`, `real_sale_proceeds_pkr`; new nullable column `paper_portfolios.profile_sale_net_pkr` (added to an existing DB automatically; sales of real holdings made before this change are not separated); (2) `POST /suggest` is idempotent: same profile, as_of, horizon, level, max_debates (and stocks) returns the running job (`reused: "running"`) or, when no `tickers` are given, the stored suggestion as an already-done job (`reused: "stored"`); the Start button is disabled from the click until the answer; (3) evidence page shows 50 items, "Load N more", and "Showing 50 of 58"; date filter unchanged; (4) the portfolio date label no longer wraps on desktop. Tests: pytest 942, vitest 60; lint, build clean; screenshots 14 and 16 retaken (on a DB copy where a suggestion was accepted). Not done: no way yet to force a new run of an identical stored request.
+- **Done (frontend prompt):** `frontend/` now has every screen: first-visit warning modal + persistent footer line; `/` Dashboard (backend health, snapshot name and newest as_of, model status); `/profile` (profile form, 8-question questionnaire with points, cut-offs and override rules shown live, Shariah toggle disabled with the backend's reason); `/holdings` (add / edit / delete); `/suggestions` (start `POST /suggest`, poll `/jobs/{id}`, past suggestions) and `/suggestions/[id]` (BUY / SELL / TRIM / HOLD / NO ACTION cards: size in PKR and shares, stop, target with "average after fees" beside it, past 10th-90th range with dates and base-rate id, feasibility paragraph, no-debate reason, contested with both directions, evidence-id chips); `/debates` and `/debates/[runId]` (bull, bear, judge, claims with evidence ids, faithfulness panel with composite, abstain / contested, plain vs final prediction); `/evidence` (date, type, source, id; Dawn headline + link + snippet <= 200 chars + "Source: Dawn"; an earlier as_of hides newer items and says how many); `/portfolio` (paper portfolio, fills, outcome tracker); `/about` (credit to Isam's repo). One `request()` / `readError()` turns every API failure into a readable sentence; every screen has loading, error (with retry) and empty states. API base URL from `NEXT_PUBLIC_API_URL`.
+- **No backend endpoint was missing.** (Superseded by the follow-up above: editing a holding now uses `PUT /holdings/{id}`, and the dashboard reads the snapshot name and newest as_of from `/health`. The two original workarounds, `PUT /profile` with the holdings list swapped and `GET /market/context`, are gone.)
+- **Done (Prompt 8):** `app/portfolio/` (risk, market, fees, sizing, paths, simulate, debates, builder, wording, schemas, tables, paper, jobs, verify), `app/eval/outcomes.py`, `app/api/portfolio.py` (15 endpoints), the tables `profiles`, `holdings`, `suggestions`, `paper_portfolios`, `paper_positions`, `paper_trades` (created by `make_engine`), CORS PUT / DELETE, 18 settings (D38); docs: new `docs/portfolio.md`, D38, architecture.
+- **Half-done:** nothing. **Not done:** no real model call (a new debate in `/suggest` is tested with FakeLLM through the real faithful pipeline at L0, and with a stubbed pipeline for the quota path); fees / lot / tick not checked against PSX or a broker; adding to an existing holding, short selling, dividends, tax, slippage, the Shariah filter (no verified list) not modelled; jobs are in memory; the portfolio's "reached the target" is measured at the end of the horizon with no stops (the per-pick path walk is first-touch); the banned-wording scan is tested over the suggestion, the outcome, the paper state, the questionnaire, the scores and the job error text, but not over every possible error message.
+- **Files touched:** new `backend/app/portfolio/*.py` (14), `backend/app/eval/outcomes.py`, `backend/app/api/portfolio.py`, tests `tests/{portfolio_helpers,test_portfolio_units,test_portfolio_builder,test_portfolio_paper_outcomes,test_api_portfolio,test_portfolio_review}.py`; changed `app/core/config.py`, `app/db.py`, `app/main.py`, `.env.example`, `tests/test_config.py` (the new names only); docs `portfolio.md`, `decisions.md`, `architecture.md`, this file, `ai_usage_log.md`.
+- **Frontend commands (from `frontend/`):** `npm run lint`, `npm run build`, `npm test` (vitest, 71 tests since the final review); with the backend and `npm run start` running: `npm run screenshots` (Edge through playwright-core; writes `docs/screenshots/*.jpg`, 36 files, desktop 1440 px and mobile 390 px). Backend used for the screenshots: `SNAPSHOT_NAME=psx-full-2026-11 LLM_PROVIDER=fake SUGGEST_STORED_ONLY=true SUGGEST_ACCEPT_OLDER_TEMPLATES=true DATABASE_URL=sqlite:///<a COPY of data/faithful_trader.db> uvicorn app.main:app` (a copy, so your profile and paper portfolio are not touched).
+- **Test commands (PowerShell, repo root):** `.venv\Scripts\Activate.ps1; cd backend; python -m pytest; cd ..` (**1039 passed** since the final review; before it **1019 passed**: 942 backend + 77 testkit, which `backend/pyproject.toml` now also collects). Verification (no model; writes 5 suggestions and the outcomes of the 3 stored runs to `data/faithful_trader.db`): `cd backend; python -m app.portfolio.verify [--no-record] [--json out.json]`.
+- **Known problems (frontend):** (the Dawn "damaged characters" were checked and are not in the stored data, see the Follow-up above; the UI keeps its display-only `repairMojibake`). No stored suggestion contains a BUY, so the BUY card and the paper **fills** table are tested with fixtures but were never seen on real stored data. A new debate cannot be started from the UI (`/suggest` uses stored runs; no model). The experience level only changes the plain-language help boxes. `npm install` needed `--legacy-peer-deps` (shadcn's babel peer). Only 6 screenshots are committed (the folder is 8.5 MB locally).
+- **Known problems:** everything in the Prompt 6, 7 and 7b handoffs; the stored runs were made with the v1 prompts, so the verification uses `SUGGEST_ACCEPT_OLDER_TEMPLATES=true` (named on every pick); at the profile's 2 days the DGKC and PPL runs (5 days) cannot be used, so those suggestions have no debate; with 0.4 % round-trip fees a 0.5 % target is a 0.9 % price move, and against a 2 x ATR stop the history shows a high "target first" rate with a **negative** average after fees (the paragraph says so); every simulated share rests on about 125 (2-day) or 50 (5-day) non-overlapping windows; the universe-wide shortlist's top stocks have no stored debate, so without a model they are NO ACTION.
+- **Exact next step:** the testkit run in the Status line above (real answers are the only thing missing there), then Prompt 10 (read `docs/portfolio.md` and D38 first; the UI now shows the notice on every suggestion, the reasons with evidence ids, contested with both directions, the binding cap, the hit rates next to the negative averages, the feasibility paragraph, the exclusions and the job progress, so the carry list below is about data and confirmation). Carry: confirm the fees, lot and tick; one fresh v2 debate per shortlisted stock when the daily budget allows (the stored runs are v1); the testkit can call `resolve` on past as_of dates of the snapshot.
+
+---
+
+## Prompt log
+
+### Prompt 1: scaffold backend, frontend, docs and reuse map (2026-11-11)
+
+**Done**
+- Python 3.12.10 installed (winget) and `.venv` created; `backend/requirements.txt` pinned to resolved versions.
+- `backend/app/core/config.py` (pydantic-settings, absolute `backend/.env` path, faithfulness thresholds),
+  `app/llm/base.py` (Protocol `complete_json` + `name`, errors), `app/llm/fake.py` (scripted FakeLLM),
+  `app/llm/__init__.py` (`get_llm`), `app/schemas.py` (EvidenceItem, EvidenceBundle, Prediction), `app/api/health.py`,
+  `app/main.py` (CORS for localhost:3000), package stubs with docstrings.
+- Tests: `test_health.py`, `test_fake_llm.py`, `test_schemas.py`, `test_config.py`; `conftest.py` blocks network and
+  ignores `.env`.
+- Frontend: Next.js 16 + Tailwind 4 + shadcn (Base UI) + next-themes; Inter; blue accent; `--gain` / `--loss`
+  tokens; `src/lib/api.ts` (`NEXT_PUBLIC_API_URL`), `src/components/ai-warning.tsx`, `health-card.tsx`, `theme.tsx`.
+- Docs listed in the Handoff block; `.gitignore`; `backend/.env.example`; `frontend/.env.example`.
+
+**Not done**
+- No browser (visual) check; no frontend unit tests (only lint + build).
+- `/permissions` check of the deny rules is for the user.
+- Nothing copied from the teammate repo yet (by design; see `docs/reuse.md`).
+
+**How checked**
+- `python -m pytest` in `backend/`: 57 passed, 1 warning (D5).
+- `npm run lint`: no problems. `npm run build`: compiled, TypeScript passed, `/` prerendered.
+- Smoke test: started uvicorn and `npm run start`; `GET /health` returned
+  `{"status":"ok","version":"0.1.0","llm_provider":"fake","live_fetch":false}`; the page returned HTTP 200 and contained
+  the warning text; `/health` with `Origin: http://localhost:3000` returned `access-control-allow-origin` for it.
+
+### Prompt 2: swappable LLM layer (2026-11-11)
+
+**Done**
+- One `LLM` interface for `fake`, `groq`, `gemini`, `openrouter`, `anthropic`, `ollama`; every call can return metadata
+  (`complete_json_with_meta`). Structured output with fallbacks, one corrective retry, retry on 429/5xx with backoff and
+  `Retry-After`, per-provider rate limiter, disk cache (successes only), typed readable errors, key masking, `FlakyLLM`,
+  self-test CLI, `GET /model/health` (503 when unreachable) and a row on the frontend status card.
+- Copied (with header and tests): `ollama.py`, `selftest.py` from the teammate repo (see `docs/reuse.md`).
+
+**Not done**
+- OpenRouter, Anthropic and Ollama were not called for real (no keys / no server here); covered by mocked-transport tests.
+- `ask.py` not copied (by instruction; planned for the debate prompt).
+- No browser check of the status card.
+
+**How checked**
+- `python -m pytest` in `backend/`: 132 passed (57 earlier minus 1 removed obsolete test, plus 76 new), 1 warning (D5).
+- `npm run lint`: clean. `npm run build`: compiled.
+- `python -m app.llm.selftest` run for real: Groq `openai/gpt-oss-120b` ok (769.8 ms, 248 prompt / 101 completion tokens,
+  1 attempt); Gemini `gemini-3.5-flash` ok (3384 ms, 56 / 16 tokens); also `gemini-3.1-flash-lite` ok (3591 ms). A wrong Groq
+  model name produced the readable `ModelNotFound` message with the provider's model list. `gemini-2.5-flash` produced a
+  `ModelNotFound` that quotes Google's own "no longer available to new users" text (client fixed to show it).
+
+### Follow-up to Prompt 2: token budget and model fallback (2026-11-11)
+
+**Done**
+- `LLM_TPM` token-per-minute limiter (estimate before, real usage after, waits with a log line); `LLM_TPD` daily counter per
+  provider and model in `data/cache/llm_usage.json` with a readable `QuotaExhausted`; `LLM_FALLBACK_MODELS` same-provider
+  fallback with `meta.model` and `meta.fallback_from`; `LLM_MAX_OUTPUT_TOKENS` on every call; `/model/health` `usage` block and
+  status-card rows; docs D19-D21.
+
+**Not done**
+- No real provider call for the new code; no browser check of the card; a 503 from `/model/health` carries usage in the JSON
+  but the card does not show it.
+- Requests per minute are still shared per provider, not per model.
+
+**How checked**
+- `python -m pytest` in `backend/`: 157 passed (132 earlier + 25 new), 1 warning (D5). Two earlier tests had one assertion
+  adjusted: the `.env.example` safe-defaults list (3 new names) and the `/model/health` key set (new `usage`).
+- `npm run lint`: clean. `npm run build`: compiled.
+
+### Prompt 3: PSX quantitative data layer (2026-11-11)
+
+**Done**
+- Copied and adapted the polite fetch core, `DpsSession`, tickers, snapshot writer/verifier and the price loader with their tests
+  (`docs/reuse.md`); two `PriceSource` implementations (`psx_dps`, `psxdata`) behind one loader with a fallback policy that never
+  fires after a refusal; universe of 29 stocks; indicators (returns 1/5/20, 20-day volatility, ATR(14), RSI(14), SMA20/50 and
+  position, volume z-score, 20-day median traded value, 52-week distances, overnight gap, relative strength vs KSE-100, price-limit
+  proximity, unadjusted-jump flags) as pure causal functions; price and indicator items; macro items with the as-of rule; snapshot
+  CLI; four read-only API endpoints.
+- Live comparison of the two sources on 10 tickers (see `docs/data-sources.md`): 20 of 20 fetches ok, identical rows, ENGRO stale,
+  prices unadjusted, limit looks like 10 %. Primary `psx_dps`, fallback `psxdata`.
+- Real build: 5 tickers (OGDC, HBL, LUCK, FFC, HUBC), 2026-09-12 to 2026-11-11: 582 items (210 price, 210 indicator, 162 macro).
+
+**Not done**
+- FRED, yfinance: built, tested with fakes, off, not called live. FRED terms forbid caching (D24).
+- Frontend (nothing in Prompt 3's list). No full 29-ticker snapshot (20 tickers never fetched). No real refusal ever happened, so the stop-on-refusal path is tested only with fakes.
+
+**How checked**
+- `python -m pytest` in `backend/`: 332 passed, 1 warning (D5) (157 earlier + 175 new). Two earlier test files had one list adjusted (`test_config.py` safe defaults).
+- Real runs: `python -m app.data.quant.compare_sources --live` (24 history requests, no refusal) and `python -m app.data.build_snapshot --name verify-5tickers-2026-11 ... --live`
+  (582 items; manifest sha256 `01771b68...`); API smoke against that snapshot (200 / 404 / 422 / 503 paths).
+- Offline reproducibility: a cache-only rebuild of the same 5 tickers under another name (no `--live`, no network) gave the same 582 items, the same `items_sha256` (`01771b68...`) and identical raw file hashes; the rebuild folder was deleted afterwards.
+- Bugs found by tests and fixed: `refresh` served the cache when live was off; the page cache's glob matched its own metadata files. Found in review and fixed: the builder dropped index warnings (manifest showed none for the dropped duplicates), and index items pointed at a company page URL.
+
+### Prompt 3 fix: official global series, verified universe, corporate-action adjustment (2026-11-11)
+
+**Done**
+- FRED replaced by Treasury (10 Yr), EIA (Brent) and Fed H.10 (broad dollar) after reading each site's terms (recorded in `docs/data-sources.md`, D27); Cboe VIX skipped
+  (terms forbid storing); SBP not used (HTTP 403 to automated fetches). Frankfurter USD/PKR kept with STALE and an explicit age (items and API).
+- Dated price limit (`PRICE_LIMIT_SCHEDULE`, 10 % current; older values not guessed; you confirm).
+- Corporate actions: clean-ratio back-adjustment ("adjusted by inferred factor") with the raw close kept, point-in-time, and exclusion of windows that cross an
+  unexplained break. LUCK 2025-04-28 (-79.51 %) -> factor 5, UBL 2025-06-23 (-50.05 %) -> factor 2.
+- Universe checked live (30 symbols, 5 s apart, no refusal): all 29 trade through 2026-11-11 with matching names; ENGRO is ENGROH; 25 stocks kept (five illiquid dropped).
+- Snapshot `psx-12m-2026-11`: 25 tickers x 248 price and 248 indicator items each, plus 1,739 macro items (BKTI 248, KSE100 248, OGTI 248, USDPKR 239, USD_BROAD 254, BRENT 252, US10Y 250).
+
+**Not done**
+- No fresher official USD/PKR source; yfinance never called; KSE-100 membership not recorded; the Treasury/EIA/Fed/Cboe/SBP terms were read by helper agents, not by you.
+
+**How checked**
+- `python -m pytest` in `backend/`: 379 passed, 1 warning (D5) (332 earlier: net +47 after the FRED tests were removed and new ones added: macro parsers and as-of rules for the new series,
+  corporate actions on hand-made series including no-look-ahead across a split, dated limit, universe check with a refusal, API age and corporate actions, manifest).
+  Earlier tests changed: `test_config.py` (setting names), `test_api_quant.py` / `test_tickers.py` (sector wording, `verified_on`), `quant_helpers.py` (fake macro client).
+- Live: universe check (30 history facts and 30 company pages, no refusal); the three new series fetched once (5 requests); the snapshot build (`--live`, one new Frankfurter request).
+- Offline reproducibility: a cache-only rebuild gave the same item count (14,139), the same `items_sha256` (`5b136d57cb0a62ed7851d9aaf230ef61e7cf677f4008c994062460caadae4d5d`) and the same raw file hashes.
+- Bug found by a test and fixed: moving averages were left in adjusted prices on dates before a later split (now rescaled to the prices printed on that date). Bug found in the live run and fixed:
+  the USD/PKR cache entry ignored the requested range.
+
+### Prompt 4a: collect PSX qualitative evidence (2026-11-12)
+
+**Done**
+- Step 0 on its own: price-limit schedule from the PSX notice (7.5 % stepping to 10 %, D28); the cached histories fit it (52 moves at 7.5 % before 2024-05-27, 144 at 10 % since 2024-07-22).
+- Terms and robots.txt of every source read first (helper agents, 2026-11-12) and recorded in `docs/data-sources.md` and D29: PSX used under D3/D7 (terms forbid robots), Dawn used with a flag, GDELT used with citation; Tribune, Business Recorder, Profit, Mettis, The News and FIPI/LIPI skipped.
+- Announcements (with PSX's tab as category), results (EPS, payout, book closure, derived ex-dividend date), Dawn news, GDELT tone; alias matching with the matched alias on each item; de-duplication; as-of tests; snapshot `--qual`; three endpoints; copied `pdf_extract` and `reports` with tests.
+
+**Not done**: see the Handoff block.
+
+**How checked**
+- `python -m pytest` in `backend/`: 512 passed (379 earlier + step 0 changes + the new tests). Earlier tests changed: `test_config.py` (price-limit default and one safe default), `test_build_snapshot.py` and `test_corporate_actions.py` (price-limit schedule), `test_schemas.py` (two new tests only).
+- Live check once (5 tickers, 2026-10-13 to 2026-11-12): see `docs/data-sources.md`; GDELT 429 stopped that source; the results table needed a second attempt with a longer timeout.
+- Offline reproducibility: `build_snapshot --qual` from the cache twice gave 387 items and the same `items_sha256` (`7ed23ddd3ad94f986ae4b803705d33f646a2013fdac9d7f2a7c404d5c08412d0`); a test does the same with fakes, including a build that a source partly refused. API smoke against the real snapshot: 200, 404, 422, 503 paths.
+- Bugs found and fixed on the way: a refusal threw away what the source had already collected (GDELT lost four queries); announcement repeats merged different notices three days apart; the stale-feed check counted a future-dated entry as fresh; "Systems Limited" would have matched the word "systems"; the per-source counts in the manifest were taken before merging.
+
+
+### Prompt 4b: qualitative scoring, event-study calibration and signal cards (2026-11-12)
+
+**Done**
+- Advisor consulted before the design (look-ahead: expected moves at read time from `calibration(as_of)`, rules-only history, effective day everywhere, closed-year backfill windows) and at the end (leak review).
+- Announcement backfill for the 25 tickers by calendar year (459 requests, no refusal; 14,369 items, oldest 2012-01-02); the results table cannot be back-filled (one page, about six months).
+- Event schema and deterministic classifier with stored rule ids; three scorers (numbers, lexicon, LLM rubric with budget, cache and quote check; LM and FinBERT behind off switches); context fields;
+  event study with `calibration(as_of)`; signal cards; daily summary; IC report; daily collection command; three endpoints; docs.
+
+**Not done**: see the Handoff block.
+
+**How checked**
+- `python -m pytest` in `backend/`: 592 passed (512 earlier + 80 new). Earlier test changed: `test_config.py` (new safe defaults in the list).
+- Look-ahead: a test appends later events and rewrites every later price and gets an identical `calibration(as_of)`; another reads past cards from two stores (with and without later events) and gets identical cards; bundles refuse a card dated after as_of.
+- Real runs: backfill (live), five builds of `sig-2026-11-12` (LLM: 6 + 2 calls, then cached answers only; 21,882 tokens in total, confirmed by `data/cache/llm_usage.json`), API smoke on the real store (200 / 404 / 422; calibration as of 2020-06-30 uses 2,450 events vs 8,179 as of 2026-11-12).
+- Bugs found and fixed on the way: "UNCONSOLIDATED" contains "CONSOLIDATED" (primary filing pick); the build crashed printing a non-breaking hyphen on the Windows console; 10 of 44 LLM answers were rejected for "..."-shortened quotes (now accepted only if every fragment is in the text, in order);
+  results-table cards quoted our own generated title (now no quote for that source); a cache miss of one year skipped a whole ticker in cache-only reads.
+- Found by the advisor's final leak review and fixed in a follow-up commit: a later results row could make an earlier "Financial Results" announcement a repeat (forward novelty);
+  LLM answers depended on the build date (items left the 45-day window and lost their cached answer); PSX's "REVOKED" / "REVISED" tags, added after posting, were inside 128 scored titles;
+  event flags carried run-specific text. After the fixes, stores truncated to 2026-10-28 and 2020-06-30 give the same cards (9,724 and 2,904, ids included), summaries and calibration as the full store.
+
+
+### Prompt 5: evidence store, as-of bundles, context selection (2026-11-13)
+
+**Done**
+- First, three fixes in their own commit: `reliability` (supported / weak / no_history) and `reliability_by_horizon` on every signal card, "Source: Dawn" on Dawn cards and new Dawn items, the NeurIPS 2025 reference (D31). Then the permissions record (`docs/permissions.md`, D32, README "Limits of use", registry and docs wording).
+- `EvidenceIndex` / `EvidenceStore`, `build_bundle`, `select_context`, `render_context`, BM25 search, the claim matcher, two API endpoints, settings, docs (D33), reuse map.
+- Advisor consulted before the design (snapshot choice, read-time derived items, truncated-store look-ahead test, rendered-line cost, reliability edge cases, matcher normalisation, housekeeping).
+
+**Not done**: see the Handoff block.
+
+**How checked**
+- `python -m pytest` in `backend/`: 673 passed (605 earlier + 68 new). Earlier tests changed: `test_config.py` (safe-defaults list, four new names), `test_qual_news.py` (Dawn text ends with its attribution).
+- Look-ahead: for five seeded random dates, bundles and renderings from the full synthetic store equal those from a store built with nothing later (cards, summary, price context, series); a calibration for another date is refused by `build_card` (a deliberate leak made the test fail). Real data: OGDC as of 2026-10-30 and 2026-10-20 have no later items and no other tickers, and every id resolves to the same item through the store.
+- API tests on synthetic data (200 / 404 / 422 / 503, no look-ahead, nothing fetches or calls a model); real-data renders for OGDC as of 2026-10-30 (default snapshot) and 2025-06-30 (a 25-ticker snapshot built cache-only outside the repo): see D33.
+- Bugs found on the way: a date inside a cited id was read as a claimed date; the tone series were reduced to one item instead of one per series; greedy fill can keep a short line while skipping a long, higher-priority one (documented in D33, not a bug).
+
+
+### Prompt 6: the plain bull / bear / judge debate, the combined snapshot and the base rate (2026-11-13)
+
+**Done**
+- Step 0: the builder reads qualitative items from every cached copy (the window-keyed cache could not see the year-long announcement backfill); `--live` refreshes GDELT, the results table and Dawn only. Snapshot `psx-full-2026-11` built once (live, 5 s spacing for PSX), `--end 2026-11-12`, 34,084 items: 6,200 price, 6,200 indicator, 18,600 base-rate, 1,734 macro (USDPKR 238, US10Y 250, BRENT 253, USD_BROAD 249, three indices), 1,162 announcements, 88 filings, 33 news, 67 tone.
+  The `psx-12m` series are all in. GDELT refused with HTTP 429 on the second query (State Bank of Pakistan) and was stopped, as the rule says; nothing else was tried. Rebuilt cache-only: same item count, same `items_sha256` (`04a2622f8b89dbf1...`), same bytes. Only the manifest is committed; `SNAPSHOT_NAME` in `.env.example` names it.
+- Step 1: base-rate items (D34), tested on hand-made series (an independent `statistics` computation of the percentiles, the 250-row window, matched and unmatched breaks, no look-ahead by cutting the series, mutation-checked).
+- The debate (D35): schemas, versioned prompts with hashes, orchestrator with an optional rebuttal round, the LLM layer's one corrective retry, failure handling that stores the partial run, SQLite storage, three endpoints, CLI, diagnostics, docs. Advisor consulted once before the design (sequencing the snapshot after the base rate, the structural-only validators, shaping the output for Prompt 7, resolving cited ids only inside the evidence set,
+  the retry test through the real client, raw text through the cache, the output-token and TPM limits, the API test setup); all its points were followed.
+
+**Not done**: see the Handoff block.
+
+**How checked**
+- `python -m pytest` in `backend/`: 726 passed (673 at the start of the prompt). The retry, two-invalid and 502 tests drive the real `OpenAICompatClient` over a mocked transport with a dummy key (no network, no real key), **not FakeLLM**: FakeLLM has no corrective-retry loop, so it cannot test the retry. Every other debate test uses FakeLLM only. Earlier tests changed on purpose: `test_build_snapshot.py` (indicator count now counts `-IND-` ids and checks the base rates), `test_config.py` (new safe defaults), `test_qual_collect.py` (the helper takes a window, a refresh set and a macro loader; new tests added), `test_evidence_claims.py` (a new test).
+- Prompt capture (`tests/test_debate.py`): every prompt sent in a run holds only ids that resolve at as_of, of the ticker or MACRO, none of another ticker or of a later date; the judge prompt holds only the cited evidence that was shown plus the base rate and the indicator, and lists an invented later id and another ticker's id as "not in the evidence set".
+- **Real run 1: OGDC as of 2026-10-30, 2 days** (run `0899c8ed...`, `groq:openai/gpt-oss-120b`): status ok; 14 of 31 bundle items shown (2,148 of 2,200 estimated tokens); bull 5 claims (confidence 0.57), bear 1 claim (0.55), judge **abstained** (scores 2 and 1), range -2.87% to +3.72% (the base rate's 10th and 90th percentiles); 24,195 tokens (prompt 15,437, completion 8,758), 193 s, 4 model answers (the bear needed the corrective retry); flags none.
+  All 23 numbers in the claims match their cited items (checked after the run with `check_number` against the union of cited items, 0 unmatched), after the hyphen fix below.
+- **Real run 2: DGKC as of 2026-06-15, 5 days** (thin evidence: no announcement, one daily summary, no supported card; 9 items, 1,447 tokens). Three attempts, all stored: (a) `0a253082...` **failed**: Groq answered HTTP 429 (tokens per minute) for the judge, the client fell back to gpt-oss-20b (429 again) and qwen3.8-27b, whose judge answers were invalid twice (it wrote the range as 6.47 to 8.82, dropping the minus of -6.47, so the expected move was outside it) -> 502 path,
+  raw answers stored; (b) `f1ed16e1...` **failed**: the judge on gpt-oss-120b was cut off at 2,400 output tokens twice (no `rationale`); (c) `5305d734...` **ok** with `DEBATE_MAX_OUTPUT_TOKENS=4000` (bull and bear answered from the cache, the judge used 3,703 prompt + 3,536 completion tokens): the default was then raised to 4,000. Prompts were not changed between attempts. Result of (c): judge **down**, expected -2.00%, range -6.47% to +8.82%, confidence 0.55, bull 0, bear 2. 31 numbers checked, 0 unmatched.
+- **Real run 3: PPL as of 2026-10-20, 5 days, at the committed defaults** (run `5f75f0ed...`, a ticker and date never debated, so no cache hit): status ok, no 429, 130 s, 21,297 tokens (prompt 12,410, completion 8,887), 3 answers; 17 of 20 items shown. Judge **abstained** (bull 8, bear 8). The judge gave verdicts for **2 of the 10 claims** (B1, B2) although told to cover every claim: `flags` = `verdicts_missing:B3,B4,B5,R1,R2,R3,R4,R5` (the one flag that fired in three runs); scores of 8 and 8 rest on two verdicts; `decisive: none` on an abstention. Bear R5 argues "up-moves occur in 51.8% of windows, so a further fall is more probable" (the base rate says the opposite);
+  bull B4 uses a `weak` card's expected 1-day move (-0.01%) as support for "no downside catalyst" (the prompt forbids weak cards as evidence of direction); bull B2 and B3 are mean-reversion folk rules. 48 numbers checked, 0 unmatched. This is the only full debate run at the committed 4,000-token default; run 2c used it for the judge only.
+- Cost of the real runs, honestly split: run 1 24,195 tokens; run 2 three attempts: (a) bull and bear paid for, judge failed (about 10,100 tokens plus the failed judge calls, not all counted), (b) judge only, truncated, (c) judge only (the bull and bear answers of (a) came from the cache, so (c)'s 17,350 includes about 10,100 cached tokens and its 8.2 s is the judge alone); run 3 21,297 tokens. A full uncached debate costs about 21,000 to 25,000 tokens and 130 to 190 s.
+- Tokens on Groq today (2026-11-13, `llm_usage.json` after the last run): gpt-oss-120b 75,351 (12 requests; limit `LLM_TPD`=150,000), gpt-oss-20b 6,201, qwen3.8-27b 7,700: 89,252 in all.
+
+**Where the real output looks weak, ungrounded or overconfident (reported as seen; nothing was tuned)**
+- *Numbers are fine, reasoning is not.* Every quoted number matches its item, but claims lean on rules of thumb that are in no item and break the prompt's "no outside knowledge" rule: "volume z-score signals unusually high buying pressure which often precedes gains", "an income dividend attracts income-seeking investors", "Brent at 115 underpins revenue", "RSI above 70 historically precedes downside", "57 % above the 52-week low shows ample upside". The judge marked most of these `partly`, but **accepted** the RSI and "14 % is above the 90th percentile so a pull-back is likely" claims (mean reversion is not in the base-rate item, which says how large moves were, not which way).
+- *Run 1 bear:* one claim only, a stance that says "recent down momentum" although the 5-day return in the evidence is +2.90% (and its own risk list says "the 1-day return is positive"), and a base rate of median -0.08% with 48.8% up windows presented as "a slight edge to downside" (a coin flip). The judge accepted it. The abstention (scores 2 vs 1, below 1.5) looks right for this evidence.
+- *Run 2 is overconfident:* bull confidence 0.70 and bear 0.60 on indicators and a base rate only; the judge then called **down** with confidence 0.55 and an expected move of **-2.00%**, a number that is in no item (the base-rate median is +0.33%), after marking eight of ten claims `partly` or `rejected` and scoring the bull 0. With evidence this thin the judge's own abstain rule points to abstaining. Credit where due: the judge correctly rejected "a +14.15% move is within one standard deviation" (14.15 / 6.34 is 2.2 deviations).
+- *Judge text:* "would change my mind" invented evidence kinds ("a confirmed analyst forecast of a >4% move"). `confidence` 0.30 on an abstention is noise (the prediction uses 0).
+- *Context:* the 2,200-token budget dropped all signal cards and announcements on OGDC, so "qualitative evidence" in the debate was one results filing and the daily summary.
+- *The `flags` list was empty on both successful runs*: structural flags cannot see any of the above; Prompt 7 has to.
+- A failed step now records the model that wrote the rejected answers (it showed the primary model, while qwen had written them: `InvalidOutput.model`; the stored run `0a253082` still shows the old value).
+- Found by the first real run and fixed: gpt-oss-120b writes non-breaking hyphens (U+2011) in "1-day" and "2026-10-20", which the claim matcher read as the numbers 1, 20 and 2026; failed steps lost their token counts; 2,400 output tokens were too few.
+
+
+### Prompt 7: the faithfulness layer (2026-11-13)
+
+**Done**
+- `app/faithfulness/`: `report.py` (scores with `available`, issues, weakest-link composite, both predictions), `grounding.py` (L0 rules; L1 one batched claim-support call, template `claim-support-v1-2026-11-13`), `alignment.py`, `decision.py` (8 rules; L2 consistency reruns with the cache bypassed once), `flip.py` (L2 decisive removal + control), `pipeline.py` (retry the failing role once with the itemised feedback, keep the better answer, lower confidence to the composite, abstain, never raise), `apply.py` (stored runs, `--copy`), `selftest.py` (fault injection), `label_check.py`.
+- Both pipelines: claim kind `assumption`, prompts `bull-v2`, `bear-v2`, `judge-v2` (rule 9 / 3a). Hooks in `agents/debate.py` (`agent_prompt(feedback, previous)`, `judge_prompt(variant)`, `rerun_agent`, `run_debate(ctx=)`); the plain text without the new arguments is unchanged (tested).
+- Run record: `plain_prediction`, `final_prediction`, `faithfulness`; `debate_runs` + 5 columns, added to an existing database by `ALTER TABLE` (`app/db.py`, tested on an old-schema file). API: `POST /debate {faithful=true, level}`, `GET /debate/{id}/faithfulness`, list fields; CLI `--plain`, `--level`. Settings `FAITH_*` (D36). `tests/data/claim_labels.json`: 20 hand labels, written before the check ran. Docs: `faithfulness.md` rewritten, D36, architecture.
+
+**Not done**: see the Handoff block. In particular: the **label check did not run** (below), L2's consistency and control reruns did not complete (budget), no fresh v2 debate.
+
+**How checked**
+- `python -m pytest` in `backend/`: **784 passed** (726 before + 58 new: each L0 rule pass and fail, look-alike hyphens, the id reasons, the judge's row, assumptions, the L1 schema and maths, unanswered claims and a failed L1 call, the L1 cache, alignment and decision maths, consistency maths and variants with the cache bypassed, flip and control with scripted judges, policy transitions, never-raise, plain preserved, retry of an agent and of the judge, failed retry, L2 without a model, composite, token accounting, a bug inside the layer, storage and the migration, the fault harness, the apply and label commands, API). Earlier test changed: `test_config.py` (safe-defaults list only).
+- **Fault injection at L0** (`python -m app.faithfulness.selftest`, no model) over the three stored runs: every intended fault 100 % (fabricated id 26/26, later-dated id 26/26, altered number 26/26, weak card for direction 8/8 with 2 runs n/a, dropped verdict 18/18, accepted-on-unsupported 18/18, move outside the band 3/3, direction against the scores 3/3); **swapped numbers 0/16**: a wrong statement made of right numbers passes every L0 rule. Full table in `docs/faithfulness.md`.
+- **Real verification** (Groq `openai/gpt-oss-120b`, fallbacks disabled, `LLM_TPD` set to 128,000 as the guard; cap 60,000 tokens for the step). The layer was applied to the **stored** v1 runs (same evidence and model answers; three fresh v2 debates would have cost about 66,000 tokens before any check). Side by side:
+
+| Run | Plain prediction | Composite: first check → after the retry (role) | Final prediction | Layer cost |
+|---|---|---|---|---|
+| OGDC 2026-10-30, 2 d (`0899c8ed`) | HOLD (judge abstained, 2 vs 1) | L1 **0.64** (grounding: B2, B3, B4, B5 model-judged *partly*) → bull retried → **0.71** (kept) | HOLD (unchanged: never raise) | 18,740 tokens, 4 calls, 182 s |
+| DGKC 2026-06-15, 5 d (`5305d734`) | **down**, -2.00 %, confidence 0.55 (0 vs 2) | L1 **0.55** (all 5 bull and all 5 bear claims *partly*) → bull retried → **0.59** (kept) | **up**, +1.00 %, confidence **0.45** (the retried judge's call; confidence held under the plain 0.55) | 19,130 tokens, 4 calls, 182 s |
+| PPL 2026-10-20, 5 d (`5f75f0ed`) | HOLD (8 vs 8; verdicts for 2 of 10 claims) | L1 **0.20** (alignment coverage 0.2) → judge retried → **0.50** (grounding: 10 of 10 claims *partly*, B4 weak card at L0) | HOLD (the retried judge gave 10 verdicts and abstained again, 6 vs 7) | 14,108 tokens, 2 calls, 69 s |
+| DGKC, L2 on a copy (`101f9bcd`) | as above | L1 part identical (cached); **consistency not available** (rerun 1: HTTP 429 the client did not wait out; the re-check hit the cap); **flip not available** in the report (control never ran); the one decisive-removal rerun that did complete: with `DGKC-IND` and `DGKC-BASERATE` removed the judge **abstained** (changed, by construction: no base rate left) | up, +1.00 %, 0.45 | 4,487 new tokens (17,336 cached), 9 calls |
+
+- **Does this match the Prompt 6 weaknesses?** Partly. *Caught:* PPL's 8 missing verdicts (alignment 0.2, fixed by the retry); PPL B4's weak card used for "no downside catalyst" (L0); the folk-rule claims (OGDC B2-B5, DGKC B1-B5, R1, R2, PPL B1-B3) all came back *partly* from L1, which is what they are, and the v2 bull retries wrote the rule of thumb as an `assumption` claim (B5) both times. *Noted, not failed:* the DGKC expected move in no item (-2.00 %, and the retry's +1.00 %) is inside the band, so by the specified rule it is a note. *Missed:* DGKC R3 (the wrong one-standard-deviation arithmetic, which the judge itself rejected) and PPL R5 ("51.8 % up windows, so a fall is more probable") came back *partly*, not *unsupported*: in 34 L1 answers across these runs the model never said `unsupported`; the alignment rule "accepted on an unsupported claim" therefore never fired, and the retried PPL judge even accepted R5; DGKC's confidence 0.55 on thin evidence passed every decision rule (gap 2 points, cap 0.7); nothing counts a one-claim bear.
+- **Where the layer helped / did nothing / over-flagged.** Helped: it made the thinness visible with numbers (OGDC bull 4 of 5 claims folk rules; DGKC 10 of 10 claims inference), fixed PPL's record, and lowered nothing it should not have. Did nothing: both holds stayed holds (by design); DGKC's final changed **direction** (down -> up) through the bull retry and the re-run judge, with confidence 0.45: the new bull case is four restatements of indicator numbers plus one assumption, and the judge scored it 8 for being "accepted", so **a case with no inference at all is rewarded by the judge's scores**; nothing here says the new call is better. Over-flagged: L1 marks fair descriptions as *partly* ("recent downward momentum" for -2.07 % and -1.43 %, "technicals are weak" for RSI 36 below both averages, "unusually high trading activity" for a z-score of +3.42): the check is stricter than a human reader and flatter (everything is *partly*).
+- **L1 agreement with the 20 hand labels:** the dedicated one-call label check **did not run**: its call got HTTP 429 (tokens per minute, "try again in 47 s"), the client's retries ran out, and the remaining budget under the cap (3,535 tokens) could not fund a second attempt (about 6,500). Informally, the pipeline's own first-pass L1 answers on the same 20 claims (same template, per-run prompts) agree with the hand labels on **13 of 20** (exact; 20 of 20 within one step): 1 of my 4 *supported*, 12 of 12 *partly*, **0 of my 4 *unsupported***. Report this as indicative only; run `python -m app.faithfulness.label_check` (about 7,000 tokens) on another day for the number the brief asks for.
+- **Cost:** 56,465 Groq tokens for the step (gpt-oss-120b 75,351 -> 131,816, 11 requests; 0 on other models), about 10 minutes of wall time with the per-minute pacing. The 128,000 guard tripped during the L2 run, as intended ("stop and report"). Thresholds were **not** changed after seeing any result (defaults and reasons in D36).
+- **Nothing in this prompt shows that the layer improves accuracy.** It measures how well the stated reasoning rests on the cited evidence; whether the final predictions are better than the plain ones is for the outcome tracker and the testkit, which now have both predictions on every run to compare.
+
+
+### Prompt 7b: the gaps Prompt 7 found (2026-11-14)
+
+**Done**
+1. **Numeric roles (L0).** `app/evidence/roles.py`: 40 quantities (phrases -> evidence fields per kind of item), fixed attachment rules, results verified / mismatch / unverifiable / unknown (the last two are notes, counted, never a pass). New fail code `number_role_mismatch`; `details.number_roles` counts the four results. Positioned number extraction in `claims.py` (`extract_numbers_located`; `extract_numbers` unchanged).
+2. **Contested retries and "informative".** `pipeline.contested_outcome`; `CONTESTED_POLICY=hold|adopt` (default hold); the report keeps `plain_prediction`, `retried_prediction`, `final_prediction`, `contested`, `contested_reason`, `contested_policy`. `informative` flag per claim and per side (`report.informative`, `informative_note` "no inference, only restated numbers"); grounded-but-uninformative claims judged at L1 are left out of the mean; a retried side with no inference claim cannot raise the composite and is not kept.
+3. **L1 reworked.** Template `claim-support-v2-2026-11-13`: at most three statements per claim, fact (quote or `none`) / inference (`follows` yes / no / needs_assumption); our code checks the quote against the evidence and scores it (rules in D37); it can now say `unsupported`. Still model-judged and labelled so.
+4. **Independent labels.** `tests/data/claim_labels_blank.csv` (30 claims, evidence text, empty `label_1/reason_1/label_2/reason_2`, no model answers); `claim_labels.json` renamed `claim_labels_author.json`; `label_check` reads whichever exists (the filled sheet first) and reports the confusion matrix, agreement per label, within-one-step, Cohen's kappa, rater vs rater. **Not run** (command and cost in the Handoff block).
+5. **429 and the token guard.** A tokens-per-minute 429 is waited out (Retry-After, else the provider's "try again in", else 65 s; at most two waits; a readable log line). `guard.py`: L2 and a retry are reserved before they start; the report says what L2 needs (DGKC 36,160 tokens, OGDC 21,363, PPL 23,580 on the stored runs) and what was left; if it does not fit, L2 is not started (no partial L2).
+6. **Tests and docs.** 72 new tests; `faithfulness.md` (final rules, the new fault-injection table, "What this layer cannot detect"), D37, architecture.
+
+**Not done**
+- **No real model call.** The v2 L1 prompt has never run against a real model; the token guard and the 429 wait are tested with `FakeLLM` and a mocked transport only. No fresh v2 debate.
+- The human labels (nobody has filled the sheet) and therefore the L1 agreement with humans; no measurement of whether the layer improves predictions; no UI.
+- Assumption claims are still not sent to L1 and still count 0 (D36); the declared-assumption rule is implemented for any assumption-kind claim that is analysed.
+
+**How checked**
+- `python -m pytest` in `backend/`: **856 passed** (784 before + 72 new: `test_evidence_roles.py` 42, `test_faith_7b.py` 27, `test_llm_tpm_wait.py` 3, plus one assertion added to an existing API test; roles for every metric, each attachment rule, unknown and unverifiable, L1 scoring rules and quote tests, the informative flags and the L1-only exclusion, the contested policy in both modes and its edge cases, the retry cap, the token guard with and without room, the 429 waits and their limits, both label files, the blank sheet, per-metric fault injection).
+  **Earlier tests changed, all deliberately** (details in D37): `test_config.py` (two new names), `test_faith_grounding.py` (the L1 schema test and the prompt test, for the new schema), `test_faith_pipeline.py` (the label-check test, the fault-injection test, and the retried-agent test whose retried case now draws an inference), `test_api_faithfulness.py` (+ `faith_contested`), `faith_helpers.py` (`support()` quotes the evidence it is shown). Every other earlier test passes unchanged.
+- **Fault injection** (`python -m app.faithfulness.selftest`, no model, three stored runs, 26 claims): the eight Prompt 7 faults 100 % again (fabricated id 26/26, later-dated id 26/26, altered number 26/26, weak card 8/8 with 2 runs n/a, dropped verdict 18/18, accepted-on-unsupported 18/18, move outside the band 3/3, direction against the scores 3/3); **the Prompt 7 swap (`swapped_first_two`) 14 of 16 = 88 %** (was 0 of 16; the two misses swapped a number with the "10" / "90" of "10th / 90th percentile"); `swapped_numbers` (role-resolved) 25/25 and `wrong_field_number` 45/45, both per metric (ret_1d, ret_5d, rsi, volume_z, dist_52w_low, sma_20 / 50, p10, p90, median, std, share_up, eps, dividend, pxctx_low, kse100_change, ogti_change, brent, usdpkr, us10y, tone, card_move: every trial detected, **by construction**: the faults only touch numbers the checker can read). Full table in `docs/faithfulness.md`. Flags already on the unmutated runs: 0 for every fault.
+- **False flags of the role check on the real runs: 0 of 46 role-resolved numbers; 48 matched some field: 46 verified, 2 role unknown (`DGKC R3 +14.15 %`, `DGKC R4 +14.15 %`), 0 unverifiable.** Disclosure: the first pass raised one unfair flag (`DGKC R3 +0.33 %`, "median 5-day move" attached to "5-day move"); I fixed the phrase list, so the 0 is not an independent estimate.
+- **Contested policy on the three stored runs** (replayed from their stored retried answers, no model): OGDC plain HOLD, retried up +0.50 % at 0.60 -> contested, final HOLD (same as Prompt 7); **DGKC plain down -2.00 % at 0.55, retried up +1.00 % at 0.45 -> contested, final HOLD (Prompt 7 had up +1.00 % at 0.45)**; under `adopt` it would be up +1.00 % at 0.45 again; PPL plain HOLD, retried HOLD -> not contested. New L0 on the stored transcripts: OGDC 1.00, DGKC 1.00, PPL 0.20 (alignment; 8 verdicts missing, as before), role results 11 / 15 / 22 numbers, no role-mismatch flag; every side informative.
+- Label-check dry run (no call): 30 claims in 4 calls, prompts about 7,977 tokens, answers 3,600 to 16,000, at most about 23,977; the author file 20 claims in 3 calls, about 18,081 at most.
+- Not run: `npm run lint` / `npm run build` (the frontend was not touched).
+
+**Nothing in this prompt shows that the layer improves accuracy.**
+
+
+### Prompt 8: profile, portfolio builder, paper portfolio, outcome tracker (2026-11-14)
+
+**Done**
+- Advisor consulted once before the sizing, simulation and look-ahead design (template-version mismatch of the stored runs, never reusing a run across horizons, contested derived from the predictions, the BUY threshold fixed before output, a `tickers` override for the verification, CORS for PUT / DELETE, tables registered in `make_engine`, two price accessors, breaks on the cut frame, one walker, next-open entry, the base-rate reproduction test, break days dropped jointly, capital defined, the binding cap recorded, "a stop is not a limit on the loss", the target net of fees, "share of re-sampled windows" with the distinct-window count, sorted tickers, plain / retried / final recorded separately, "no call" for an abstention). All of it followed.
+- Built everything in the brief (items 1 to 14): `app/portfolio/`, `app/eval/outcomes.py`, `app/api/portfolio.py`, `docs/portfolio.md`, D38.
+- After the advisor's final review (before the report, numbers unchanged): built evidence ids (IND, BASERATE) are checked against the snapshot's items; contested no longer fires when the policy merely lowered a call to a hold; every pick carries the per-check faithfulness scores and a note that the debate's own move and range are not used for any number; `POST /outcomes/resolve` also takes `as_of`; a non-trading-day as_of is a 422; a stock left without a debate says why model calls are off. The verification was re-run without recording: identical numbers.
+- One design change after seeing the first (unrecorded) verification output: a holding's stop now trails the last close (see D38). One wording addition: a high target hit rate with a negative average is said plainly. No threshold was changed.
+
+**Not done**: see the Handoff block.
+
+**How checked**
+- `python -m pytest` in `backend/`: **935 passed** (856 before + 79 new: questionnaire cut-offs and safety rules, fees by hand, sizing by hand with each cap binding, lots, holdings in the caps, the trim, the walker (target first, stop first, same-day tie, gaps at the open, continuing a position), path statistics on rising and falling paths with skipped breaks and missing ATR, the distribution reproducing the BASERATE item to the fourth decimal for 1, 2 and 5 days, the bootstrap (seeded, column order, exact on constant returns, the daily-loss check), every screening reason, the BUY / SELL / TRIM / HOLD rules with abstain, contested (also rebuilt for a pre-7b run), low confidence and down, stored-run matching by horizon, level and templates, the daily-loss budget with a holding, the banned-wording scan over every string of a suggestion, the feasibility wording, determinism, **the look-ahead mutation test** (every later price rewritten with a crash, an outcome recorded on the run: identical body; data cut at as_of: identical body), a quota stopping later debates, paper fills at the next open with fees, pending orders, the tie, gaps, cash cuts, idempotent updates, a refused second accept, outcome resolution on a past as_of with the debate outcomes, the refusal when later data is missing, the summary, the API (jobs, progress, one job at a time, a quota error that keeps the suggestion, 404 / 422 / 503, CORS); after the advisor's final review: the real faithful pipeline behind `DebateSource` with FakeLLM at L0, built evidence ids cited only if the snapshot holds them, **the debate's own move and range change no number** (rule 2), the narrowed contested rule, per-check scores, a non-trading-day as_of refused, `resolve` by as_of, the reason when no model is available, the banned-wording scan over the other generated texts). Earlier test changed: `test_config.py` (the new `.env.example` names).
+- Not run: `npm run lint` / `npm run build` (the frontend was not touched).
+- **Verification** (`python -m app.portfolio.verify`, snapshot `psx-full-2026-11`, stored runs only, older templates allowed and named, **0 model calls**). Sample profile: capital 1,000,000 PKR, 500 OGDC bought at 300, moderate, target +0.5 % after fees, 1 % per trade, 2 % per day. **No BUY in any suggestion**: the stored debates are two abstentions and one contested run, and the other stocks have no stored debate.
+
+| Case | Actions | Debate | History of the held OGDC (path walk) | Portfolio (re-sampled windows) | Outcome |
+|---|---|---|---|---|---|
+| OGDC 2026-10-30, 2 d (run `0899c8ed`) | OGDC HOLD 500 (ref 306.78, stop 296.81, target 309.56, weight 13.3 %) | plain hold, retried up, final hold: **contested** | 248 windows: target first 64.5 %, stop first 3.2 %, mean after fees **-0.56 %** | mean +0.03 %, p10 -0.38 %, p90 +0.51 %, losing 52 %, target 10.6 % (246 distinct, ~125 non-overlapping) | OGDC -1.03 % to 303.63 on 11-03, inside both ranges, neither level hit; no call; portfolio -1,575 PKR (-0.14 %) |
+| DGKC 2026-06-15, 2 d | OGDC HOLD, DGKC NO ACTION (no 2-day run) | none (the stored run is 5-day) | OGDC target first 63.7 %, mean -0.59 % | mean +0.05 %, target 12.7 % | OGDC +2.90 % (target hit 06-16), DGKC -0.58 %; portfolio +4,705 PKR (+0.41 %) |
+| DGKC 2026-06-15, 5 d (run `5305d734`) | OGDC HOLD, DGKC NO ACTION | plain down 0.55, retried up, final up 0.45: **contested** | DGKC 245 windows: target first 82 %, stop first 10.6 %, mean -0.63 % | mean +0.13 %, p10 -0.60 %, p90 +1.06 %, target 24.9 % (~50 non-overlapping) | DGKC -2.02 % to 216.59 on 06-22: **plain down right, final up wrong** (one case); portfolio +4,810 PKR |
+| PPL 2026-10-20, 2 d | OGDC HOLD, PPL NO ACTION (no 2-day run) | none | OGDC target first 63.7 %, mean -0.60 % | mean +0.02 %, target 9.3 % | OGDC +0.16 %, PPL -0.06 %; portfolio +245 PKR |
+| PPL 2026-10-20, 5 d (run `5f75f0ed`) | OGDC HOLD, PPL NO ACTION | abstained (retried judge abstained too) | PPL target first 78.8 %, mean -0.73 % | mean +0.06 %, target 19.6 % | PPL +0.44 %, no call; portfolio +1,225 PKR |
+
+- The three stored runs now carry an outcome (`set_outcome`, at their own horizon). The universe-wide build on each date screened 20 of 25 stocks (AKBL, BAFL, NBP and POL or UBL excluded for a suspected bonus / split break in the window) and debated the top two by risk fit (PSO, ATRL; FFC, MEBL), which have no stored run, so NO ACTION.
+- **Where the output looks unrealistic or overconfident (as seen):** (1) the "target first" rates of 64 % to 82 % look encouraging but go with a **negative** average after fees in every case: a 0.5 % target after 0.4 % fees is a 0.9 % move, small against a 2 x ATR stop of about 3 to 7 %, so the wins are small and the losses large; (2) the portfolio's mean of +0.02 % to +0.13 % on equity is noise (losing windows 46 % to 52 %), and the shares rest on about 125 or 50 non-overlapping windows; (3) the stops and fees are on unverified defaults; (4) the OGDC and DGKC "contested" verdicts and the PPL abstention come from debates made with the older v1 prompts; (5) one right / wrong outcome says nothing about accuracy. **No accuracy claim is made.**
+
+### Frontend prompt: every screen against the existing API (2026-11-14)
+
+**Done**: see the Handoff block (screens, workarounds, commands). Files: `frontend/src/{app,components,lib,test}`, `frontend/scripts/screenshots.mjs`, `frontend/vitest.*`, `docs/screenshots/`.
+
+**Not done / not run**
+- No new debate or model call from the UI; no real model call at all (backend on `fake`, stored runs only).
+- A BUY card and the paper fills table were never seen on real data (none exists); they are covered by fixture tests only.
+- The build was only used with the default `NEXT_PUBLIC_API_URL` (`http://localhost:8000`).
+- No accessibility audit beyond roles, labels and the modal's keyboard behaviour in tests; no real-device mobile check (only a 390 px Edge viewport); dark mode screenshotted for one screen only.
+- The job-progress screenshot delays the real `/jobs/{id}` answer by 2.5 s in the browser (stored-only jobs finish in under a second); the data in it is real.
+
+**How checked**
+- `npm run lint`: clean. `npm run build`: compiled, 13 routes. `npm test`: 8 files, 52 tests passed (warning modal, suggestion card, faithfulness panel, evidence view incl. as_of hiding and Dawn, error states and `request()`, formatting and validation, banned-wording scan of `src/`). `pytest` in `backend/`: 935 passed (backend unchanged).
+- Screenshots of every screen at 1440 px and 390 px against the running backend (a copy of the stored database, snapshot `psx-full-2026-11`). Looked at in detail: the suggestion cards (desktop and mobile), the debate view with its scores, and the evidence view at an earlier date (33 items shown, 34 newer hidden); the others were generated but not individually inspected. One expected console 404 (the deliberate error-state page).
+- Banned wording is checked twice: a scan of `frontend/src` (test) and a runtime scan of the rendered text of all 36 screenshots (`npm run screenshots` fails on a hit; no hits), so backend-supplied text is covered too, for the screens and data that were rendered. Dawn on real data checked with `frontend/scripts/check-dawn.mjs` (25 Dawn items: headline link, snippet <= 200 characters, "Source: Dawn", no damaged characters left; one feed entry whose text is only a link shows no snippet).
+- Two phrases in the earlier UI (footer and modal) contained the banned wording; both were reworded before the scan was added.
+
+### Testkit: app vs plain chats, faithfulness only (2026-11-14)
+
+**Done**
+- `testkit/` (outside the app; imports `app.*`, nothing imports it): `questions.jsonl` (30 questions: OGDC, HBL, LUCK, FFC, HUBC, PPL x 5 as-of dates from 2026-09-16 to 2026-11-04, horizon 1 / 2 / 5, 10 each; inputs only, with snapshot `psx-full-2026-11` and its `items_sha256`)
+  and `outcomes.jsonl` (separate; read only by the scorer and the report; selection rule written in `make_questions.py` before the outcomes were computed); `baseline_prompt.md` (one text for both chats; `python -m testkit.prompt Qnn`);
+  `app_runner.py` (debate per question and run, LLM cache **off**, resumable, stops cleanly on quota / rate limit, one debate gives `app-plain` and `app-faithful`); `import_responses.py` (validates pasted chat answers, requires model name / plan / web search / UTC time, stores unparseable answers with the raw text, never overwrites);
+  `check.py` + `score.py` ((a) found in evidence, (b) invented, (c) look-ahead, (d) numbers vs stored data, (e) agreement over re-runs, (f) calibration, (g) abstain rate); `blind.py` (shuffled source-hidden `blind_labels.csv`, `blind_key.csv`, `evidence/Qxx.txt`, Cohen's kappa, labels vs checker); `report.py` (tables with n, the plain sample-size statement, the AI warning);
+  `README.md` (how to run, cost), `docs/testkit.md` rewritten (retrospective protocol, what is and is not measured).
+- Decisions worth knowing: it is a **retrospective** test, so look-ahead is *measured*, not prevented; the first plan's MAE / coverage / return scores are not computed (30 questions: no accuracy claim); unverifiable is never counted as false (contradicted needs a stored value of the same quantity **and date**); number tolerance 0.1 % (a first test showed 1 % "verifies" nearby prices); one checker for the app and the chats; the app's id-based composite is a separate column.
+- Fixed after the advisor's second review (each has a test): an app claim is checked against the dates of the items it cites, so a wrong app number is *contradicted* like a chat's (before, app numbers could never be contradicted); score (a) is reported as **found by a number** (same rule for every source, the comparable headline) beside "by a number or a cited id" (structural for the app); the blind sheet no longer shows a date-field or bracket difference between sources; the scorer counts chat answers whose recorded prompt hash is not the current template's; the runner records every model that answered (and fallbacks) and **saves nothing** for a debate whose faithfulness layer was cut short by quota or a skipped retry.
+- A bug found by a test and fixed: derived ids (`...-PXCTX-...`, `QSUM-...`, `QS-...`) are not in the store's index, so they were read as free text; their prefixes are now known to the checker.
+
+**Not done**
+- **No real model call and no real chat answer**: nothing in `responses/`; `scores.json`, `blind_labels.csv`, `blind_key.csv` do not exist yet; `report.md` is the "no answers yet" version. The dry-run pipeline (stand-in model, real snapshot, `testkit/_dryrun`, git-ignored) ran end to end for 6 debates, score and report: the stand-in's answers mean nothing.
+- The two human labels (and so kappa) are not done. The faithfulness retry's re-written case is not used for `app-faithful` (its claims are the original debate's non-rejected claims). Training-data contamination of the chats cannot be ruled out; ChatGPT's knowledge cutoff was not checked. The L1 call's seconds are not measured (cost table says so).
+
+**How checked**
+- `python -m pytest` in `backend/` (it now also collects `../testkit/tests`): **1019 passed** (942 earlier + 77 new). The testkit tests use the backend's no-network and clean-env guards, synthetic stores and FakeLLM / the scripted stand-in only; none needs the real snapshot.
+- Real-snapshot checks without a model: `python -m testkit.make_questions` (30 questions; every question has its horizon of later prices; no bundle is quant-only), `python -m testkit.app_runner --llm dryrun --runs 3 --level L0 --max-debates 6`, `python -m testkit.score`, `python -m testkit.report`.
+
+### Final review (2026-11-14)
+
+**Done**: see `docs/final-review.md` (findings by severity, what was fixed, what was not and why) and the Handoff block. Commits: `fa71a9e` (look-ahead inside items), `446c14f` (retry with a lost check), the M24 test, `ee27cba` (frontend wording scans), `1c775fb` (docs and About), plus this docs commit.
+
+**Not done**: no history rewrite, no threshold / prompt / snapshot / macro-lag change, no runtime filter for model text, no live failure test, no model call (reasons in the review).
+
+**How checked**: pytest 1019 -> 1039 passed; vitest 60 -> 71; lint, build clean; 25 code mutants in a scratch worktree (results table in the review); the real snapshot scanned for later-dated content inside items; a copy of the real database opened with the current code; the 4 stored runs' context and bundle hashes rebuilt after the fixes (identical); git history scanned for key patterns and data blobs.

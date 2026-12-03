@@ -239,24 +239,33 @@ confirm or correct those lines before the report.
 - **Decision:** the pipeline is run when someone builds a snapshot; nothing refreshes automatically and a decision does not trigger a refresh.
   Isam: "the current pipeline is fine". The incremental-refresh design discussed on 2026-10-15 was not built.
 - **Consequence:** the data stops at prices 2026-10-13 and announcements 2026-10-15 until a new snapshot is built with `--live`.
+- **Status (2026-12-03):** partly superseded by D23 (2026-12-01): a central Postgres store run by Isam, with a refresh schedule he controls. The one-time-pull rule stood until then.
 
 ## D17. Demo data is shared out of band as a zip, never through git (Isam, 2026-10-16)
 - **Decision:** teammates get `mizan-demo-data.zip` (snapshot `demo-v3/items.jsonl` and `data/cache/prices/`, about 380 KB), kept outside
   the repo and checked against the committed manifest hash. It contains PSX data: team only, not public (D4).
+- **Status (2026-12-03):** partly superseded by D23 (2026-12-01): teammates are to read the data through the API or a database URL; the zip stays only as a fallback.
 
 ## D18. ENGRO dropped and OCR dropped (Isam, 2026-10-15)
 - Recorded as updates to D5 and as D9; listed here so the decision index is complete.
 
-## D19. Post-mid plan: RAG (Isam), chart view, model latency/benchmarking (2026-10-20)
-- **Decision:** after the FYP-1 Mid the work splits three ways: Isam builds retrieval-augmented generation over the as-of bundle
-  (`docs/rag-plan.md`); a teammate **[name]** builds a TradingView-style price chart in the Flutter app from `GET /tickers/{ticker}/prices`;
-  a teammate **[name]** measures latency and compares local models (sizes, quantisations) on our hardware, results in
-  `docs/model-benchmarks.md`. Multi-agent debate and the faithfulness layer are still not in scope; SBP/macro data remains planned.
-- **Consequences:** the mid plans (`retrieval-plan.md`, `mid-and-next-plan.md`, `rubric-mid.md`, `api-plan.md`) moved to `docs/archive/`;
-  the endpoint list is now `docs/api.md`. RAG builds on the existing `select_context`, `ask()` and `POST /ask` (D13) rather than
-  replacing them. Benchmarks and RAG use the same `LLM` interface and a fixed set of test questions; every reported result names its
-  model tag and quantisation, and one model will be fixed for the faithfulness experiments (to be recorded here).
-- **Open:** the two teammates' names; whether `stance` is added to the `/ask` response (agree with the frontend teammate).
+## D19. FaithfulTrader brought into this repo under `trader/`, joined to Mizan by a bridge (team, 2026-12-01)
+D14 to D18 are above (merged from branch `docs/post-mid-status`, 2026-12-03); the post-mid plan drafted on that branch as D19 is now D22.
+- **Decision:** Shahzeb's FaithfulTrader (bull / bear / judge debate, the faithfulness layer (up to five checks), portfolio builder, testkit, Next.js
+  UI; built in November from this repo's code) is added under `trader/` with `git subtree add`, keeping its 58 commits. Isam agreed
+  (relayed by Shahzeb, 2026-12-01). A bridge (`trader/backend/app/bridge/mizan.py`) lets the debate read a Mizan snapshot and use Mizan's
+  normalised BM25; both sides' code is otherwise unchanged and nothing was deleted.
+- **Reasoning:** the FYP promises the debate and the faithfulness evaluation on a local model; FaithfulTrader already implements and tests
+  them (1,033 tests before the bridge), and porting it file by file into `mizan/` would take days. One repo keeps every member's commits in
+  one history and lets the debate cite the same evidence ids the Mizan API serves.
+- **How:** `EVIDENCE_SOURCE=mizan` (FaithfulTrader setting) builds its evidence store from a verified Mizan snapshot; `DEBATE_QUESTION_RANKER=
+  mizan_normalized` ranks evidence against a debate question with Mizan's tokenizer (D15). Defaults keep FaithfulTrader's old behaviour.
+  Run guide and limits: `docs/integration.md`.
+- **Checked with fakes only (2026-12-01):** Mizan 448 passed, 2 skipped; FaithfulTrader with the bridge 1,055 passed, 6 skipped (they need its
+  git-ignored snapshots). **Not yet run on a real model or real data.**
+- **Open:** two APIs on two ports (8000 Mizan, 8001 FaithfulTrader) because they pin different FastAPI/Pydantic versions; the duplicated
+  fetcher, Ollama client and BM25 inside `trader/` are to be merged after the demo.
+- **Wording corrected 2026-12-03:** this entry first said "four-check". `trader/backend/app/faithfulness/report.py` lists five checks (`CHECK_ORDER`: grounding, alignment, decision, consistency, flip; the last two only at level L2), so the docs now say "up to five checks", as `trader/README.md` does.
 
 ## D20. Hybrid search (BM25 + local embeddings) is a planned RAG step (Isam, 2026-10-20)
 - **Decision:** retrieval for RAG combines BM25 with embeddings from a local embedding model. The embeddings are stored as a numpy index,
@@ -267,6 +276,7 @@ confirm or correct those lines before the report.
   a hosted one would also copy PSX data to a third party (D4).
 - **Order (docs/rag-plan.md):** `/ask` on the real model, context-length test, gold-set baseline, price-row compression, hybrid search,
   chunking.
+- **Status (2026-12-03):** the "no vector database" line is under review: Isam earlier said he wants a vector database for RAG. Partly superseded by D23 (2026-12-01); open question recorded there.
 
 ## D21. The GPU box is the shared backend (Isam, 2026-10-20)
 - **Decision:** the API runs on the GPU box, next to the model, with the snapshot, caches and embedding index stored only there.
@@ -275,3 +285,44 @@ confirm or correct those lines before the report.
   authentication, so it must only be reachable from the team's own machines (Tailscale or a firewalled LAN), never exposed to the
   internet; it serves PSX-derived text (D4). Still no live fetching from a request (D11).
 - **Open:** set-up steps on the box (who, when), and whether the university LAN allows it or Tailscale is needed.
+- **Status (2026-12-03):** partly superseded by D23 (2026-12-01): the market-evidence store is to be a central Postgres run by Isam, so "stored only on the GPU box" no longer holds for the data. The model still runs on the GPU box, and the no-authentication rule (never expose the API publicly) stands.
+
+## D22. Post-mid plan: RAG (Isam), chart view, model latency/benchmarking (2026-10-20)
+- **Numbering:** drafted 2026-10-20 as D19 on branch `docs/post-mid-status`; renumbered D22 on 2026-12-03 because D19 was taken by the FaithfulTrader integration decision on `main`.
+- **Decision:** after the FYP-1 Mid the work splits three ways: Isam builds retrieval-augmented generation over the as-of bundle
+  (`docs/rag-plan.md`); a teammate **[name]** builds a TradingView-style price chart in the Flutter app from `GET /tickers/{ticker}/prices`;
+  a teammate **[name]** measures latency and compares local models (sizes, quantisations) on our hardware, results in
+  `docs/model-benchmarks.md`. Multi-agent debate and the faithfulness layer are still not in scope; SBP/macro data remains planned.
+- **Consequences:** the mid plans (`retrieval-plan.md`, `mid-and-next-plan.md`, `rubric-mid.md`, `api-plan.md`) moved to `docs/archive/`;
+  the endpoint list is now `docs/api.md`. RAG builds on the existing `select_context`, `ask()` and `POST /ask` (D13) rather than
+  replacing them. Benchmarks and RAG use the same `LLM` interface and a fixed set of test questions; every reported result names its
+  model tag and quantisation, and one model will be fixed for the faithfulness experiments (to be recorded here).
+- **Open:** the two teammates' names; whether `stance` is added to the `/ask` response (agree with the frontend teammate).
+- **Status (2026-12-03):** the sentence "Multi-agent debate and the faithfulness layer are still not in scope" is out of date: FaithfulTrader (debate and faithfulness layer) was brought in as D19 on 2026-12-01.
+
+## D23. One central Postgres data store, run by Isam (Isam, 2026-12-01)
+- **Decision (as Isam described it):** the pain is that cached PSX data is copied to teammates by hand (the zip, D17). The market-evidence data goes
+  into one central Postgres database that Isam runs himself on a server he manages. He controls the refresh schedule; teammates read the data
+  through the API or a database URL instead of scraping or copying files.
+- **Partly supersedes:** D16 (one-time pull, nothing refreshes) and D17 (zip hand-out; the zip stays only as a fallback), and the "stored only on the
+  GPU box" part of D21. D20's "no vector database" is under review (see open).
+- **Two stores, kept separate:** market evidence (this decision, Isam's server) versus user data (the Flutter app's per-user portfolio data, which
+  already lives in Supabase Postgres).
+- **Code today (checked 2026-12-03, nothing changed by this decision yet):** `trader/backend/app/db.py` uses SQLModel on SQLite by default, with a
+  `DATABASE_URL` override and an `ALTER TABLE ADD COLUMN` helper; the evidence snapshots are `items.jsonl` files on disk
+  (`mizan/retrieval/store.py`, `trader/.../evidence/snapshot.py`), not tables.
+- **Open (not decided; the analysis is the assistant's):**
+  - Vector database for RAG: Isam earlier said he wants one (familiar, low effort, room for other data types). That conflicts with D20 and D21 as
+    written. Suggestion, not a decision: pgvector inside the same Postgres would satisfy both wishes.
+  - Schema: the `EvidenceItem` fields (`id`, `ticker`, `source`, `type`, `date`, `text`) or FaithfulTrader's superset (`kind`, `market`, `value`,
+    `values`, qualitative fields); the bridge (`trader/backend/app/bridge/mizan.py`) already converts between them.
+  - Access: a database URL means credentials. Keep the server on a private network (Tailscale or a firewalled LAN) with a read-only role for
+    teammates, in line with D21.
+  - Server details (host, refresh schedule): [Isam to fill in]. Nothing about the server is recorded here.
+  - Scope for 2026-12-10: keep it minimal (a `DATABASE_URL` and a loader from existing snapshots); no rewrite.
+- **Low-priority note, not a task (Isam, 2026-12-03):** data versioning. Faithfulness is scored inside one run against that run's own evidence, so a
+  refresh cannot change an existing score, and `debate_runs` already stores a `bundle_hash` per run (`trader/backend/app/agents/storage.py`).
+  Re-running an old debate after a refresh may see different data (the hash shows it), and comparing runs made weeks apart has data drift as a
+  possible confound. No-look-ahead still filters on the item `date`, not on any ingestion time.
+- **Also recorded (Isam's idea, not decided):** Isam sees Ikhlaas as a practical app and is weighing a CPU-only fallback with free hosted model APIs
+  (for example Groq) for users without a GPU, running a portfolio analysis once or twice and reusing the stored result for follow-ups.
