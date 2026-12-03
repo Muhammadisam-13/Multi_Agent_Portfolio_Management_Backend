@@ -90,7 +90,7 @@ tests, `MIZAN_LIVE_OLLAMA=1`). Nothing below is marked done unless it exists on 
 - **Shown (Isam, 2026-10-20):** everything prepared, including the report and the UI flow: the Flutter app connected to the
   backend API and showed a live evidence bundle (pick a ticker and date, see the evidence; move the date earlier and newer items disappear).
 - Supervisor and evaluator feedback: **[Isam to fill in]**.
-- What was prepared: the presentation and report source (`Mizan_FYP1_Mid_Presentation.pptx`, `Mizan_FYP1_Mid_Report_LaTeX_Source.zip`,
+- What was prepared: the presentation and report source (`docs/archive/Mizan_FYP1_Mid_Presentation.pptx`, `docs/archive/Mizan_FYP1_Mid_Report_LaTeX_Source.zip`,
   commit `05e691f`); the terminal demo `scripts/demo.ps1` (14 steps, `c99f34f`); the API with `/docs`; a local page of real outputs
   for screenshots (`demo-outputs/mizan-retrieval-outputs.html`, outside the repo, not committed: it quotes PSX documents).
 

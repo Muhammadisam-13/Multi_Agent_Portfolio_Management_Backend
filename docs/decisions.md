@@ -141,7 +141,7 @@ confirm or correct those lines before the report.
 - **Reasoning (from `docs/archive/api-plan.md`):** without the UI connection marks are lost. The plan's demo flow therefore runs through the UI
   (status from `/health`, pick a ticker and date, evidence list, move the date earlier, error cases, model status).
 - **Supersedes:** the parts of D6 that put the frontend-to-backend connection after the mid and listed no API among the mid deliverables.
-- **Consequences:** the terminal demo (`scripts/demo.ps1`, `docs/demo-script.md`) stays as a fallback. The real snapshot still has no MACRO
+- **Consequences:** the terminal demo (`scripts/demo.ps1`, `docs/archive/demo-script.md`) stays as a fallback. The real snapshot still has no MACRO
   items, which is now an announced deferral and not just a gap.
 - **Still open (marked [confirm] in the plan):** who owns the API, and the Flutter teammate's name.
 

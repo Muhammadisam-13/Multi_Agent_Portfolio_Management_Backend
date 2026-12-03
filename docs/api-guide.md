@@ -9,7 +9,7 @@ venv\Scripts\python.exe -m uvicorn api.main:app --host 0.0.0.0 --port 8000
 ```
 - Flutter desktop on the same machine: base URL `http://localhost:8000`. From another machine: `http://<backend LAN IP>:8000`
   (and allow port 8000 through the Windows firewall). Keep the base URL in one config value.
-- The backend needs `data\snapshots\demo-v3\items.jsonl` (the committed `manifest.json` checks it; see `docs/demo-script.md`)
+- The backend needs `data\snapshots\demo-v3\items.jsonl` (the committed `manifest.json` checks it; see `docs/archive/demo-script.md`)
   and, for prices, the local price cache in `data\cache\prices\`.
 - Optional environment variables: `MIZAN_SNAPSHOT` (default `demo-v3`), `MIZAN_OLLAMA_URL` (default `http://localhost:11434`),
   `MIZAN_OLLAMA_MODEL` (default `qwen3:8b`, tag not yet verified on the GPU box), and for the chat call `MIZAN_OLLAMA_NUM_CTX`
