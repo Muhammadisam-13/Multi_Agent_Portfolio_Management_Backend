@@ -14,7 +14,8 @@ What it does, in ONE transaction and safe to run again:
   * gives mizan_writer usage + create and mizan_reader usage, and sets default privileges so tables mizan_writer creates can be read by mizan_reader.
 Then it checks that `evidence` is not exposed through the Data API, and appends MIZAN_DATABASE_URL (the writer URL) to .env.
 
-Secrets: URLs and passwords are read from the environment or generated, never printed, except the reader URL, which is printed once for you to
+Settings come from environment variables; a name that is not set is read from the .env file in the current folder (run it from the backend folder).
+Secrets: URLs and passwords are read from there or generated, never printed, except the reader URL, which is printed once for you to
 share privately. Nothing here is logged.
 """
 from __future__ import annotations
@@ -47,7 +48,7 @@ def normalize_admin_url(url: str) -> str:
     """Make the admin URL usable by psycopg: plain `postgresql://` scheme, sslmode=require. Refuses the transaction pooler."""
     url = (url or "").strip()
     if not url:
-        raise SetupError(f"{ADMIN_ENV} is not set (use the Session pooler URL, port 5432).")
+        raise SetupError(f"{ADMIN_ENV} is not set, neither in the environment nor in the .env file (use the Session pooler URL, port 5432).")
     parts = urlsplit(url)
     scheme = parts.scheme.split("+")[0]
     if scheme not in ("postgres", "postgresql") or not parts.hostname or not parts.username:
@@ -137,6 +138,27 @@ def set_env_value(env_path: Path, name: str, value: str) -> str:
     return "replaced" if found else "appended"
 
 
+def read_env_file(env_path: Path, names: tuple[str, ...]) -> dict[str, str]:
+    """Values of the given names from a .env file (NAME=value lines; optional quotes; comments and other names ignored). Never printed."""
+    found: dict[str, str] = {}
+    if not env_path.exists():
+        return found
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name, value = name.strip(), value.strip()
+        if name in names and value:
+            found[name] = value[1:-1] if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'" else value
+    return found
+
+
+def setting(name: str, env_file_values: dict[str, str]) -> str:
+    """A real environment variable wins; otherwise the value from the .env file; otherwise ''."""
+    return os.environ.get(name) or env_file_values.get(name, "")
+
+
 # ---------------------------------------------------------------- Data API checks
 
 def schema_exposed(db_schemas_setting: str | None, schema: str = SCHEMA) -> bool | None:
@@ -182,7 +204,8 @@ def run(args: argparse.Namespace) -> int:
             print(mask_passwords(s, passwords) + ";\n")
         return 0
 
-    admin_url = normalize_admin_url(os.environ.get(ADMIN_ENV, ""))
+    file_values = read_env_file(Path(args.env_file), (ADMIN_ENV, "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"))
+    admin_url = normalize_admin_url(setting(ADMIN_ENV, file_values))
     try:
         import psycopg
     except ImportError as e:  # pragma: no cover
@@ -211,7 +234,7 @@ def run(args: argparse.Namespace) -> int:
     else:
         print("check (a): could not read the Data API's exposed schemas; look at Supabase: Settings > Data API > Exposed schemas.")
 
-    base, key = os.environ.get("SUPABASE_URL", ""), os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+    base, key = setting("SUPABASE_URL", file_values), setting("SUPABASE_PUBLISHABLE_KEY", file_values)
     if base and key:
         status = check_rest_request(base, key)
         if status is None:

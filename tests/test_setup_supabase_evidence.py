@@ -128,3 +128,20 @@ def test_dry_run_prints_masked_sql_and_makes_no_connection(capsys):
     assert mod.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "CREATE SCHEMA IF NOT EXISTS evidence" in out and "<password hidden>" in out
+
+
+def test_env_file_reader_takes_only_wanted_names_and_strips_quotes(tmp_path):
+    env = tmp_path / ".env"
+    lines = ["# c", 'MIZAN_ADMIN_DATABASE_URL="postgresql://a"', "OTHER=1", "SUPABASE_URL=", "SUPABASE_PUBLISHABLE_KEY='k'"]
+    env.write_text(chr(10).join(lines) + chr(10), encoding="utf-8")
+    got = mod.read_env_file(env, (mod.ADMIN_ENV, "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"))
+    assert got == {mod.ADMIN_ENV: "postgresql://a", "SUPABASE_PUBLISHABLE_KEY": "k"}
+    assert mod.read_env_file(tmp_path / "missing.env", (mod.ADMIN_ENV,)) == {}
+
+
+def test_real_environment_wins_over_the_env_file(monkeypatch):
+    monkeypatch.delenv("X_SETTING", raising=False)
+    assert mod.setting("X_SETTING", {"X_SETTING": "from-file"}) == "from-file"
+    monkeypatch.setenv("X_SETTING", "from-env")
+    assert mod.setting("X_SETTING", {"X_SETTING": "from-file"}) == "from-env"
+    assert mod.setting("NOT_SET_ANYWHERE_X", {}) == ""
