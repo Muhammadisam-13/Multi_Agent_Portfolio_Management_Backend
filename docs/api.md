@@ -1,4 +1,7 @@
-# API reference (endpoints that exist on `main`, checked against `api/main.py` on 2026-10-20)
+# API reference (endpoints that exist on `main`, checked against `api/main.py` on 2026-10-20 and again on 2026-12-03: the eight routes match)
+
+This is the Mizan API (port 8000). The FaithfulTrader API (debate, faithfulness, portfolio) is separate, on port 8001: see `docs/integration.md`.
+Field-level guide for the Flutter side: `docs/api-guide.md` (kept in place).
 
 FastAPI app in `api/` (no business logic; it calls `mizan/`). The live contract is `/docs` and `/openapi.json` on a running server.
 Field-by-field guide for the Flutter side: `docs/api-guide.md`. Original mid plan: `docs/archive/api-plan.md`. Decisions: D10, D11, D13.

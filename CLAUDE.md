@@ -1,22 +1,29 @@
-# Mizan — FYP (FAST NUCES Islamabad)
+# Ikhlaas (formerly Mizan), FYP (FAST NUCES Islamabad)
 
 Portfolio management system in the Pakistan Stock Exchange (PSX) context, with an AI decision-support component
-(local LLM agents) and a faithfulness evaluation component. Frontend POC (Flutter desktop) already exists.
-More project detail will be added later; **do not invent or assume details outside the retrieval layer.**
+(local LLM agents) and a faithfulness evaluation component. **Do not invent or assume details the repo and its docs do not state** (teammate names,
+supervisor feedback, accuracy numbers, details of the Postgres server).
 
-Team of 3. FYP-1 Mid was held on 2026-10-16 (retrieval layer, API and connected Flutter app shown). Old plans: `docs/archive/`.
+Team of 3. FYP-1 Mid was held on 2026-10-16. **FYP-1 Final is on 2026-12-10.** Old plans: `docs/archive/`.
 Retrieval details and constraints: @docs/context.md. Honest status: @docs/status.md. API reference: @docs/api.md.
-**Current task: @docs/rag-plan.md** (RAG over the as-of evidence bundle).
+Rules for sessions inside `trader/`: `trader/CLAUDE.md` (Claude Code loads it for work there). This file and that one must not disagree; where they
+overlap the stricter rule applies. Never push (the user pushes); commit messages carry no AI co-author trailer, also inside `trader/` (D14).
 
-## Current scope (after the FYP-1 Mid, updated 2026-10-20; decision D19 in docs/decisions.md)
-Already built and to be kept working and tested: the PSX retrieval layer, the FastAPI backend (`api/`, endpoints in `docs/api.md`),
-the `LLM` interface with `OllamaClient` and `FakeLLM`, and `POST /ask` (tested with fakes only so far).
-1. **Isam: retrieval-augmented generation (RAG)** on top of the existing retrieval layer. Current task: @docs/rag-plan.md.
-2. **Teammate [name]: a TradingView-style price chart view** in the Flutter app, fed by the backend's prices endpoint
-   (`GET /tickers/{ticker}/prices`).
-3. **Teammate [name]: latency, and comparing local models** (sizes, quantisations) on our hardware. Results go in
-   `docs/model-benchmarks.md`. All model calls go through the `LLM` interface.
-Not in scope yet: multi-agent debate, faithfulness layer. SBP/macro data remains planned (not started).
+## Current scope (updated 2026-12-03; decisions D19, D22, D23 in docs/decisions.md)
+What exists (see `docs/status.md` for what was checked and when; fakes only unless it says otherwise):
+- `mizan/` retrieval layer, `api/` FastAPI backend (port 8000, endpoints in `docs/api.md`), the `LLM` interface with `OllamaClient` and `FakeLLM`,
+  and `POST /ask`.
+- `trader/` (D19): FaithfulTrader with the bull / bear / judge debate, a faithfulness layer of up to five checks, portfolio builder, testkit and a
+  Next.js UI; its own API on port 8001. The bridge (`trader/backend/app/bridge/mizan.py`) lets the debate read a Mizan snapshot and use Mizan's
+  normalized BM25. Run guide: `docs/integration.md`.
+- The Flutter app is a separate repo; it calls both APIs.
+Not done: no run on a real Qwen3-8B on the lab GPU, no run on the real snapshot through the bridge, no accuracy claim (testkit never run on a real
+model); `POST /ask` on a real model failed once (2026-10-16) and the fix is not re-run. The two APIs and the duplicated code in `trader/` are not merged.
+Data layer (D23, decided 2026-12-01, not built yet): one central Postgres database for market evidence, run by Isam, who controls the refresh
+schedule; teammates read through the API or a database URL. User data stays in the Flutter app's Supabase. Open: vector database (pgvector or
+none), schema, access, server details. Do not start a rewrite before 2026-12-10.
+Post-mid work split (D22): Isam on RAG (`docs/rag-plan.md`, written before D19 and D23, parts under review); teammate **[name]** on a price chart view in
+Flutter; teammate **[name]** on latency and comparing local models (`docs/model-benchmarks.md`, not created yet). SBP/macro data is planned, not started.
 If a task needs something outside this scope, ask first.
 
 ## Stack
@@ -26,8 +33,8 @@ If a task needs something outside this scope, ask first.
   explicitly enabled in config (and no endpoint built so far has such a path).
 - Local LLMs (Ollama, Qwen3-8B on an RTX 3080 10GB box as the target; `qwen3:4b-instruct` on a Mac for development, D12).
   Retrieval itself must stay testable with no LLM, and API and RAG tests use a fake model (`FakeLLM`) on CPU.
-- Hybrid search (BM25 + local embeddings, numpy index per snapshot) is planned (D20); no vector database.
-- Shared backend: the API runs on the GPU box and teammates call it over the LAN or Tailscale (D21); never expose it publicly.
+- Hybrid search (BM25 + local embeddings) is planned (D20). Its "numpy index, no vector database" part is under review (D23 open question).
+- Shared backend: teammates call the API over the LAN or Tailscale (D21; the data store part is partly superseded by D23); never expose it publicly, it has no authentication.
 - Dev laptop has no real GPU; everything in the retrieval layer must run on CPU.
 
 ## Contract (`mizan/schemas.py`) — change only with team agreement
@@ -70,6 +77,7 @@ mizan/
   data/        # psxdata loader, pdf_extract.py, reports.py, snapshot writer (SBP loader after the mid)
   retrieval/   # bundle.py (as-of filter), bm25.py, lexical.py, context.py, snapshot store
 api/           # FastAPI app for the Flutter frontend (no business logic here)
+trader/        # FaithfulTrader (D19): debate, faithfulness layer, portfolio, testkit, Next.js UI; its own rules in trader/CLAUDE.md; bridge in trader/backend/app/bridge/
 tests/         # core tests and API tests (FastAPI TestClient)
 data/{cache,snapshots}/   # cache git-ignored; snapshots: only manifest.json committed; never commit raw PSX documents
 docs/

@@ -1,6 +1,6 @@
 # Integrated backend: Mizan retrieval + FaithfulTrader debate and faithfulness
 
-Written 2026-12-01 on branch `claude/project-thread-5s7d6l` (decision D19). Everything here was checked with fake models only:
+Written 2026-12-01 on branch `claude/project-thread-5s7d6l` (decision D19). Data-layer decision of the same day, a central Postgres run by Isam: D23 in `docs/decisions.md` (not built; this guide still describes snapshot files). Everything here was checked with fake models only:
 **no real model, no GPU, and no real snapshot data were used.**
 
 ## What is where

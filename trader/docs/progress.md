@@ -2,6 +2,8 @@
 
 ## Handoff
 
+- **Pointer (2026-12-03):** the project-wide status is in the repo-root `docs/status.md` (section 2026-12-03); the central Postgres data-layer decision is D23 in the repo-root `docs/decisions.md`. This log is otherwise unchanged.
+
 - **FYP integration (2026-12-01, D40), on branch `claude/project-thread-5s7d6l` of the Mizan backend repo.** This repo is now `trader/` inside
 - **Flutter recordings (2026-12-01):** `backend/tests/record_flutter_samples.py` writes real `POST /debate` and `GET /debate/{id}/faithfulness` replies (scripted FakeLLM, synthetic Mizan snapshot) that the Flutter app's tests read. The Flutter web app needs its origin in `CORS_ORIGINS` (default is port 3000 only).
   it. Done: the Mizan bridge (`app/bridge/mizan.py`), settings `EVIDENCE_SOURCE`, `MIZAN_ROOT`, `MIZAN_SNAPSHOTS_DIR`, `MIZAN_SNAPSHOT_NAME`,

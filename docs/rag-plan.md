@@ -1,6 +1,11 @@
 # Current task: retrieval-augmented generation (RAG) over the as-of bundle (Isam, from 2026-10-20)
 
-Decisions: D19 (post-mid plan), D20 (hybrid search), D21 (the GPU box is the shared backend). Status: `docs/status.md`.
+> **Banner (2026-12-03):** written on 2026-10-20, before FaithfulTrader was brought in (D19) and before the data-layer decision (D23, a central
+> Postgres run by Isam). The vector-database parts ("no vector database", numpy index) and "index stored only on the GPU box" are **under review**;
+> pgvector inside the same Postgres is an open suggestion, not a decision. Nothing below was started or re-checked on 2026-12-03 except the
+> endpoint list in `docs/api.md`.
+
+Decisions: D22 (post-mid plan, drafted as D19), D20 (hybrid search), D21 (the GPU box is the shared backend). Status: `docs/status.md`.
 API reference: `docs/api.md`.
 
 ## Goal
