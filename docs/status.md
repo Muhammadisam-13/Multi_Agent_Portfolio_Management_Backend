@@ -9,11 +9,12 @@ Re-checked 2026-10-20 on this branch: `pytest -q` gives 448 passed, 2 skipped. N
 
 | Owner | Work | Plan | Next steps |
 |---|---|---|---|
-| Isam | Retrieval-augmented generation (RAG) over the as-of bundle | `docs/rag-plan.md` | 1. chunk long announcement documents (only their opening is kept today) + tests; 2. BM25 over chunks + recall@k / MRR to a results file; 3. stance in the answer schema, citation validation (extend `mizan/llm/ask.py`); 4. re-run `POST /ask` on the real model and record `prompt_tokens` against the 4096 context; 5. API changes + tests; 6. embeddings only if BM25 recall is not good enough |
+| Isam | Retrieval-augmented generation (RAG) over the as-of bundle | `docs/rag-plan.md` | in this order (D20): 1. `POST /ask` working on the real model (Mac 4B, then the 8B on the GPU box); 2. context-length test at `num_ctx` 8k/16k with VRAM and latency (proposal; default stays 4096 until agreed with the benchmarking teammate); 3. gold-set baseline (labels reviewed); 4. price-row compression; 5. hybrid search (BM25 + local embeddings, numpy index per snapshot); 6. chunking of cut-off and long announcements; then stance and API changes |
 | Teammate **[name]** | TradingView-style price chart view in the Flutter app | (Flutter repo) | uses `GET /tickers/{ticker}/prices?start=&end=` (exists, `docs/api.md`); cached prices end at 2026-10-13 (D16) |
 | Teammate **[name]** | Latency and comparison of local models (sizes, quantisations) on our hardware | `docs/model-benchmarks.md` (not created yet) | use the `LLM` interface and the fixed RAG test questions; record model tag and quantisation for every number |
 
-Open: the two teammates' names; whether `stance` is added to the `/ask` response (agree with the frontend teammate); which model is fixed
+Shared backend (D21): the API is to run on the GPU box, reached over the LAN or Tailscale; not set up yet.
+Open: OCR for image-only announcements (revisit D9); the two teammates' names; whether `stance` is added to the `/ask` response (agree with the frontend teammate); which model is fixed
 for the faithfulness experiments; reviewing the gold-set labels. `README.md` is still only on branch `retrieval/fetcher-and-search`.
 
 ## After the mid (written 2026-10-20 on branch `docs/post-mid-status`, from `origin/main` at `ac2b73f`)

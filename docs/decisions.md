@@ -131,6 +131,8 @@ confirm or correct those lines before the report.
   blocked a DLL; not worked around).
 - **Consequence:** many material-information, board-meeting and dividend notices carry only their title. State this as a limitation in the
   report. The OCR flag stays in the code, so OCR can be added later without changing the data format.
+- **Open question (Isam, 2026-10-20):** revisit OCR after the RAG gold-set baseline shows how many misses come from image-only items;
+  it could run on the GPU box (D21) instead of the laptop. Tracked in `docs/rag-plan.md`.
 
 ## D10. The UI must be connected for the mid: FastAPI backend required; SBP deferred (team, 2026-10-15, evening)
 - **Decision:** the Flutter UI has to be connected to the backend for the mid, so a FastAPI backend (`api/`) is now **required** for the mid.
@@ -255,3 +257,21 @@ confirm or correct those lines before the report.
   replacing them. Benchmarks and RAG use the same `LLM` interface and a fixed set of test questions; every reported result names its
   model tag and quantisation, and one model will be fixed for the faithfulness experiments (to be recorded here).
 - **Open:** the two teammates' names; whether `stance` is added to the `/ask` response (agree with the frontend teammate).
+
+## D20. Hybrid search (BM25 + local embeddings) is a planned RAG step (Isam, 2026-10-20)
+- **Decision:** retrieval for RAG combines BM25 with embeddings from a local embedding model. The embeddings are stored as a numpy index,
+  one per snapshot, rebuilt deterministically, and the result is measured against the BM25 baseline on the same gold sets. BM25-only
+  stays selectable. No vector database (local or cloud).
+- **Reasoning:** BM25's known misses are paraphrases (held-out recall@5 0.78), which embeddings address. At our size (about 1,000 items,
+  a few thousand chunks) brute-force search in numpy is fast enough, so a vector database adds a service without improving quality;
+  a hosted one would also copy PSX data to a third party (D4).
+- **Order (docs/rag-plan.md):** `/ask` on the real model, context-length test, gold-set baseline, price-row compression, hybrid search,
+  chunking.
+
+## D21. The GPU box is the shared backend (Isam, 2026-10-20)
+- **Decision:** the API runs on the GPU box, next to the model, with the snapshot, caches and embedding index stored only there.
+  Teammates call it over the LAN or over a private Tailscale network instead of keeping their own copy of the data. No vector database.
+- **Consequences:** the chart and benchmarking teammates need no local PSX data; the zip hand-out (D17) becomes a fallback. The API has no
+  authentication, so it must only be reachable from the team's own machines (Tailscale or a firewalled LAN), never exposed to the
+  internet; it serves PSX-derived text (D4). Still no live fetching from a request (D11).
+- **Open:** set-up steps on the box (who, when), and whether the university LAN allows it or Tailscale is needed.

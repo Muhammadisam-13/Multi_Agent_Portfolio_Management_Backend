@@ -6,6 +6,8 @@ Field-by-field guide for the Flutter side: `docs/api-guide.md`. Original mid pla
 ## Run
 `venv\Scripts\python.exe -m uvicorn api.main:app --host 0.0.0.0 --port 8000` (add `--reload` while developing). Settings are
 environment variables, listed in `api/config.py` (snapshot `demo-v3` by default).
+Shared set-up (D21, not set up yet): the API runs on the GPU box and teammates use `http://<box LAN or Tailscale address>:8000`.
+The API has no authentication: keep it on the LAN or Tailscale, never exposed to the internet.
 
 ## Endpoints
 | # | Method and path | Returns | Errors |

@@ -26,7 +26,8 @@ If a task needs something outside this scope, ask first.
   explicitly enabled in config (and no endpoint built so far has such a path).
 - Local LLMs (Ollama, Qwen3-8B on an RTX 3080 10GB box as the target; `qwen3:4b-instruct` on a Mac for development, D12).
   Retrieval itself must stay testable with no LLM, and API and RAG tests use a fake model (`FakeLLM`) on CPU.
-- Embeddings and any vector index (if needed) run locally (numpy or FAISS), never a cloud vector database.
+- Hybrid search (BM25 + local embeddings, numpy index per snapshot) is planned (D20); no vector database.
+- Shared backend: the API runs on the GPU box and teammates call it over the LAN or Tailscale (D21); never expose it publicly.
 - Dev laptop has no real GPU; everything in the retrieval layer must run on CPU.
 
 ## Contract (`mizan/schemas.py`) — change only with team agreement
