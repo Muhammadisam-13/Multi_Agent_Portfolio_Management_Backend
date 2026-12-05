@@ -6,6 +6,7 @@ from app.core.config import Settings
 from app.llm.anthropic_client import AnthropicClient
 from app.llm.base import LLM, BadOutput, LLMError, LLMMeta, LLMResult, LLMUnavailable, ProviderHealth
 from app.llm.cache import CachingLLM
+from app.llm.cli_client import ClaudeCLIClient, CodexCLIClient
 from app.llm.budget import get_token_limiter, get_usage_store, usage_path
 from app.llm.core import get_limiter
 from app.llm.errors import AuthError, InvalidOutput, ModelNotFound, ProviderUnreachable, QuotaExhausted, RateLimited, mask_secrets
@@ -19,9 +20,11 @@ __all__ = ["LLM", "AuthError", "BadOutput", "FakeLLM", "InvalidOutput", "LLMErro
            "get_llm",
            "mask_secrets"]
 
-PROVIDERS = ("fake", "groq", "gemini", "openrouter", "anthropic", "ollama")
+PROVIDERS = ("fake", "groq", "gemini", "openrouter", "anthropic", "ollama", "openai", "claude_cli", "codex_cli")
+CLI_PROVIDERS = ("claude_cli", "codex_cli")
 _KEYS = {"groq": ("groq_api_key", "GROQ_API_KEY"), "gemini": ("gemini_api_key", "GEMINI_API_KEY"),
-         "openrouter": ("openrouter_api_key", "OPENROUTER_API_KEY"), "anthropic": ("anthropic_api_key", "ANTHROPIC_API_KEY")}
+         "openrouter": ("openrouter_api_key", "OPENROUTER_API_KEY"), "anthropic": ("anthropic_api_key", "ANTHROPIC_API_KEY"),
+         "openai": ("openai_api_key", "OPENAI_API_KEY")}
 
 
 def get_llm(settings: Settings, *, http: httpx.Client | None = None, use_cache: bool | None = None,
@@ -38,6 +41,16 @@ def get_llm(settings: Settings, *, http: httpx.Client | None = None, use_cache: 
         return FakeLLM(name="fake")
 
     model = settings.llm_model.strip()
+    if provider in CLI_PROVIDERS:                       # the signed-in CLI; an empty model means the CLI's own default
+        cls, binary = (ClaudeCLIClient, settings.claude_cli_path) if provider == "claude_cli" else (CodexCLIClient, settings.codex_cli_path)
+        usage = get_usage_store(usage_path(settings.data_dir))
+        clis: list[LLM] = [cls(model=m, binary=binary, use_schema_flag=settings.cli_schema_flag, usage=usage, tpd=0,
+                               temperature=settings.llm_temperature, timeout_s=settings.cli_timeout_s,
+                               max_output_tokens=settings.llm_max_output_tokens)
+                           for m in [model] + [m for m in settings.fallback_models if m != model]]
+        client_cli: LLM = clis[0] if len(clis) == 1 else FallbackLLM(clis)
+        cache = settings.llm_cache if use_cache is None else use_cache
+        return CachingLLM(client_cli, settings.data_dir / "cache" / "llm", settings.llm_temperature) if cache else client_cli
     if not model and require_model:
         raise LLMUnavailable(f"LLM_MODEL is empty. Set the model name for {provider} in backend/.env "
                              f"(run `python -m app.llm.selftest --list-models` from backend/ to see the names).")

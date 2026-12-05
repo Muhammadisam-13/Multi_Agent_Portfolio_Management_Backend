@@ -64,6 +64,38 @@ snapshot `demo-v3` must be present locally (`data/snapshots/demo-v3/items.jsonl`
 FaithfulTrader can still run on its own snapshots (`EVIDENCE_SOURCE=faithful`, the default, with `trader/data/snapshots/...` on Shahzeb's
 PC) and its Next.js UI still works against port 8001 (`trader/frontend`, `NEXT_PUBLIC_API_URL=http://localhost:8001`).
 
+## Model backends: Local, Claude, Codex (2026-12-05, trader D41)
+
+Every debate can run on one of three backends; the Flutter app's menu switch sends the choice with each debate (`backend` in `POST /debate`).
+Set them up in `trader/backend/.env` (names in `.env.example`); with nothing set, the old `LLM_PROVIDER` / `LLM_MODEL` are used as before.
+
+```powershell
+# Local (Ollama): as today
+$env:LOCAL_LLM_PROVIDER="ollama"; $env:LOCAL_LLM_MODEL="qwen3:8b"
+# Claude through your Claude Pro login: install Claude Code (npm i -g @anthropic-ai/claude-code), run `claude` once and /login
+$env:CLAUDE_LLM_PROVIDER="claude_cli"; $env:CLAUDE_LLM_MODEL="sonnet"
+# Codex through your ChatGPT plan: install the Codex CLI (npm i -g @openai/codex), run `codex login`
+$env:CODEX_LLM_PROVIDER="codex_cli"; $env:CODEX_LLM_MODEL=""      # empty = the CLI's default model
+$env:CLI_TIMEOUT_S="300"
+# optional default for requests without `backend`: local | claude | codex
+$env:LLM_BACKEND="local"
+```
+
+Sign in as the same Windows user that runs uvicorn. If uvicorn cannot find the CLI, set `CLAUDE_CLI_PATH` / `CODEX_CLI_PATH` to the full path
+(`where.exe claude`, often `...\AppData\Roaming\npm\claude.cmd`). Check: `GET http://localhost:8001/model/backends`.
+
+Short end-to-end test with your logins (one debate per backend, L1, about 4 model calls each):
+
+```powershell
+foreach ($b in "claude","codex") {
+  Invoke-RestMethod -Method Post http://localhost:8001/debate -ContentType application/json `
+    -Body (@{ticker="OGDC"; horizon_days=2; level="L1"; backend=$b} | ConvertTo-Json) |
+    ForEach-Object { "$b -> $($_.run.provider) $($_.run.model): $($_.run.final_prediction.direction), composite $($_.run.faithfulness.composite)" }
+}
+```
+
+A login problem comes back as a 503 that says how to sign in; a plan's usage limit as a 503 "hit a usage or rate limit".
+
 ## Tests (no network, no GPU)
 
 ```powershell

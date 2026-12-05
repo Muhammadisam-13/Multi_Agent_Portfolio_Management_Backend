@@ -27,6 +27,7 @@ from app.db import database_url, make_engine
 from app.eval.outcomes import OutcomeNotReady, resolve, summary
 from app.evidence.reader import SnapshotReader
 from app.faithfulness.report import Level
+from app.llm.backends import settings_for_backend
 from app.llm import get_llm
 from app.llm.base import LLM, LLMUnavailable
 from app.portfolio.builder import build_suggestion
@@ -63,8 +64,9 @@ def get_jobs(request: Request) -> JobManager:
     return request.app.state.__dict__.setdefault("jobs", JobManager())
 
 
-def model_off_reason(settings: Settings) -> str:
-    """Why /suggest will not call a model, in words ("" when it may)."""
+def model_off_reason(settings: Settings, backend: str | None = None) -> str:
+    """Why /suggest will not call a model, in words ("" when it may). `backend` = local, claude or codex (None = LLM_BACKEND, else LLM_PROVIDER)."""
+    settings = settings_for_backend(settings, backend)
     if settings.llm_provider == "fake":
         return "LLM_PROVIDER is 'fake'"
     if settings.suggest_stored_only:
@@ -79,8 +81,13 @@ def model_off_reason(settings: Settings) -> str:
 def get_suggest_llm(settings: Settings = Depends(get_settings)) -> LLM | None:
     """The model for new debates, or None (stored runs only) when the provider is 'fake', SUGGEST_STORED_ONLY is set, or the model cannot be built
     (a missing key or model name: the reason is shown on every stock left without a debate, see `model_off_reason`). Tests override this."""
-    if model_off_reason(settings):
+    return suggest_llm_for(settings, None)
+
+
+def suggest_llm_for(settings: Settings, backend: str | None) -> LLM | None:
+    if model_off_reason(settings, backend):
         return None
+    settings = settings_for_backend(settings, backend)
     return get_llm(settings.model_copy(update={"llm_max_output_tokens": settings.debate_max_output_tokens}))
 
 
@@ -187,6 +194,7 @@ class SuggestIn(BaseModel):
     max_debates: int | None = Field(default=None, ge=0, le=10)
     level: Level | None = None
     tickers: list[str] | None = Field(default=None, max_length=25, description="consider only these stocks (held stocks are always considered)")
+    backend: Literal["local", "claude", "codex"] | None = Field(default=None, description="model backend for new debates; None = LLM_BACKEND, else LLM_PROVIDER")
 
 
 class JobOut(BaseModel):
@@ -211,7 +219,10 @@ def suggest_job(profile: Profile, market: MarketData, debates: DebateSource, set
 @router.post("/suggest", response_model=JobOut)
 def post_suggest(body: SuggestIn, market: MarketData = Depends(get_market), repo: PortfolioRepository = Depends(get_portfolio_repo),
                  debate_repo: DebateRepository = Depends(get_repository), llm: LLM | None = Depends(get_suggest_llm),
-                 store_factory=Depends(get_store_factory), jobs: JobManager = Depends(get_jobs), settings: Settings = Depends(get_settings)) -> JobOut:
+                 store_factory=Depends(get_store_factory), jobs: JobManager = Depends(get_jobs), settings: Settings = Depends(get_settings),
+                 request: Request = None) -> JobOut:
+    if body.backend and request is not None and get_suggest_llm not in request.app.dependency_overrides:
+        llm = suggest_llm_for(settings, body.backend)             # the request names its backend (tests override get_suggest_llm instead)
     if body.tickers:
         body = body.model_copy(update={"tickers": _check_tickers(body.tickers)})
     profile = repo.get_profile()
@@ -231,8 +242,9 @@ def post_suggest(body: SuggestIn, market: MarketData = Depends(get_market), repo
         for old in repo.list_suggestions(1000):
             if (old.as_of, old.horizon_days, old.snapshot, old.level, old.max_debates, old.profile) == (as_of, horizon, market.name, level, max_debates, plain):
                 return JobOut(job=jobs.submit_done(old.suggestion_id), reused="stored")
-    key = hashlib.sha256(json.dumps([plain.model_dump(mode="json"), str(as_of), horizon, level, max_debates, tickers, market.name], sort_keys=True).encode()).hexdigest()
-    debates = DebateSource(debate_repo, settings, llm, store_factory, off_reason="" if llm is not None else model_off_reason(settings))
+    key = hashlib.sha256(json.dumps([plain.model_dump(mode="json"), str(as_of), horizon, level, max_debates, tickers, market.name]
+                                    + ([body.backend] if body.backend else []), sort_keys=True).encode()).hexdigest()
+    debates = DebateSource(debate_repo, settings, llm, store_factory, off_reason="" if llm is not None else model_off_reason(settings, body.backend))
     job, reused = jobs.submit_once(suggest_job(profile, market, debates, settings, repo, body), key=key)
     return JobOut(job=job, reused="running" if reused else None)
 

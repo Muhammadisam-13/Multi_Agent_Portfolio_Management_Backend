@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
 from app.llm import LLM, LLMError, get_llm
+from app.llm.backends import BackendInfo, describe_backends, settings_for_backend
 from app.llm.budget import get_usage_store, usage_path
 from app.llm.errors import mask_secrets
 
@@ -65,8 +66,8 @@ class HealthCache:
 
 
 def llm_dependency(settings: Settings = Depends(get_settings)) -> LLM:
-    """The configured model client. Tests override this dependency with a fake."""
-    return get_llm(settings)
+    """The configured model client (LLM_BACKEND when set). Tests override this dependency with a fake."""
+    return get_llm(settings_for_backend(settings, None))
 
 
 def _unhealthy(settings: Settings, provider: str, model: str, reachable: bool, message: str,
@@ -96,3 +97,19 @@ def model_health(request: Request, settings: Settings = Depends(get_settings)):
     ok = ModelHealthResponse(provider=provider, model=model, reachable=True, message=health.message, checked_at=checked_at)
     cache.put((provider, model), ok)
     return ok.model_copy(update={"usage": usage_info(settings, provider, model)})
+
+
+class BackendsResponse(BaseModel):
+    default: str               # LLM_BACKEND, or "" when LLM_PROVIDER / LLM_MODEL are used as configured
+    default_provider: str      # what a request without `backend` uses
+    default_model: str
+    backends: list[BackendInfo]
+    note: str = ("A backend is chosen per debate with `backend` in POST /debate (and POST /suggest). Every model call of that debate (bull, bear, judge, "
+                 "claim support, the L2 reruns) uses it. 'configured' checks the settings and that a CLI is on PATH; a CLI's sign-in is checked on the first call.")
+
+
+@router.get("/model/backends", response_model=BackendsResponse)
+def model_backends(settings: Settings = Depends(get_settings)) -> BackendsResponse:
+    chosen = settings_for_backend(settings, None)
+    return BackendsResponse(default=settings.llm_backend, default_provider=chosen.llm_provider, default_model=chosen.llm_model,
+                            backends=describe_backends(settings))

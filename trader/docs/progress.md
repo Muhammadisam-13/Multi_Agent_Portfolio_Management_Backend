@@ -2,6 +2,11 @@
 
 ## Handoff
 
+- **Model backends Local / Claude / Codex (2026-12-05, D41), done with stand-in CLIs only.** New `app/llm/cli_client.py` (`claude_cli`, `codex_cli`),
+  `app/llm/backends.py`, `openai` provider; `backend` on `POST /debate` and `POST /suggest`, `GET /model/backends`; 14 settings in `.env.example`.
+  Tests: `tests/test_cli_backends.py` (15, incl. the whole L2 pipeline through each CLI client); full suite **1,070 passed, 6 skipped**.
+  **Not done:** no real Claude or Codex answer (no signed-in CLI in the build environment); the suggestion idempotency check ignores `backend` for
+  an already-stored suggestion. **Next step:** run the short test in `docs/integration.md` ("Model backends") with your own logins.
 - **Pointer (2026-12-03):** the project-wide status is in the repo-root `docs/status.md` (section 2026-12-03); the central Postgres data-layer decision is D23 in the repo-root `docs/decisions.md`. This log is otherwise unchanged.
 
 - **FYP integration (2026-12-01, D40), on branch `claude/project-thread-5s7d6l` of the Mizan backend repo.** This repo is now `trader/` inside

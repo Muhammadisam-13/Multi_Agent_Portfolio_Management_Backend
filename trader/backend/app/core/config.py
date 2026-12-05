@@ -16,7 +16,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_DIR.parent
 ENV_FILE = BACKEND_DIR / ".env"
 
-LLMProvider = Literal["fake", "groq", "gemini", "openrouter", "anthropic", "ollama"]
+LLMProvider = Literal["fake", "groq", "gemini", "openrouter", "anthropic", "ollama", "openai", "claude_cli", "codex_cli"]
+LLMBackend = Literal["local", "claude", "codex"]
 PriceSourceName = Literal["psxdata", "psx_dps"]
 
 
@@ -39,6 +40,21 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(1200, ge=1)   # largest answer asked of the model, every call
     llm_cache: bool = True                           # answer repeated identical requests from data/cache/llm
     llm_temperature: float = Field(0.2, ge=0, le=2)
+    openai_api_key: SecretStr | None = None
+
+    # --- named model backends (Local / Claude / Codex), chosen per debate or with LLM_BACKEND ---
+    # LLM_BACKEND empty = LLM_PROVIDER / LLM_MODEL above, exactly as before. "local", "claude" or "codex" = that backend below.
+    llm_backend: LLMBackend | Literal[""] = ""
+    local_llm_provider: Literal["ollama", "groq", "gemini", "openrouter"] = "ollama"
+    local_llm_model: str = ""                        # e.g. qwen3:8b; empty = LLM_MODEL when LLM_PROVIDER is the same provider
+    claude_llm_provider: Literal["claude_cli", "anthropic"] = "claude_cli"   # claude_cli = your signed-in Claude Code (Pro/Max)
+    claude_llm_model: str = "sonnet"                 # claude_cli takes aliases (sonnet, opus, haiku) or full ids; anthropic needs a full id
+    codex_llm_provider: Literal["codex_cli", "openai"] = "codex_cli"         # codex_cli = your signed-in Codex CLI (ChatGPT plan)
+    codex_llm_model: str = ""                        # empty = the Codex CLI's own default model; openai needs a model name
+    claude_cli_path: str = "claude"
+    codex_cli_path: str = "codex"
+    cli_timeout_s: float = Field(300.0, gt=0)        # one CLI call (the tool starts, thinks and answers): slower than an HTTP call
+    cli_schema_flag: bool = False                    # also pass the JSON schema as --json-schema / --output-schema (off: schema in the prompt only)
 
     # --- free data sources ---
     reddit_client_id: str = ""

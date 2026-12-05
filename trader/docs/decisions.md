@@ -455,3 +455,17 @@ snapshot manifests were written under the old single entry and were not rebuilt 
   same evidence ids the Mizan API serves to the Flutter app.
 - **Checked with fakes only:** 22 new tests (`tests/test_bridge_mizan.py`, `tests/test_integration_smoke.py`); full suite 1,055 passed, 6 skipped.
   Not run on a real model or on a real Mizan snapshot. The Mizan side records this as its D19 (`docs/integration.md` at the repo root).
+
+
+## D41. Claude and Codex as switchable model backends, through the signed-in CLIs (Shahzeb, 2026-12-05)
+- **Decision:** three named backends, `local`, `claude` and `codex`. One debate uses one backend for every model call (bull, bear, judge, the L1 claim-support
+  call, the L2 consistency and flip reruns). `LLM_BACKEND` picks the default; empty keeps `LLM_PROVIDER` / `LLM_MODEL` exactly as before. `POST /debate` and
+  `POST /suggest` take an optional `backend`; `GET /model/backends` says which ones are set up.
+- **New providers:** `claude_cli` (runs `claude -p`, Claude Code signed in with the user's Claude Pro/Max) and `codex_cli` (runs `codex exec`, the Codex CLI
+  signed in with the user's ChatGPT plan), plus `openai` (API key) next to the existing `anthropic`. The CLI clients run in an empty temp folder, with no
+  tools (Claude `--tools ""`) or a read-only sandbox (Codex), no saved session, the prompt on stdin and the JSON schema in the prompt; the answer goes through
+  the same Pydantic validation and single corrective re-ask as every provider. The app never reads the CLIs' credentials.
+- **Rule 6 (free tiers only):** the user asked for this; the Claude and Codex backends use the user's own subscription through their CLI login, chosen per
+  debate. The default stays local. No paid API key is needed or called unless the user sets `anthropic` / `openai` themselves.
+- **Not checked for real:** this environment has no signed-in Claude or Codex CLI, so no real Claude or Codex answer was produced. The CLI output formats
+  were taken from `claude --help` 2.1.337 (and its real JSON error output) and `codex exec --help` 0.174.0; the tests play both CLIs with stand-ins.

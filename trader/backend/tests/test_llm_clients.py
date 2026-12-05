@@ -45,10 +45,11 @@ def test_request_goes_to_the_provider_base_url_with_bearer_key_and_json_schema_f
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
 
 
-def test_base_urls_for_the_three_openai_compatible_providers():
+def test_base_urls_for_the_four_openai_compatible_providers():
     assert BASE_URLS == {"groq": "https://api.groq.com/openai/v1",
                          "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
-                         "openrouter": "https://openrouter.ai/api/v1"}
+                         "openrouter": "https://openrouter.ai/api/v1",
+                         "openai": "https://api.openai.com/v1"}
 
 
 def test_fenced_and_think_wrapped_json_is_accepted():

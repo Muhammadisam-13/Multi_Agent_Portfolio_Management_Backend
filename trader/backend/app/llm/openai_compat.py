@@ -1,4 +1,4 @@
-"""One client for any OpenAI-compatible chat endpoint (Groq, Gemini, OpenRouter) over httpx.
+"""One client for any OpenAI-compatible chat endpoint (Groq, Gemini, OpenRouter, OpenAI) over httpx.
 
 Structured output, best first: JSON-schema response_format, then JSON mode with the schema in the prompt, then plain text
 with the schema in the prompt. A 400/422 that is not about the model name moves down one step (remembered for the life of
@@ -18,8 +18,9 @@ BASE_URLS = {
     "groq": "https://api.groq.com/openai/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
     "openrouter": "https://openrouter.ai/api/v1",
+    "openai": "https://api.openai.com/v1",
 }
-KEY_ENV = {"groq": "GROQ_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+KEY_ENV = {"groq": "GROQ_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY"}
 MODES = ("json_schema", "json_object", "text")
 
 
@@ -33,6 +34,7 @@ class OpenAICompatClient(StructuredClient):
         self.base_url = (base_url or BASE_URLS[provider]).rstrip("/")
         self.key_env = KEY_ENV.get(provider, "")
         self.mode = MODES[0]                         # the best structured-output mode not yet rejected
+        self._send_temperature = True                # OpenAI reasoning models reject it: dropped once if so
 
     # --- chat ---------------------------------------------------------------------------------
     def _raw_call(self, system: str, user: str, schema: type[BaseModel]) -> RawReply:
@@ -43,6 +45,9 @@ class OpenAICompatClient(StructuredClient):
             if resp.is_success:
                 return self._reply(resp)
             said = server_message(resp)
+            if resp.status_code == 400 and "temperature" in said.lower() and self._send_temperature:
+                self._send_temperature = False
+                continue
             if resp.status_code in (400, 422) and not is_model_error(said) and self.mode != MODES[-1]:
                 self.mode = MODES[MODES.index(self.mode) + 1]       # provider or model rejected this mode: step down
                 continue
@@ -52,9 +57,12 @@ class OpenAICompatClient(StructuredClient):
         schema_json = schema.model_json_schema()
         if mode != "json_schema":
             system = system + SCHEMA_NOTE.format(schema=json.dumps(schema_json))
-        body: dict = {"model": self.model, "temperature": self.temperature,
-                      "max_tokens": self.max_output_tokens,
+        body: dict = {"model": self.model,
                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        if self._send_temperature:
+            body["temperature"] = self.temperature
+        # OpenAI's own API replaced max_tokens with max_completion_tokens (newer models refuse the old name)
+        body["max_completion_tokens" if self.provider == "openai" else "max_tokens"] = self.max_output_tokens
         if mode == "json_schema":
             name = re.sub(r"[^A-Za-z0-9_-]", "_", schema.__name__)[:64]
             body["response_format"] = {"type": "json_schema",
