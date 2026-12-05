@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
-from app.api import debate, evidence, health, model, portfolio, qual, quant, signals
+from app.api import debate, evidence, health, model, portfolio, qual, quant, search, signals
 from app.core.config import Settings, get_settings
 
 
@@ -25,6 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(evidence.router)
     app.include_router(debate.router)
     app.include_router(portfolio.router)
+    app.include_router(search.router)
     return app
 
 

@@ -96,6 +96,20 @@ foreach ($b in "claude","codex") {
 
 A login problem comes back as a 503 that says how to sign in; a plan's usage limit as a 503 "hit a usage or rate limit".
 
+## Two search bars: market data and analysis (2026-12-05, trader D42)
+
+`POST /route {"text"}` says whether a question is a data lookup or an analysis (rules, no model call). `POST /lookup {"text", "ticker"?, "as_of"?,
+"window_days"?, "backend"?, "use_model"?, "force"?}` answers a data question from the snapshot: dated prices and items with their evidence ids, a
+summary written by code, and (if the backend is set up) one short model answer whose cited ids are checked, with the model's own background
+knowledge returned apart as `general_knowledge`. An analysis question sent to `/lookup` comes back as `redirect: "analysis"` with nothing looked up
+and no model called; `force: true` answers it from the data anyway. The Flutter app's Market data bar calls `/lookup`; its Analysis bar calls
+`/route` and then `/debate`.
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8001/lookup -ContentType application/json `
+  -Body (@{text="OGDC closing price last 5 days"; backend="codex"} | ConvertTo-Json) | ConvertTo-Json -Depth 6
+```
+
 ## Tests (no network, no GPU)
 
 ```powershell

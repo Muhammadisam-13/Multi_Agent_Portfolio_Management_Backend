@@ -2,6 +2,11 @@
 
 ## Handoff
 
+- **Two search bars (2026-12-05, D42), done with FakeLLM and stand-in CLIs only.** New `app/search/router.py` (rules), `app/search/lookup.py`,
+  `app/api/search.py` (`POST /route`, `POST /lookup`); `tests/test_search.py` (23); `tests/record_flutter_samples.py` also records the search replies.
+  Full suite **1,093 passed, 6 skipped**. Checked in headless Chromium with the Flutter web build and the Codex stand-in: a lookup, a redirect sent
+  to the debate, and a data question typed in the analysis bar. **Not done:** no real model answer; router word lists not tried on real questions.
+  **Next step:** with `codex login` done, run the lookup command in `../docs/integration.md` ("Two search bars").
 - **Model backends Local / Claude / Codex (2026-12-05, D41), done with stand-in CLIs only.** New `app/llm/cli_client.py` (`claude_cli`, `codex_cli`),
   `app/llm/backends.py`, `openai` provider; `backend` on `POST /debate` and `POST /suggest`, `GET /model/backends`; 14 settings in `.env.example`.
   Tests: `tests/test_cli_backends.py` (15, incl. the whole L2 pipeline through each CLI client); full suite **1,070 passed, 6 skipped**.

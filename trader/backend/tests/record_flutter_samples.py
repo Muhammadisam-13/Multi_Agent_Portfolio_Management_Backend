@@ -3,7 +3,8 @@ Mizan snapshot of the bridge tests. No network, no GPU, no real data. Not a test
 
     python -m tests.record_flutter_samples <out-folder>
 
-It writes one JSON file per case: {"case", "request", "status", "body"} for POST /debate, plus GET /debate/{id}/faithfulness for the ok run. The
+It writes one JSON file per case: {"case", "request", "status", "body"} for POST /debate, plus GET /debate/{id}/faithfulness for the ok run, and
+(D42) POST /route and POST /lookup: a data answer with a scripted model answer, a redirect, the facts with no model, and the errors. The
 `prompts` and `templates` fields of a run (the full prompt texts, tens of kilobytes) and the raw model outputs inside `calls` are cut to keep the files
 small; every other field is exactly what the API sent. The Flutter app does not read the cut fields."""
 
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from app.agents.debate import build_debate_context
 from app.api.debate import get_debate_llm
+from app.api.search import get_lookup_llm
 from app.core.config import get_settings
 from app.llm import FakeLLM
 from app.main import create_app
@@ -82,6 +84,34 @@ def main(out: Path) -> None:
     assert r.status_code == 503, r.text
     (out / "debate_no_model.json").write_text(json.dumps({"case": "no_model", "request": base, "status": 503, "body": r.json()}, indent=1) + "\n",
                                               encoding="utf-8")
+    # the two search bars (D42)
+    def save(case, request, r, status_expected, path="/lookup"):
+        assert r.status_code == status_expected, (case, r.status_code, r.text)
+        (out / f"{case}.json").write_text(json.dumps({"case": case, "path": path, "request": request, "status": r.status_code, "body": r.json()},
+                                                     indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        return r.json()
+
+    for case, text in (("route_lookup", "OGDC closing price last 5 days"), ("route_analysis", "According to my stocks, what should I do?")):
+        save(case, {"text": text}, client.post("/route", json={"text": text}), 200, "/route")
+    from app.search.lookup import LookupAnswer, LookupClaim
+    facts = client.post("/lookup", json={"text": "OGDC closing price last 5 days", "use_model": False}).json()["result"]
+    last = facts["prices"][-1]
+    answer = LookupAnswer(answer=f"OGDC closed at {last['close']:.2f} on {last['date']}.",
+                          claims=[LookupClaim(text=f"Close {last['close']:.2f} on {last['date']}.", evidence_ids=[last["id"]]),
+                                  LookupClaim(text="A made-up figure.", evidence_ids=["OGDC-PRICE-2099-01-01"])],
+                          general_knowledge=["Oil and Gas Development Company is a state-owned exploration and production company."])
+    app.dependency_overrides[get_lookup_llm] = lambda: (lambda backend: FakeLLM([answer]))
+    req = {"text": "OGDC closing price last 5 days", "backend": "codex"}
+    save("lookup_ok", req, client.post("/lookup", json=req), 200)
+    req = {"text": "Should I sell OGDC now?", "backend": "codex"}
+    save("lookup_redirect", req, client.post("/lookup", json=req), 200)
+    del app.dependency_overrides[get_lookup_llm]
+    req = {"text": "OGDC price"}
+    save("lookup_no_model", req, client.post("/lookup", json=req), 200)
+    req = {"text": "what is the price"}
+    save("lookup_no_stock", req, client.post("/lookup", json=req), 422)
+    req = {"text": "ZZZZ price", "ticker": "ZZZZ"}
+    save("lookup_unknown_ticker", req, client.post("/lookup", json=req), 404)
     print(f"wrote {len(list(out.glob('*.json')))} files to {out}")
 
 

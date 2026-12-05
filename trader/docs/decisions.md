@@ -469,3 +469,18 @@ snapshot manifests were written under the old single entry and were not rebuilt 
   debate. The default stays local. No paid API key is needed or called unless the user sets `anthropic` / `openai` themselves.
 - **Not checked for real:** this environment has no signed-in Claude or Codex CLI, so no real Claude or Codex answer was produced. The CLI output formats
   were taken from `claude --help` 2.1.337 (and its real JSON error output) and `codex exec --help` 0.174.0; the tests play both CLIs with stand-ins.
+
+## D42. Two search bars: market-data lookup and analysis, with a rules router (Shahzeb, 2026-12-05)
+- **Decision:** a cheap data lookup next to the debate. `POST /lookup` builds the facts by code from the snapshot (daily prices in a window, up to 8
+  announcements / results / news and the latest market series, each with its evidence id; a summary with ids), then asks the chosen backend for
+  one short answer (`LookupAnswer`: answer, claims with ids, `general_knowledge`, `insufficient_data`). Cited ids not in the facts are kept but
+  marked `unverified_ids`; the model's own knowledge is returned apart and labelled as not from our data (the user asked for the model's own
+  knowledge too). A model failure keeps the facts and says why.
+- **Router:** `POST /route` and `/lookup` use rules, not a model (no tokens): questions that ask what to do, buy / sell / hold, predictions,
+  "my stocks / portfolio", why-questions, analyse / compare are analysis; questions with data words or a named stock are lookups; a question with
+  neither is analysis. `/lookup` does not answer an analysis question (no tokens spent) unless `force` is set; the app offers the debate instead.
+- **Rules kept:** no look-ahead (as_of no later than the snapshot's newest date; every row dated on or before it), ticker isolation (the stock's
+  items plus MACRO), the AI warning on every reply, every number dated and with a source. No live fetch (D11 of the Mizan API).
+- **Not checked for real:** tests with FakeLLM and the stand-in CLIs only (`tests/test_search.py`, 23); no real Claude or Codex answer. The router's
+  word lists are a first cut [to confirm with real questions].
+
