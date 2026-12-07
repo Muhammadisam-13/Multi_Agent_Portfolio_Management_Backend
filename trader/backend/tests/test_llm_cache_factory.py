@@ -95,6 +95,12 @@ def test_factory_builds_each_provider(tmp_path, provider, cls):
     assert "key-123456" not in repr(llm)
 
 
+def test_factory_passes_the_context_window_to_ollama(tmp_path):
+    base = dict(llm_provider="ollama", llm_model="m", llm_cache=False)
+    assert get_llm(settings(tmp_path, **base)).num_ctx == 8192
+    assert get_llm(settings(tmp_path, ollama_num_ctx=6000, **base)).num_ctx == 6000
+
+
 def test_factory_wraps_in_the_cache_by_default_and_not_for_fake(tmp_path):
     s = settings(tmp_path, llm_provider="groq", llm_model="m", groq_api_key=SecretStr("key-123456"))
     llm = get_llm(s)

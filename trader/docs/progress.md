@@ -2,6 +2,12 @@
 
 ## Handoff
 
+- **First real-model debate (2026-12-07, lab PC, RTX 3080):** with the Ollama context fixed at 4096 the debate failed (prompts cut, judge answer
+  rejected). Added `OLLAMA_NUM_CTX` (default 8192): `app/core/config.py`, `app/llm/__init__.py`, `.env.example`, `tests/test_config.py`,
+  `tests/test_llm_cache_factory.py`. Checked: `python -m pytest` 1,060 passed, 6 skipped; one HBL debate (2 days, L1, `demo-v3` from the database,
+  `qwen3:8b`, `DEBATE_MAX_OUTPUT_TOKENS=2048`) returned 200 in 74 s with no truncation in the Ollama log. One run only, no accuracy claim. Known:
+  the LLM cache key ignores the context size; the HBL debate saw only price-derived items (its newest announcement is older than the 30-day window).
+
 - **Warm start (2026-12-07):** with `EVIDENCE_SOURCE=mizan` the store is loaded at app startup (`warm_evidence_store` in `app/api/evidence.py`,
   lifespan in `app/main.py`); a failure is logged and the app starts anyway. `tests/test_warm_start.py`; suite 1,059 passed, 6 skipped.
 

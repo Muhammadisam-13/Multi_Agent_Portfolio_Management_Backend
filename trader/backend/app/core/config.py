@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     ollama_url: str = "http://localhost:11434"
+    ollama_num_ctx: int = Field(8192, ge=1)          # Ollama context window (prompt + answer); a longer prompt is cut without an error
     llm_timeout_s: float = Field(60.0, gt=0)         # one model request; raise it for slow local models
     llm_rpm: int = Field(10, ge=0)                   # client-side requests per minute per provider (0 = no limit)
     llm_tpm: int = Field(6000, ge=0)                 # client-side tokens per minute per model (0 = no limit)
