@@ -238,7 +238,12 @@ def cached_price_rows(cache_dir, ticker: str, start: date | None = None, end: da
     cached = PriceCache(cache_dir).get(ticker.upper())
     if cached is None:
         raise CacheMiss(f"{ticker.upper()}: no cached prices")
-    df, _ = cached
+    return price_window(cached[0], start, end, as_of, default_days)
+
+
+def price_window(df: pd.DataFrame, start: date | None = None, end: date | None = None,
+                 as_of: date | None = None, default_days: int = 90) -> list[PriceRow]:
+    """The requested rows of one ticker's history (PRICE_COLUMNS), shared by the CSV cache and the database."""
     if df.empty:
         return []
     end = end or df["date"].max()
