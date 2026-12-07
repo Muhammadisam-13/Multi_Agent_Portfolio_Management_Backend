@@ -2,6 +2,11 @@
 
 ## Handoff
 
+- **Central Postgres (2026-12-07, Mizan D23):** the bridge reads the Mizan snapshot from the database when `MIZAN_EVIDENCE_SOURCE=database` and
+  `MIZAN_DATABASE_URL` are set (files otherwise, and as a logged fallback). Files: `app/bridge/mizan.py`, `app/api/evidence.py`, `app/core/config.py`,
+  `.env.example`, `requirements.txt` (psycopg), `tests/test_bridge_mizan_db.py`, `tests/test_config.py`. Checked: `python -m pytest` 1,057 passed,
+  6 skipped; `load_mizan_store` read `demo-v3` from the real database. Not done: a debate with a real model.
+
 - **Pointer (2026-12-03):** the project-wide status is in the repo-root `docs/status.md` (section 2026-12-03); the central Postgres data-layer decision is D23 in the repo-root `docs/decisions.md`. This log is otherwise unchanged.
 
 - **FYP integration (2026-12-01, D40), on branch `claude/project-thread-5s7d6l` of the Mizan backend repo.** This repo is now `trader/` inside

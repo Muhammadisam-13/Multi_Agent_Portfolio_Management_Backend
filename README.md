@@ -27,17 +27,19 @@ venv\Scripts\pip install -r requirements.txt
 
 `psxdata` pulls in some large packages, so the install takes a few minutes and needs internet.
 
-### Get the data (not in git)
-PSX data is never committed (team rule). Ask Isam for **`mizan-demo-data.zip`** (about 380 KB) and unzip it **into the `backend` folder**, so
-that you end up with:
+### Get the data (from the database)
+PSX data is never committed (team rule). It lives in the private `evidence` schema of the team's Supabase Postgres (decision D23).
+**Get the read-only reader URL from Isam** (privately; never commit or post it). Copy `.env.example` to `.env` in the `backend` folder and set:
 
 ```
-backend\data\snapshots\demo-v3\items.jsonl      <- the 976 evidence items
-backend\data\cache\prices\                      <- daily prices (CSV + JSON per ticker)
+MIZAN_EVIDENCE_SOURCE=database
+MIZAN_DATABASE_URL=<the reader URL from Isam>
 ```
 
-The committed `data\snapshots\demo-v3\manifest.json` holds a hash of `items.jsonl`, so a damaged or wrong file is refused instead of being
-served. **Never commit anything under `data\`** (`.gitignore` already blocks it).
+The API reads these two from `.env`; a variable set in PowerShell wins over the file. For the FaithfulTrader API put the same two lines in
+`trader\backend\.env`.
+
+There is nothing to download or unzip.
 
 ---
 
@@ -50,7 +52,7 @@ venv\Scripts\python.exe -m uvicorn api.main:app --host 0.0.0.0 --port 8000
 ```
 
 Then open:
-- **http://localhost:8000/health**: should show `"status":"ok"` and the snapshot `demo-v3` with 976 items.
+- **http://localhost:8000/health**: should show `"status":"ok"`, `"evidence_source":"database"` and the snapshot `demo-v3` with 976 items.
 - **http://localhost:8000/docs**: every endpoint, with a "Try it out" button. This page is the contract between the backend and the app.
 
 Add `--reload` while you are changing backend code. Stop the server with `Ctrl+C`.
@@ -105,9 +107,9 @@ Every evidence item has the same six fields: `id`, `ticker`, `source`, `type`, `
 venv\Scripts\python.exe -m pytest -q
 ```
 
-Last recorded run (2026-12-01): 448 passed, 2 skipped (the skipped ones need a live model: `MIZAN_LIVE_OLLAMA=1`). No internet, no GPU. They use small
-fake data, so they pass even without the data zip. The `trader/` tests run separately in `trader/backend` with its own virtual environment (last
-recorded: 1,055 passed, 6 skipped); see `docs/integration.md`.
+Last recorded run (2026-12-07): 493 passed, 2 skipped (the skipped ones need a live model: `MIZAN_LIVE_OLLAMA=1`). No internet, no GPU. They use small
+fake data, so they need no data and no database. The `trader/` tests run separately in `trader/backend` with its own virtual environment (last
+recorded: 1,057 passed, 6 skipped); see `docs/integration.md`.
 
 There is also a terminal walkthrough of the retrieval layer: `powershell -ExecutionPolicy Bypass -File scripts\demo.ps1 -Pause`
 (see `docs/archive/demo-script.md`).
@@ -118,17 +120,17 @@ There is also a terminal walkthrough of the retrieval layer: `powershell -Execut
 
 | Symptom | Cause and fix |
 |---|---|
-| `/health` says `"degraded"` and `snapshot_error` says a file is missing | the data zip is not unzipped in the right place; check `data\snapshots\demo-v3\items.jsonl` exists |
-| `snapshot_error` says the hash does not match the manifest | the `items.jsonl` file is damaged or from another snapshot; unzip it again |
-| `/tickers/{ticker}/prices` gives 503 "not cached" | `data\cache\prices\` is missing; unzip the data again |
+| `/health` says `"evidence_source":"files"` or `"degraded"` | the database was not read: check the two lines in `.env` (and that no PowerShell variable overrides them); `snapshot_error` or the server log says why |
+| `failed to resolve host db.<ref>.supabase.co` | that is the IPv6-only direct URL; use the Session pooler URL (port 5432) |
+| `/tickers/{ticker}/prices` gives 503 | the database cannot be reached, or has no prices for that ticker; the message says which |
 | `/model/health` gives 503 | normal unless the Ollama server is running and reachable (`MIZAN_OLLAMA_URL`, default `http://localhost:11434`) |
 | `ModuleNotFoundError: No module named 'api'` or `'mizan'` | run commands from the `backend` folder, using `venv\Scripts\python.exe` |
 | port 8000 already in use | another server is running; stop it or use another free port such as 8002 (8001 is the FaithfulTrader API) and change the app's base URL |
 | the app on another machine cannot connect | start with `--host 0.0.0.0`, check the IP, allow port 8000 in Windows Firewall |
 | `scripts\demo.ps1` is blocked | run it with `powershell -ExecutionPolicy Bypass -File scripts\demo.ps1` |
 
-Optional settings (environment variables): `MIZAN_SNAPSHOT` (default `demo-v3`), `MIZAN_OLLAMA_URL`, `MIZAN_OLLAMA_MODEL` (default
-`qwen3:8b`). The API **never fetches from PSX** while answering a request; it only reads the local data.
+Optional settings (environment variables): `MIZAN_EVIDENCE_SOURCE` (default `files`), `MIZAN_DATABASE_URL`, `MIZAN_SNAPSHOT` (default `demo-v3`), `MIZAN_OLLAMA_URL`, `MIZAN_OLLAMA_MODEL` (default
+`qwen3:8b`). The API **never fetches from PSX** while answering a request; it only reads the database or local data.
 
 ---
 
@@ -149,7 +151,7 @@ data/       local only: snapshots and caches (git-ignored except snapshot manife
 Six tickers (OGDC, LUCK, HBL, FFC, HUBC, SYS), 2026-04-13 to 2026-10-12, 976 items: daily prices, PSX financial results, company
 announcements with their PDF text, and passages from annual / quarterly reports and investor presentations. It is a one-time pull: nothing
 refreshes automatically (decision D16). Decision D23 (2026-12-01) is to move to one central Postgres store run by Isam, with a refresh schedule he
-controls; it is **not built yet**, and until it is, the data comes from the zip. Not included yet: macro data (SBP, after the mid) and text for the 45 announcements that are scanned images
+controls; the store is built (snapshot items and daily prices), a refresh schedule is not. Not included yet: macro data (SBP, after the mid) and text for the 45 announcements that are scanned images
 (no OCR, by decision).
 
 ### Read next

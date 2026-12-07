@@ -19,9 +19,13 @@ What exists (see `docs/status.md` for what was checked and when; fakes only unle
 - The Flutter app is a separate repo; it calls both APIs.
 Not done: no run on a real Qwen3-8B on the lab GPU, no run on the real snapshot through the bridge, no accuracy claim (testkit never run on a real
 model); `POST /ask` on a real model failed once (2026-10-16) and the fix is not re-run. The two APIs and the duplicated code in `trader/` are not merged.
-Data layer (D23, decided 2026-12-01, not built yet): one central Postgres database for market evidence, run by Isam, who controls the refresh
-schedule; teammates read through the API or a database URL. User data stays in the Flutter app's Supabase. Open: vector database (pgvector or
-none), schema, access, server details. Do not start a rewrite before 2026-12-10.
+Data layer (D23, decided 2026-12-01; first part built 2026-12-06): one central Postgres database for market evidence, run by Isam, who controls the
+refresh schedule; teammates read through the API or a database URL. User data stays in the Flutter app's Supabase. Built: the private `evidence` schema
+with a writer and a reader role on the shared Supabase Postgres (`scripts/setup_supabase_evidence.py`), the tables `evidence.snapshots` and
+`evidence.items` (`docs/evidence-schema.md`), the loader `scripts/load_snapshot_to_db.py` (demo-v3 loaded) and the optional
+`SnapshotStore.from_database`; and `evidence.prices` (`scripts/load_prices_to_db.py`). Teammates run with `MIZAN_EVIDENCE_SOURCE=database`; the code default stays
+`files` for tests and snapshot building. Still open: vector database (pgvector or none),
+a refresh schedule, SBP/macro data. No rewrite before 2026-12-10: `bundle()` and the as-of and ticker rules are unchanged.
 Post-mid work split (D22): Isam on RAG (`docs/rag-plan.md`, written before D19 and D23, parts under review); teammate **[name]** on a price chart view in
 Flutter; teammate **[name]** on latency and comparing local models (`docs/model-benchmarks.md`, not created yet). SBP/macro data is planned, not started.
 If a task needs something outside this scope, ask first.

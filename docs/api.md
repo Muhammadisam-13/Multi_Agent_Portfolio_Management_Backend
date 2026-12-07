@@ -15,11 +15,11 @@ The API has no authentication: keep it on the LAN or Tailscale, never exposed to
 ## Endpoints
 | # | Method and path | Returns | Errors |
 |---|---|---|---|
-| 1 | `GET /health` | status (`ok` / `degraded`), app version, live-fetching flag, snapshot summary | none |
+| 1 | `GET /health` | status (`ok` / `degraded`), app version, live-fetching flag, snapshot summary, `evidence_source` (`database` or `files`) | none |
 | 2 | `GET /tickers` | configured tickers, company names, item count in the snapshot | 503 ticker list unreadable |
 | 3 | `GET /tickers/{ticker}/bundle?as_of=` | `EvidenceBundle`: items dated on or before `as_of` (default: newest snapshot date) | 404 unknown ticker; 422 bad date; 503 snapshot not usable |
 | 4 | `GET /evidence/{id}?as_of=` | one `EvidenceItem` (not found if dated after `as_of`) | 404; 503 snapshot not usable |
-| 5 | `GET /tickers/{ticker}/prices?start=&end=&as_of=` | daily OHLCV rows from the local price cache, oldest first (default: 90 days to the newest cached date; `as_of` caps `end`) | 404 unknown ticker; 422 bad range; 503 not cached |
+| 5 | `GET /tickers/{ticker}/prices?start=&end=&as_of=` | daily OHLCV rows from `evidence.prices` (`MIZAN_EVIDENCE_SOURCE=database`) or the local price cache, oldest first (default: 90 days to the newest cached date; `as_of` caps `end`) | 404 unknown ticker; 422 bad range; 503 not available |
 | 6 | `GET /model/health` | Ollama reachable, model pulled and loaded, quantization, VRAM | 503 |
 | 7 | `POST /model/test` | one schema-valid JSON reply from the local model, with timings | 503 unreachable / not pulled; 502 bad output after one retry |
 | 8 | `POST /ask` `{ticker, as_of?, question}` | answer, claims citing evidence ids, the evidence shown, timings, token counts, context budget used | 404; 422; 503; 502 invalid or ungrounded output after one retry |

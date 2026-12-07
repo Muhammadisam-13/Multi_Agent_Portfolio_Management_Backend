@@ -244,7 +244,8 @@ confirm or correct those lines before the report.
 ## D17. Demo data is shared out of band as a zip, never through git (Isam, 2026-10-16)
 - **Decision:** teammates get `mizan-demo-data.zip` (snapshot `demo-v3/items.jsonl` and `data/cache/prices/`, about 380 KB), kept outside
   the repo and checked against the committed manifest hash. It contains PSX data: team only, not public (D4).
-- **Status (2026-12-03):** partly superseded by D23 (2026-12-01): teammates are to read the data through the API or a database URL; the zip stays only as a fallback.
+- **Status (2026-12-07): superseded by D23.** No zip is handed out any more; teammates read the database with the reader URL. (The 2026-12-03 note
+  had kept the zip as a fallback.)
 
 ## D18. ENGRO dropped and OCR dropped (Isam, 2026-10-15)
 - Recorded as updates to D5 and as D9; listed here so the decision index is complete.
@@ -304,7 +305,7 @@ D14 to D18 are above (merged from branch `docs/post-mid-status`, 2026-12-03); th
 - **Decision (as Isam described it):** the pain is that cached PSX data is copied to teammates by hand (the zip, D17). The market-evidence data goes
   into one central Postgres database that Isam runs himself on a server he manages. He controls the refresh schedule; teammates read the data
   through the API or a database URL instead of scraping or copying files.
-- **Partly supersedes:** D16 (one-time pull, nothing refreshes) and D17 (zip hand-out; the zip stays only as a fallback), and the "stored only on the
+- **Partly supersedes:** D16 (one-time pull, nothing refreshes) and D17 (zip hand-out; fully superseded on 2026-12-07), and the "stored only on the
   GPU box" part of D21. D20's "no vector database" is under review (see open).
 - **Two stores, kept separate:** market evidence (this decision, Isam's server) versus user data (the Flutter app's per-user portfolio data, which
   already lives in Supabase Postgres).
@@ -319,7 +320,16 @@ D14 to D18 are above (merged from branch `docs/post-mid-status`, 2026-12-03); th
   - Access: a database URL means credentials. Keep the server on a private network (Tailscale or a firewalled LAN) with a read-only role for
     teammates, in line with D21.
   - Server details (host, refresh schedule): [Isam to fill in]. Nothing about the server is recorded here.
-  - Scope for 2026-12-10: keep it minimal (a `DATABASE_URL` and a loader from existing snapshots); no rewrite.
+  - Scope for 2026-12-10: keep it minimal (a `DATABASE_URL` and a loader from existing snapshots); no rewrite. Built 2026-12-06 within that scope:
+    the loader and an optional `SnapshotStore.from_database`; files stay the default; `bundle()`, the as-of and ticker rules are unchanged.
+- **Status (2026-12-06):** the `evidence` schema and the roles `mizan_writer` and `mizan_reader` exist on the shared Supabase Postgres (the setup script
+  ran; `evidence` is not in the Data API's exposed schemas). Schema chosen: `evidence.snapshots` + `evidence.items` keyed by (snapshot name, id), the
+  `EvidenceItem` fields only, no vector column (`docs/evidence-schema.md`). `demo-v3` is loaded. The "server details" open point is partly answered
+  by this (a Supabase project, not a machine run by Isam); the refresh schedule is still open.
+- **Status (2026-12-07), centralised:** `evidence.prices` (the listed columns plus `is_anomaly`, which the `/prices` response needs) holds the 7 cached
+  tickers, 16,895 rows. With `MIZAN_EVIDENCE_SOURCE=database` the Mizan API reads the snapshot and prices from the database, and the trader bridge reads
+  the snapshot. Trader never read Mizan's price CSVs, so nothing there changed for prices. The jsonl and CSV code paths stay for tests and for building
+  new snapshots; they are not handed out. The ticker list (`data/ticker_names.json`) is still a file, committed to git. Checked: see `docs/status.md`.
 - **Low-priority note, not a task (Isam, 2026-12-03):** data versioning. Faithfulness is scored inside one run against that run's own evidence, so a
   refresh cannot change an existing score, and `debate_runs` already stores a `bundle_hash` per run (`trader/backend/app/agents/storage.py`).
   Re-running an old debate after a refresh may see different data (the hash shows it), and comparing runs made weeks apart has data drift as a
