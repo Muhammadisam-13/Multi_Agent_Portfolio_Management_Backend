@@ -18,7 +18,7 @@ from api import __version__
 from api.config import Settings
 from api.models import (AskContext, AskIn, AskOut, AskTimings, ClaimOut, Health, ModelTest, ModelTimings, SnapshotSummary,
                         TickerOut)
-from mizan.data.evidence_db import EvidenceDbError, db_price_rows
+from mizan.data.evidence_db import DbPrices, EvidenceDbError
 from mizan.data.prices import PriceRow, cached_price_rows
 from mizan.data.tickers import TickerInfo, load_tickers
 from mizan.fetcher.errors import CacheMiss
@@ -76,6 +76,16 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         app.state.tickers_error = None
     except (OSError, ValueError) as exc:
         app.state.tickers, app.state.tickers_error = {}, f"ticker list not usable: {exc}"
+
+    # Prices from the database are cached in memory (D23). Warm every configured ticker now; a failure only means a slower first request.
+    app.state.db_prices = None
+    if settings.evidence_source == "database":
+        app.state.db_prices = DbPrices(settings.database_url, settings.price_cache_ttl_s)
+        if app.state.tickers:
+            try:
+                log.warning("price cache warmed for %d tickers", app.state.db_prices.warm(app.state.tickers))
+            except EvidenceDbError as exc:
+                log.warning("price cache not warmed, continuing: %s", exc)
 
     # --- shared dependencies ----------------------------------------------------------
     def get_store(request: Request) -> SnapshotStore:
@@ -162,7 +172,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         from_db = settings.evidence_source == "database"
         try:
             if from_db:
-                return db_price_rows(settings.database_url, ticker, start, end, as_of)
+                return app.state.db_prices.rows(ticker, start, end, as_of)
             return cached_price_rows(settings.cache_dir, ticker, start, end, as_of)
         except EvidenceDbError as exc:
             raise HTTPException(503, f"Prices for {ticker} are not available from the database: {exc}")

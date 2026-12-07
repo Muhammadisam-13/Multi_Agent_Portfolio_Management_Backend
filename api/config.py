@@ -7,6 +7,7 @@ environment; a real environment variable wins. Their values are never printed.
     MIZAN_EVIDENCE_SOURCE files (default) or database: read the snapshot from the evidence schema (D23); if that fails the
                           jsonl files are used instead and the reason is logged
     MIZAN_DATABASE_URL    Postgres URL for MIZAN_EVIDENCE_SOURCE=database (use the read-only READER URL)   default none
+    MIZAN_PRICE_CACHE_TTL_S  seconds a ticker's prices read from the database stay in memory   default 3600
     MIZAN_SNAPSHOTS_DIR   where snapshots live                                  default <repo>/data/snapshots
     MIZAN_CACHE_DIR       where the price cache lives                           default <repo>/data/cache
     MIZAN_TICKERS_FILE    ticker -> company names                               default <repo>/data/ticker_names.json
@@ -42,6 +43,7 @@ class Settings:
     snapshot: str = "demo-v3"
     snapshots_dir: Path = ROOT / "data" / "snapshots"
     evidence_source: str = "files"
+    price_cache_ttl_s: float = 3600.0
     database_url: str = field(default="", repr=False)       # holds a password: kept out of repr and logs
     cache_dir: Path = ROOT / "data" / "cache"
     ticker_names_path: Path = ROOT / "data" / "ticker_names.json"
@@ -74,6 +76,7 @@ class Settings:
             snapshots_dir=Path(env.get("MIZAN_SNAPSHOTS_DIR", d.snapshots_dir)),
             evidence_source=_source(env.get("MIZAN_EVIDENCE_SOURCE", "")),
             database_url=env.get("MIZAN_DATABASE_URL", "").strip(),
+            price_cache_ttl_s=_number(env, "MIZAN_PRICE_CACHE_TTL_S", d.price_cache_ttl_s, float, positive=True),
             cache_dir=Path(env.get("MIZAN_CACHE_DIR", d.cache_dir)),
             ticker_names_path=Path(env.get("MIZAN_TICKERS_FILE", d.ticker_names_path)),
             live_fetching_enabled=env.get("MIZAN_LIVE_FETCH", "").strip().lower() in {"1", "true", "yes", "on"},

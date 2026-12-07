@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -208,14 +210,81 @@ def load_prices_to_db(cache_dir: str | Path, url: str) -> dict[str, tuple[int, d
     return stored
 
 
-def db_price_rows(url: str, ticker: str, start: date | None = None, end: date | None = None,
-                  as_of: date | None = None, default_days: int = 90) -> list[PriceRow]:
-    """Like prices.cached_price_rows, reading evidence.prices. Same window, as_of cap and errors (CacheMiss, ValueError)."""
-    rows = _query(url, f"SELECT date, open, high, low, close, volume, is_anomaly FROM {SCHEMA}.prices WHERE ticker = %s ORDER BY date",
-                  (ticker.upper(),))
-    if not rows:
-        raise CacheMiss(f"{ticker.upper()}: no prices in the database")
-    return price_window(pd.DataFrame(rows, columns=PRICE_COLUMNS), start, end, as_of, default_days)
+_engines: dict[str, object] = {}
+_engines_lock = threading.Lock()
+
+
+def _engine(url: str):
+    """One pooled SQLAlchemy engine per URL, created once. pool_pre_ping replaces a connection the server has dropped."""
+    with _engines_lock:
+        if url not in _engines:
+            from sqlalchemy import create_engine
+            driver_url = "postgresql+psycopg://" + url.split("://", 1)[-1]
+            _engines[url] = create_engine(driver_url, pool_pre_ping=True, connect_args={"connect_timeout": 20})
+        return _engines[url]
+
+
+def _pooled_query(url: str, sql: str, params: tuple) -> list[tuple]:
+    """Like _query, on a connection from the pool (returned to it, not closed)."""
+    if not url:
+        raise EvidenceDbError("MIZAN_DATABASE_URL is not set")
+    psycopg = _psycopg()
+    try:
+        from sqlalchemy.exc import SQLAlchemyError
+    except ImportError as exc:  # pragma: no cover
+        raise EvidenceDbError("SQLAlchemy is not installed: pip install -r requirements.txt") from exc
+    try:
+        conn = _engine(url).raw_connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql, params)
+                return cur.fetchall()
+        finally:
+            conn.close()                # back to the pool
+    except (psycopg.Error, SQLAlchemyError) as exc:
+        raise EvidenceDbError(f"database error ({type(exc).__name__}).") from None   # the message could echo the URL
+
+
+class DbPrices:
+    """evidence.prices with each ticker's FULL history kept in memory for ttl_s seconds.
+
+    Only whole histories are cached: the window and the as_of cap are applied to them on every request, so no result for one as_of can
+    be served for another. A ticker without rows is not cached. An expired entry is read again; if that read fails, the error is raised
+    (stale rows are not served).
+    """
+
+    def __init__(self, url: str, ttl_s: float = 3600.0, clock=time.monotonic):
+        self.url, self.ttl_s, self._clock = url, ttl_s, clock
+        self._cache: dict[str, tuple[float, pd.DataFrame]] = {}
+
+    def _fetch(self, tickers: list[str]) -> dict[str, pd.DataFrame]:
+        rows = _pooled_query(self.url, f"SELECT ticker, date, open, high, low, close, volume, is_anomaly FROM {SCHEMA}.prices "
+                                       "WHERE ticker = ANY(%s) ORDER BY ticker, date", (tickers,))
+        by_ticker: dict[str, list[tuple]] = {}
+        for r in rows:
+            by_ticker.setdefault(r[0], []).append(r[1:])
+        now = self._clock()
+        frames = {t: pd.DataFrame(r, columns=PRICE_COLUMNS) for t, r in by_ticker.items()}
+        for ticker, frame in frames.items():
+            self._cache[ticker] = (now, frame)
+        return frames
+
+    def warm(self, tickers) -> int:
+        """Read every given ticker in one query. Returns how many had rows. Raises EvidenceDbError."""
+        return len(self._fetch(sorted({t.upper() for t in tickers})))
+
+    def rows(self, ticker: str, start: date | None = None, end: date | None = None,
+             as_of: date | None = None, default_days: int = 90) -> list[PriceRow]:
+        """Like prices.cached_price_rows: same window, as_of cap and errors (CacheMiss, ValueError)."""
+        ticker = ticker.upper()
+        entry = self._cache.get(ticker)
+        if entry is not None and self._clock() - entry[0] < self.ttl_s:
+            frame = entry[1]
+        else:
+            frame = self._fetch([ticker]).get(ticker)
+        if frame is None:
+            raise CacheMiss(f"{ticker}: no prices in the database")
+        return price_window(frame, start, end, as_of, default_days)
 
 
 def latest_snapshot_name(url: str) -> str:
