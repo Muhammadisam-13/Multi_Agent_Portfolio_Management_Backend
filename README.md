@@ -164,7 +164,7 @@ controls; the store is built (snapshot items and daily prices), a refresh schedu
 - `docs/archive/`: plans and material from before the FYP-1 Mid (demo script, mid plans, presentation, report source)
 
 ## Team rules (short)
-- Work on a feature branch; do not commit directly to `main`. Merge when the team agrees.
+- Committing directly to `main` is allowed; feature branches are optional.
 - Never commit anything under `data\` except snapshot `manifest.json` files.
 - Be honest in docs and logs about what is done.
 - Commit messages carry no AI co-author trailer (D14); AI use is disclosed in `docs/ai_usage_log.md`.
