@@ -3,7 +3,9 @@ from pathlib import Path
 from app.core.config import ENV_FILE, Settings
 
 ENV_EXAMPLE = Path(__file__).resolve().parents[1] / ".env.example"
-NON_SECRET_DEFAULTS = {"LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:11434", "LIVE_FETCH": "false",
+NON_SECRET_DEFAULTS = {
+    "MIZAN_EVIDENCE_SOURCE": "database",     # teammates read the central Postgres (Mizan D23); the code default stays "files"
+    "LLM_PROVIDER": "fake", "OLLAMA_URL": "http://localhost:11434", "LIVE_FETCH": "false",
                        "LLM_TIMEOUT_S": "60", "LLM_RPM": "10", "LLM_CACHE": "true", "LLM_TEMPERATURE": "0.2",
                        "LLM_TPM": "6000", "LLM_TPD": "150000", "LLM_MAX_OUTPUT_TOKENS": "1200",
                        "FETCH_MIN_INTERVAL_S": "5", "FETCH_TIMEOUT_S": "30", "FETCH_MAX_RETRIES": "3", "FETCH_BACKOFF_S": "2",

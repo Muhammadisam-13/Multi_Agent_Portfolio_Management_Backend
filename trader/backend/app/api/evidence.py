@@ -161,10 +161,13 @@ def evidence(evidence_id: str, as_of: date | None = None, store: EvidenceStore =
 
 def _mizan_store(request: Request, settings: Settings) -> EvidenceStore:
     """EVIDENCE_SOURCE=mizan (D40): the store is built from a verified Mizan snapshot through app/bridge/mizan.py, cached per snapshot file."""
-    from app.bridge.mizan import BridgeError, load_mizan_store, mizan_snapshot_folder
+    from app.bridge.mizan import BridgeError, load_mizan_store, mizan_snapshot_folder, uses_database
     try:
-        folder = mizan_snapshot_folder(settings)
-        key = ("mizan", folder, (folder / "manifest.json").stat().st_mtime_ns, settings.bundle_window_days)
+        if uses_database(settings):          # a database snapshot is immutable: load it once per process (D23)
+            key = ("mizan-db", settings.mizan_snapshot_name, settings.bundle_window_days)
+        else:
+            folder = mizan_snapshot_folder(settings)
+            key = ("mizan", folder, (folder / "manifest.json").stat().st_mtime_ns, settings.bundle_window_days)
         cache = request.app.state.evidence_cache
         if cache.get("key") != key:
             cache.clear()

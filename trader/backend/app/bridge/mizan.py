@@ -20,6 +20,7 @@ error, never guessed.
 
 from __future__ import annotations
 
+import logging
 import re
 import sys
 from datetime import date
@@ -57,6 +58,7 @@ _OHLC = re.compile(r"open (?P<open>[\d,]+(?:\.\d+)?), high (?P<high>[\d,]+(?:\.\
                    r"close (?P<close>[\d,]+(?:\.\d+)?) PKR")
 _VOLUME = re.compile(r"volume (?P<volume>[\d,]+) shares")
 _CLOSE_ONLY = re.compile(r"\bclosed? (?:at )?(?P<close>[\d,]+(?:\.\d+)?) PKR")
+log = logging.getLogger("uvicorn.error")
 MIZAN_SOURCE_NOTE = "converted from a Mizan snapshot item"
 
 
@@ -185,17 +187,38 @@ def mizan_snapshot_folder(settings: Settings) -> Path:
         return folder
     found = sorted(p.parent for p in snapshots.glob("*/manifest.json") if (p.parent / "items.jsonl").exists()) if snapshots.exists() else []
     if not found:
-        raise BridgeError(f"no usable Mizan snapshot in {snapshots}: a snapshot needs items.jsonl, which is not in git (Mizan D4, D17); "
-                          f"unzip the team's demo data or build one with `python -m mizan.data.build_snapshot`")
+        raise BridgeError(f"no usable Mizan snapshot in {snapshots}: a snapshot needs items.jsonl, which is not in git (Mizan D4); "
+                          f"set MIZAN_EVIDENCE_SOURCE=database and MIZAN_DATABASE_URL (D23), or build one with `python -m mizan.data.build_snapshot`")
     import json
     return max(found, key=lambda p: json.loads((p / "manifest.json").read_text(encoding="utf-8")).get("created_utc", ""))
+
+
+def uses_database(settings: Settings) -> bool:
+    return settings.mizan_evidence_source.strip().lower() == "database"
 
 
 def load_mizan_store(settings: Settings) -> EvidenceStore:
     """A FaithfulTrader evidence store from a verified Mizan snapshot (Mizan's manifest hash check runs first)."""
     ensure_mizan_importable(settings.mizan_root)
     from mizan.retrieval.store import SnapshotError, SnapshotStore
-    folder = mizan_snapshot_folder(settings)
+    db_error = None
+    if uses_database(settings):
+        from mizan.data.evidence_db import EvidenceDbError, latest_snapshot_name
+        try:
+            name = settings.mizan_snapshot_name or latest_snapshot_name(settings.mizan_database_url)
+            if not settings.mizan_database_url:
+                raise SnapshotError("MIZAN_DATABASE_URL is not set")
+            snap = SnapshotStore.from_database(name, settings.mizan_database_url)
+        except (SnapshotError, EvidenceDbError) as exc:
+            db_error = str(exc)
+            log.warning("evidence database not used, falling back to the snapshot files: %s", exc)
+        else:
+            log.warning("Mizan snapshot '%s' read from the database (%d items)", snap.name, len(snap.items))
+            return store_from_mizan_items(snap.items, settings, snap.name, {**snap.manifest, "read_from": "database"})
+    try:
+        folder = mizan_snapshot_folder(settings)
+    except BridgeError as exc:
+        raise BridgeError(f"database: {db_error}; files: {exc}" if db_error else str(exc)) from exc
     try:
         snap = SnapshotStore.load(folder)
     except SnapshotError as exc:
