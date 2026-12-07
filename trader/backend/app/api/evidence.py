@@ -5,9 +5,10 @@ or call an LLM, whatever LIVE_FETCH says. Errors: 404 unknown ticker or id, 422 
 the signal store is not usable (or the ticker is not in the snapshot).
 """
 
+import logging
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from app.api.quant import _known
@@ -30,7 +31,7 @@ NOTE = ("Every item is dated on or before as_of and carries its source. Signal c
 
 def get_evidence_store(request: Request, settings: Settings = Depends(get_settings)) -> EvidenceStore:
     if settings.evidence_source == "mizan":
-        return _mizan_store(request, settings)
+        return _mizan_store(request.app, settings)
     try:
         snap = resolve_snapshot_folder(settings.snapshot_name, settings.data_dir / "snapshots")
         sig = resolve_store(settings.signals_store, settings.data_dir / "cache" / "signals")
@@ -159,7 +160,19 @@ def evidence(evidence_id: str, as_of: date | None = None, store: EvidenceStore =
                        attribution=attribution_for(item), warning=AI_WARNING, item=item)
 
 
-def _mizan_store(request: Request, settings: Settings) -> EvidenceStore:
+def warm_evidence_store(app: FastAPI, settings: Settings) -> None:
+    """Load the Mizan store at startup instead of on the first request. A failure is logged and the app starts anyway."""
+    if settings.evidence_source != "mizan":
+        return
+    log = logging.getLogger("uvicorn.error")
+    try:
+        store = _mizan_store(app, settings)
+        log.warning("evidence store warmed: %s", store.snapshot_name)
+    except Exception as exc:                        # startup must not fail because the data is not reachable
+        log.warning("evidence store not warmed, continuing: %s", getattr(exc, "detail", None) or type(exc).__name__)
+
+
+def _mizan_store(app: FastAPI, settings: Settings) -> EvidenceStore:
     """EVIDENCE_SOURCE=mizan (D40): the store is built from a verified Mizan snapshot through app/bridge/mizan.py, cached per snapshot file."""
     from app.bridge.mizan import BridgeError, load_mizan_store, mizan_snapshot_folder, uses_database
     try:
@@ -168,7 +181,7 @@ def _mizan_store(request: Request, settings: Settings) -> EvidenceStore:
         else:
             folder = mizan_snapshot_folder(settings)
             key = ("mizan", folder, (folder / "manifest.json").stat().st_mtime_ns, settings.bundle_window_days)
-        cache = request.app.state.evidence_cache
+        cache = app.state.evidence_cache
         if cache.get("key") != key:
             cache.clear()
             cache.update(key=key, store=load_mizan_store(settings))
