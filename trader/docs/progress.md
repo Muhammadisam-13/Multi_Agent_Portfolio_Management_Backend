@@ -2,6 +2,9 @@
 
 ## Handoff
 
+- **Warm start (2026-12-07):** with `EVIDENCE_SOURCE=mizan` the store is loaded at app startup (`warm_evidence_store` in `app/api/evidence.py`,
+  lifespan in `app/main.py`); a failure is logged and the app starts anyway. `tests/test_warm_start.py`; suite 1,059 passed, 6 skipped.
+
 - **Central Postgres (2026-12-07, Mizan D23):** the bridge reads the Mizan snapshot from the database when `MIZAN_EVIDENCE_SOURCE=database` and
   `MIZAN_DATABASE_URL` are set (files otherwise, and as a logged fallback). Files: `app/bridge/mizan.py`, `app/api/evidence.py`, `app/core/config.py`,
   `.env.example`, `requirements.txt` (psycopg), `tests/test_bridge_mizan_db.py`, `tests/test_config.py`. Checked: `python -m pytest` 1,057 passed,

@@ -59,6 +59,10 @@ Later on 2026-12-07: the loaders read `MIZAN_WRITER_DATABASE_URL`; `MIZAN_DATABA
 `MIZAN_EVIDENCE_SOURCE` from the root `.env`. Tests: Mizan 493 passed, 2 skipped; `trader/backend` 1,057 passed, 6 skipped. Then checked with the API
 configured from `.env` only: `/health` `evidence_source: database`, the OGDC bundle for 2026-09-08 (129 items) and OGDC prices (63 rows); INSERT,
 UPDATE, DELETE and CREATE TABLE as `mizan_reader` were refused (sqlstate 42501). Still not checked: a teammate's machine.
+Price cache (2026-12-07): each ticker's full history is held in memory (`MIZAN_PRICE_CACHE_TTL_S`, default 3600), read over one pooled
+connection and warmed at startup; the trader store is now loaded at trader startup. Measured once from the dev laptop: OGDC prices 6 to 52 ms warm,
+627 to 763 ms for an uncached read on the pooled connection (before: 1.2 to 1.8 s every time); the API's price warm-up added 4.2 s to startup. Newly
+loaded prices show after the TTL or a restart. Tests: Mizan 497 passed, 2 skipped; `trader/backend` 1,059 passed, 6 skipped.
 Open: vector database (pgvector or none), the refresh schedule, SBP/macro data. Details in D23.
 Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
 possible confound.
