@@ -88,8 +88,7 @@ docs/
 ```
 
 ## Working agreements
-- Small, frequent commits with meaningful messages; short-lived branches; review before merge
-  (the rubric checks commit history from all members).
+- Small, frequent commits with meaningful messages (the rubric checks commit history from all members).
 - Be honest in logs and docs about what is done. Never mark work done that isn't.
-- Work on a feature branch; do not commit directly to `main`. Merge only when the team says so.
+- Committing directly to `main` is allowed; feature branches are optional (changed 2026-12-07 at Isam's request).
 - Commit messages carry no AI co-author trailer (team decision, 2026-10-15). AI use is disclosed in `docs/ai_usage_log.md` instead.
