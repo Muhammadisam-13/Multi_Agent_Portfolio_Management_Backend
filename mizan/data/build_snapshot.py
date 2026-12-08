@@ -7,6 +7,9 @@ missing data is fetched once and cached; cached prices are re-fetched only with 
 Prices come from the local psxdata price cache by default. --prices-from database reads them from evidence.prices instead (the central
 database, kept current by scripts/update_prices.py), with the read-only MIZAN_DATABASE_URL (environment, else the root .env); the local cache
 is then neither read nor written. A ticker whose stored prices end more than STALE_DAYS before --end stops the build.
+--names-file maps company names on the results page to tickers (default data/ticker_names.json). --all-results-pages merges every cached copy
+of the results page (the page shows only recent months; the newest copy wins where a filing differs) and drops results after --end.
+--cached-pdfs-only reads announcement PDFs that are already cached and downloads no others (those announcements keep their title only).
 
 Examples:
     python -m mizan.data.build_snapshot --name demo-v1 --tickers OGDC HUBC HBL --no-prices
@@ -15,9 +18,11 @@ Examples:
         --start 2026-04-13 --end 2026-10-12 --live
     python -m mizan.data.build_snapshot --name demo-v4 --tickers OGDC LUCK HBL FFC HUBC SYS --start 2026-04-13 --end 2026-12-08 \
         --announcements --reports --report-chunks 6 --live --prices-from database
+    python -m mizan.data.build_snapshot --name demo-v5 --tickers <the KSE-100> --start 2026-04-13 --end 2026-12-08 --announcements --reports         --report-chunks 6 --live --prices-from database --names-file data/kse100_names.json --all-results-pages --cached-pdfs-only
 """
 
 import argparse
+import hashlib
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -77,12 +82,19 @@ def main(argv=None) -> int:
     p.add_argument("--refresh-prices", action="store_true", help="re-fetch cached price histories (needs --live)")
     p.add_argument("--prices-from", choices=["cache", "database"], default="cache",
                    help="cache: psxdata through the local price cache (default); database: evidence.prices, read with MIZAN_DATABASE_URL")
+    p.add_argument("--names-file", type=Path, help="ticker -> company names for the results page (default: data/ticker_names.json)")
+    p.add_argument("--all-results-pages", action="store_true", help="merge every cached copy of the results page; drop results after --end")
+    p.add_argument("--cached-pdfs-only", action="store_true", help="with --announcements: read cached PDFs only, download none")
     p.add_argument("--out-dir", type=Path, default=ROOT / "data" / "snapshots")
     args = p.parse_args(argv)
     if args.prices_from == "database" and (args.refresh_prices or args.no_prices):
         p.error("--prices-from database cannot be combined with --refresh-prices or --no-prices")
     if (not args.no_prices or args.announcements) and not (args.start and args.end):
         p.error("--start and --end are required unless --no-prices is given and --announcements is off")
+    if args.all_results_pages and not args.end:
+        p.error("--all-results-pages needs --end")
+    if args.cached_pdfs_only and not args.announcements:
+        p.error("--cached-pdfs-only needs --announcements")
     if args.reports and not args.announcements:
         p.error("--reports needs --announcements (the reports are found among the announcements)")
 
@@ -90,7 +102,17 @@ def main(argv=None) -> int:
     items, meta = [], {"tickers": tickers}
 
     config = FetchConfig(live=args.live)
-    result = FinancialResultsFetcher(config).fetch(tickers)
+    name_map = None
+    if args.names_file:
+        from mizan.fetcher.results_table import load_name_map
+        name_map = load_name_map(args.names_file)
+        meta["names_file"] = {"path": args.names_file.name, "sha256": hashlib.sha256(args.names_file.read_bytes()).hexdigest()}
+    fetcher = FinancialResultsFetcher(config, name_map=name_map)
+    if args.all_results_pages:
+        result = fetcher.fetch(tickers, all_pages=True, until=args.end)
+        meta["results_pages"] = "every cached copy, newest wins, none after --end"
+    else:
+        result = fetcher.fetch(tickers)
     items += result.items
     meta["results_fetcher_notes"] = result.warnings
     for w in result.warnings:
@@ -109,7 +131,10 @@ def main(argv=None) -> int:
                 if is_presentation(row.title):
                     return deck_items(row.symbol, row.doc_id, row.day, row.title, path)
                 return []
-        ann = AnnouncementsFetcher(config, args.start, args.end, long_document_handler=handler).fetch(tickers)
+        ann = AnnouncementsFetcher(config, args.start, args.end, long_document_handler=handler,
+                                   download_pdfs=not args.cached_pdfs_only).fetch(tickers)
+        if args.cached_pdfs_only:
+            meta["announcement_pdfs"] = "cached only, none downloaded (the others keep their title only)"
         items += ann.items
         meta["announcements_window"] = [args.start.isoformat(), args.end.isoformat()]
         meta["announcements_notes"] = ann.warnings

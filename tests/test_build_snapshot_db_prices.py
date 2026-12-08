@@ -31,7 +31,7 @@ def history(first="2026-04-01", last="2026-12-08") -> pd.DataFrame:
 
 
 class NoResults:
-    def __init__(self, config):
+    def __init__(self, config, **kw):
         pass
 
     def fetch(self, tickers):

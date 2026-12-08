@@ -31,11 +31,16 @@ class PageCache:
         self.root = Path(root)
 
     def latest(self, namespace: str) -> CachedPage | None:
+        pages = self.all(namespace)
+        return pages[-1] if pages else None
+
+    def all(self, namespace: str) -> list[CachedPage]:
+        """Every cached copy of the page, oldest first (the file names are UTC timestamps)."""
         folder = self.root / namespace
-        pages = sorted(folder.glob("*.html")) if folder.exists() else []
-        if not pages:
-            return None
-        path = pages[-1]
+        return [self._read(p) for p in sorted(folder.glob("*.html"))] if folder.exists() else []
+
+    @staticmethod
+    def _read(path: Path) -> CachedPage:
         meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
         return CachedPage(
             text=path.read_text(encoding="utf-8"),

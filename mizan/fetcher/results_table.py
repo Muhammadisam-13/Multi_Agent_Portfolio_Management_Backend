@@ -263,9 +263,17 @@ class FinancialResultsFetcher:
         self.client = client or PoliteClient(config)
         self.cache = cache or PageCache(config.cache_dir)
 
-    def fetch(self, tickers: Sequence[str]) -> FetchResult:
+    def fetch(self, tickers: Sequence[str], all_pages: bool = False, until: date | None = None) -> FetchResult:
+        """Items from the current page (fetched when live and stale, else the newest cached copy).
+
+        all_pages: also every OLDER cached copy of the page, merged by item id; where a filing differs between copies the newest copy wins
+        (PSX corrects rows, e.g. book-closure dates) and a warning names it. The page only shows the last months, so this keeps older filings.
+        until: drop items dated after this day (used with all_pages, so a page fetched later cannot add items beyond a snapshot's end).
+        """
         page, warning = load_page(NAMESPACE, URL, self.config, self.client, self.cache,
                                   validate=parse_results_page)
+        if all_pages:
+            return self._merge_pages(tickers, page, warning, until)
         rows, problems = parse_results_page(page.text)
         rows, repeats = drop_repeated_postings(rows)
         items, unmatched = rows_to_items(rows, self.name_map, tickers)
@@ -280,4 +288,28 @@ class FinancialResultsFetcher:
         for t in sorted({t.upper() for t in tickers} - found):
             warnings.append(f"no results rows for {t} in this page window "
                             f"(not reported recently, or its company name is missing from ticker_names.json)")
+        return FetchResult(items=items, warnings=warnings)
+
+    def _merge_pages(self, tickers: Sequence[str], current, warning: str | None, until: date | None) -> FetchResult:
+        pages = [p for p in self.cache.all(NAMESPACE) if p.path != current.path] + [current]
+        pages.sort(key=lambda p: p.fetched_utc)
+        merged: dict[str, EvidenceItem] = {}
+        warnings = [warning] if warning else []
+        wanted = {t.upper() for t in tickers}
+        for page in pages:
+            rows, problems = parse_results_page(page.text)
+            rows, _ = drop_repeated_postings(rows)
+            items, _ = rows_to_items(rows, self.name_map, tickers)
+            warnings += problems
+            warnings.append(f"results table page fetched {page.fetched_utc.isoformat()}, {len(rows)} rows from "
+                            f"{min(r.day for r in rows)} to {max(r.day for r in rows)}")
+            for it in items:
+                if it.id in merged and merged[it.id].text != it.text:
+                    warnings.append(f"{it.id} differs between cached pages; the copy fetched {page.fetched_utc.isoformat()} is kept")
+                merged[it.id] = it
+        items = [it for it in merged.values() if until is None or it.date <= until]
+        if until is not None and len(items) < len(merged):
+            warnings.append(f"dropped {len(merged) - len(items)} results items dated after {until}")
+        for t in sorted(wanted - {it.ticker for it in items}):
+            warnings.append(f"no results rows for {t} on any cached page (not reported in that time, or its company name is missing from the names file)")
         return FetchResult(items=items, warnings=warnings)

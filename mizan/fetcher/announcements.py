@@ -194,7 +194,8 @@ class AnnouncementsFetcher:
                  client: PoliteClient | None = None, session: DpsSession | None = None,
                  cache: PageCache | None = None, pdf_cache: PdfCache | None = None,
                  page_size: int = 50, max_pages: int = 6, max_pdf_pages: int = 8, max_text_chars: int = 2000,
-                 long_document_handler: Callable[[AnnouncementRow, Path], list[EvidenceItem]] | None = None):
+                 long_document_handler: Callable[[AnnouncementRow, Path], list[EvidenceItem]] | None = None,
+                 download_pdfs: bool = True):
         if date_from > date_to:
             raise ValueError("date_from must not be after date_to")
         self.config, self.date_from, self.date_to = config, date_from, date_to
@@ -206,6 +207,8 @@ class AnnouncementsFetcher:
         self.max_pdf_pages, self.max_text_chars = max_pdf_pages, max_text_chars
         # called with (row, pdf path) for documents over max_pdf_pages (annual/quarterly reports); returns extra items
         self.long_document_handler = long_document_handler
+        # False: lists are still fetched (when live), but only PDFs already in the cache are read; the others stay "not_cached" (title only)
+        self.download_pdfs = download_pdfs
 
     def fetch(self, tickers: Sequence[str]) -> FetchResult:
         items: list[EvidenceItem] = []
@@ -269,7 +272,7 @@ class AnnouncementsFetcher:
         if not row.doc_id:
             return DocText("no_document")
         if not self.pdf_cache.has(row.doc_id):
-            if not self.config.live:
+            if not (self.config.live and self.download_pdfs):
                 return DocText("not_cached")
             try:
                 content = self.client.get_bytes(f"{BASE}/download/document/{row.doc_id}.pdf",
