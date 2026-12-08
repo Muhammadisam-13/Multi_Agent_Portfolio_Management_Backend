@@ -151,14 +151,20 @@ class CodexCLIClient(CLIClient):
     tool = "Codex CLI"
     login_hint = "run `codex login`"
 
-    def __init__(self, *, model: str, binary: str = "codex", **kwargs):
-        super().__init__(provider="codex_cli", model=model, binary=binary, **kwargs)
+    def __init__(self, *, model: str, binary: str = "codex", effort: str = "", **kwargs):
+        # The recorded model name carries the effort ("default (effort low)"): it shows in the run details and keeps cached answers apart.
+        label = f"{model or 'default'} (effort {effort})" if effort else model
+        super().__init__(provider="codex_cli", model=label, binary=binary, **kwargs)
+        self.cli_model = model
+        self.effort = effort
 
     def command(self, workdir: Path, out_file: Path, schema_file: Path | None) -> list[str]:
         cmd = [self.binary, "exec", "--json", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "--color", "never",
                "-C", str(workdir), "-o", str(out_file)]
-        if self.model:
-            cmd += ["-m", self.model]
+        if self.cli_model:
+            cmd += ["-m", self.cli_model]
+        if self.effort:
+            cmd += ["-c", f"model_reasoning_effort={self.effort}"]      # `codex exec -c key=value`: TOML, else the raw string
         if schema_file is not None:
             cmd += ["--output-schema", str(schema_file)]
         return cmd + ["-"]

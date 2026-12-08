@@ -44,9 +44,10 @@ def get_llm(settings: Settings, *, http: httpx.Client | None = None, use_cache: 
     if provider in CLI_PROVIDERS:                       # the signed-in CLI; an empty model means the CLI's own default
         cls, binary = (ClaudeCLIClient, settings.claude_cli_path) if provider == "claude_cli" else (CodexCLIClient, settings.codex_cli_path)
         usage = get_usage_store(usage_path(settings.data_dir))
+        extra = {"effort": settings.codex_reasoning_effort} if provider == "codex_cli" else {}
         clis: list[LLM] = [cls(model=m, binary=binary, use_schema_flag=settings.cli_schema_flag, usage=usage, tpd=0,
                                temperature=settings.llm_temperature, timeout_s=settings.cli_timeout_s,
-                               max_output_tokens=settings.llm_max_output_tokens)
+                               max_output_tokens=settings.llm_max_output_tokens, **extra)
                            for m in [model] + [m for m in settings.fallback_models if m != model]]
         client_cli: LLM = clis[0] if len(clis) == 1 else FallbackLLM(clis)
         cache = settings.llm_cache if use_cache is None else use_cache

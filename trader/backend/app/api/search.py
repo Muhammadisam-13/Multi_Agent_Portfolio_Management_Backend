@@ -52,6 +52,7 @@ class LookupIn(BaseModel):
     as_of: date | None = None                                        # None = the newest date in the snapshot
     window_days: int | None = Field(default=None, ge=1, le=MAX_WINDOW)
     backend: Literal["local", "claude", "codex"] | None = None
+    effort: Literal["low", "medium", "high"] | None = None           # Codex only: reasoning effort for the model answer
     use_model: bool = True                                           # false = the dated facts only, no model call
     allow_model_knowledge: bool = True
     force: bool = False                                              # answer even when the question reads as an analysis
@@ -68,8 +69,8 @@ class LookupOut(BaseModel):
 
 def get_lookup_llm(settings: Settings = Depends(get_settings)) -> Callable[[str | None], LLM | None]:
     """A function backend -> LLM, or None when the backend cannot be used (the reason comes from `lookup_model_problem`). Tests override this."""
-    def build(backend: str | None) -> LLM | None:
-        s = settings_for_backend(settings, backend)
+    def build(backend: str | None, effort: str | None = None) -> LLM | None:
+        s = settings_for_backend(settings, backend, effort)
         if s.llm_provider == "fake":
             return None
         return get_llm(s)
@@ -101,7 +102,7 @@ def post_lookup(body: LookupIn, request: Request, store: EvidenceStore = Depends
         factory = request.app.dependency_overrides.get(get_lookup_llm)
         build = factory() if factory is not None else get_lookup_llm(settings)
         try:
-            llm = build(body.backend)
+            llm = build(body.backend, body.effort) if body.effort else build(body.backend)
         except LLMUnavailable as exc:
             model_note = f"No model answer: {exc}"
         if llm is None and not model_note:

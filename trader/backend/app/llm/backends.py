@@ -48,15 +48,20 @@ def default_backend(settings: Settings) -> str:
     return settings.llm_backend
 
 
-def settings_for_backend(settings: Settings, backend: str | None) -> Settings:
-    """Settings whose LLM_PROVIDER / LLM_MODEL are the chosen backend's. None or "" = LLM_BACKEND, and when that is empty too, unchanged."""
+def settings_for_backend(settings: Settings, backend: str | None, effort: str | None = None) -> Settings:
+    """Settings whose LLM_PROVIDER / LLM_MODEL are the chosen backend's. None or "" = LLM_BACKEND, and when that is empty too, unchanged.
+
+    `effort` (low, medium, high) is the Codex reasoning effort of this request; it only applies when the backend is the Codex CLI and wins over
+    CODEX_REASONING_EFFORT. Claude and the local model have no such setting and ignore it."""
     backend = backend or settings.llm_backend
     if not backend:
         return settings
     provider, model = backend_provider_model(settings, backend)
     same = provider == settings.llm_provider and model == settings.llm_model.strip()
-    return settings.model_copy(update={"llm_provider": provider, "llm_model": model,
-                                       "llm_fallback_models": settings.llm_fallback_models if same else ""})
+    update = {"llm_provider": provider, "llm_model": model, "llm_fallback_models": settings.llm_fallback_models if same else ""}
+    if effort and provider == "codex_cli":
+        update["codex_reasoning_effort"] = effort
+    return settings.model_copy(update=update)
 
 
 def describe_backends(settings: Settings) -> list[BackendInfo]:

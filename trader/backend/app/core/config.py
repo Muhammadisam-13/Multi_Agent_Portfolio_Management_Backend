@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     codex_llm_model: str = ""                        # empty = the Codex CLI's own default model; openai needs a model name
     claude_cli_path: str = "claude"
     codex_cli_path: str = "codex"
+    codex_reasoning_effort: Literal["", "minimal", "low", "medium", "high", "xhigh"] = ""   # codex_cli only: -c model_reasoning_effort=...; empty = the CLI's own setting
     cli_timeout_s: float = Field(300.0, gt=0)        # one CLI call (the tool starts, thinks and answers): slower than an HTTP call
     cli_schema_flag: bool = False                    # also pass the JSON schema as --json-schema / --output-schema (off: schema in the prompt only)
 

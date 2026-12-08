@@ -2,6 +2,11 @@
 
 ## Handoff
 
+- **Codex reasoning effort (2026-12-08, D43), done with stand-in CLIs only.** `effort` on `POST /debate` and `POST /lookup`, `CODEX_REASONING_EFFORT`,
+  `CodexCLIClient(effort=...)` adds `-c model_reasoning_effort=...`; recorded model name `default (effort low)`. Also: lower-case tickers in the router
+  (`LUCK` only in capitals) and the Codex/Claude binary resolved with `shutil.which` (Windows `codex.cmd`). Suite **1,104 passed, 6 skipped**.
+  **Not done:** no real Codex run with the flag; speed and quality at low effort not measured. **Next step:** run one debate at low and one at high and compare
+  time, tokens and the faithfulness composite.
 - **Two search bars (2026-12-05, D42), done with FakeLLM and stand-in CLIs only.** New `app/search/router.py` (rules), `app/search/lookup.py`,
   `app/api/search.py` (`POST /route`, `POST /lookup`); `tests/test_search.py` (23); `tests/record_flutter_samples.py` also records the search replies.
   Full suite **1,093 passed, 6 skipped**. Checked in headless Chromium with the Flutter web build and the Codex stand-in: a lookup, a redirect sent

@@ -484,3 +484,8 @@ snapshot manifests were written under the old single entry and were not rebuilt 
 - **Not checked for real:** tests with FakeLLM and the stand-in CLIs only (`tests/test_search.py`, 23); no real Claude or Codex answer. The router's
   word lists are a first cut [to confirm with real questions].
 
+
+## D43. Codex reasoning effort is chosen per request (2026-12-08)
+- **Decision:** `POST /debate` and `POST /lookup` take an optional `effort` (`low`, `medium`, `high`). With the Codex CLI it becomes `codex exec -c model_reasoning_effort=<value>` on every call of that debate; Claude and the local model ignore it. `CODEX_REASONING_EFFORT` in `.env` is the default; empty leaves the Codex CLI's own `config.toml`. The effort is part of the recorded model name (`default (effort low)`), so run details show it and the LLM cache keeps efforts apart.
+- **Reason:** a high-effort debate took about 160 s on 6 or 7 calls; the team wants to trade speed against care from the app and report both.
+- **Not checked:** the flag is taken from `codex exec --help` (`-c key=value`, TOML or raw string); the key name `model_reasoning_effort` and which values a given model accepts were not run against a real Codex. Whether lower effort keeps the faithfulness scores is untested (compare on the same questions).

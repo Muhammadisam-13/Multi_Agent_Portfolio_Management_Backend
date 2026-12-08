@@ -136,6 +136,18 @@ def test_a_lookup_on_the_chosen_backend(api, store):
     assert body["general_knowledge"] == ["An E&P company."] and "not from our dated data" in r.json()["note"]
 
 
+def test_lookup_passes_the_codex_effort_on(api):
+    seen = []
+
+    def factory(backend, effort=None):
+        seen.append((backend, effort))
+        return cli_client("codex", [LookupAnswer(answer="Closed at the last price shown.", general_knowledge=[])], effort=effort or "")[0]
+    api.the_app.dependency_overrides[get_lookup_llm] = lambda: factory
+    r = api.post("/lookup", json={"text": "OGDC closing price last 3 days", "backend": "codex", "effort": "low", "as_of": str(AS_OF)})
+    assert r.status_code == 200 and seen == [("codex", "low")] and r.json()["result"]["model"] == "default (effort low)"
+    assert api.post("/lookup", json={"text": "OGDC price", "effort": "turbo"}).status_code == 422
+
+
 def test_lookup_errors(api):
     assert api.post("/lookup", json={"text": "price yesterday"}).status_code == 422          # no stock named
     assert api.post("/lookup", json={"text": "price", "ticker": "ZZZZ"}).status_code == 404

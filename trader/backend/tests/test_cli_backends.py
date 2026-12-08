@@ -257,3 +257,53 @@ def test_get_model_backends_lists_the_three(api):
     assert ids["local"]["is_default"] and ids["local"]["configured"] and ids["local"]["model"] == "qwen3:8b"
     assert ids["claude"]["auth"] == "cli login" and not ids["claude"]["configured"] and "not on PATH" in ids["claude"]["problem"]
     assert "sk-" not in r.text
+
+
+# --- Codex reasoning effort (2026-12-08) ---------------------------------------------------------------------------------------------
+
+def test_codex_effort_goes_to_the_command_and_into_the_recorded_model(store, tmp_path):
+    ctx = context(store, tmp_path)
+    runner = StandIn("codex", [judge_dec(ctx)])
+    low = CodexCLIClient(model="", effort="low", runner=runner, temperature=0.2, timeout_s=30)
+    res = low.complete_json_with_meta("system", "user", _schema())
+    cmd = runner.commands[0]
+    assert cmd[cmd.index("-c") + 1] == "model_reasoning_effort=low" and "-m" not in cmd       # no -m: the CLI's own model stays
+    assert res.meta.model == "default (effort low)" and res.meta.provider == "codex_cli"
+    named = CodexCLIClient(model="gpt-x", effort="high", runner=StandIn("codex", [judge_dec(ctx)]), temperature=0.2, timeout_s=30)
+    named.complete_json("system", "user", _schema())
+    assert named.model == "gpt-x (effort high)" and named.cli_model == "gpt-x"
+    none = CodexCLIClient(model="", runner=StandIn("codex", [judge_dec(ctx)]), temperature=0.2, timeout_s=30)
+    assert none.model == "" and "model_reasoning_effort" not in " ".join(none.command(tmp_path, tmp_path / "o", None))
+
+
+def test_effort_only_applies_to_codex_and_a_request_wins_over_the_setting():
+    s = Settings(_env_file=None, codex_reasoning_effort="medium")
+    assert settings_for_backend(s, "codex").codex_reasoning_effort == "medium"
+    assert settings_for_backend(s, "codex", "low").codex_reasoning_effort == "low"
+    assert settings_for_backend(s, "claude", "low").codex_reasoning_effort == "medium"          # ignored for Claude
+    assert settings_for_backend(s, "local", "low").codex_reasoning_effort == "medium"            # and for the local model
+    assert settings_for_backend(s, None, "low") is s
+
+
+def test_the_effort_reaches_the_codex_client_and_the_cache_keeps_efforts_apart(tmp_path):
+    s = Settings(_env_file=None, data_dir=tmp_path, llm_backend="codex", llm_cache=True)
+    llm = get_llm(settings_for_backend(s, "codex", "low"))
+    assert isinstance(llm, CachingLLM) and llm.inner.model == "default (effort low)"
+    assert get_llm(settings_for_backend(s, "codex", "high")).inner.model == "default (effort high)"
+    assert get_llm(settings_for_backend(s, "codex")).inner.model == ""
+
+
+def test_post_debate_takes_an_effort_and_a_bad_value_is_refused(api, store, tmp_path):
+    ctx = context(store, tmp_path)
+    seen = []
+
+    def factory(backend, effort=None):
+        seen.append((backend, effort))
+        return cli_client("codex", [bull_arg(ctx), bear_arg(ctx), judge_dec(ctx)], effort=effort or "")[0]
+
+    api.the_app.dependency_overrides[get_backend_llm] = lambda: factory
+    body = {"ticker": "OGDC", "as_of": str(AS_OF), "horizon_days": 2, "faithful": False, "backend": "codex"}
+    assert api.post("/debate", json={**body, "effort": "turbo"}).status_code == 422
+    r = api.post("/debate", json={**body, "effort": "low"})
+    assert r.status_code == 200, r.text
+    assert seen == [("codex", "low")] and r.json()["run"]["model"] == "default (effort low)"

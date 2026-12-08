@@ -52,9 +52,9 @@ def get_repository(request: Request, settings: Settings = Depends(get_settings))
     return cache[key]
 
 
-def build_debate_llm(settings: Settings, backend: str | None = None) -> LLM:
+def build_debate_llm(settings: Settings, backend: str | None = None, effort: str | None = None) -> LLM:
     """The model of `backend` (local, claude, codex; None = LLM_BACKEND, else LLM_PROVIDER) with the debate's own answer size. 503 when it cannot be built."""
-    settings = settings_for_backend(settings, backend)
+    settings = settings_for_backend(settings, backend, effort)
     if settings.llm_provider == "fake":
         raise HTTPException(status_code=503, detail="LLM_PROVIDER is 'fake', which cannot debate. Set LLM_PROVIDER and LLM_MODEL (and the key) in backend/.env, "
                                                     "or pick a backend (local, claude, codex).")
@@ -72,7 +72,7 @@ def get_debate_llm(settings: Settings = Depends(get_settings)) -> LLM:
 
 def get_backend_llm(settings: Settings = Depends(get_settings)):
     """A function backend -> LLM, for a request that names its backend. Tests override this dependency."""
-    return lambda backend: build_debate_llm(settings, backend)
+    return lambda backend, effort=None: build_debate_llm(settings, backend, effort)
 
 
 def _resolve(request: Request, dep, settings: Settings):
@@ -89,6 +89,7 @@ class DebateRequest(BaseModel):
     faithful: bool = True                                   # run the faithfulness layer on top of the plain debate
     level: Level | None = None                              # L0 (deterministic), L1 (+ one claim-support call), L2 (+ flip and consistency reruns); default FAITH_LEVEL
     backend: Literal["local", "claude", "codex"] | None = None  # which model backend runs every call of this debate; None = LLM_BACKEND (else LLM_PROVIDER)
+    effort: Literal["low", "medium", "high"] | None = None      # Codex only: reasoning effort of every call of this debate; None = CODEX_REASONING_EFFORT / the CLI's setting
 
 
 class DebateOut(BaseModel):
@@ -143,7 +144,11 @@ def post_debate(body: DebateRequest, request: Request, store: EvidenceStore = De
     info = _known(body.ticker)
     if not store.has_ticker(info.ticker):
         raise HTTPException(status_code=503, detail=f"{info.ticker} is in the universe but not in snapshot {store.snapshot_name}; rebuild it including the ticker")
-    llm: LLM = _resolve(request, get_backend_llm, settings)(body.backend) if body.backend else _resolve(request, get_debate_llm, settings)
+    if body.backend:
+        make = _resolve(request, get_backend_llm, settings)
+        llm: LLM = make(body.backend, body.effort) if body.effort else make(body.backend)
+    else:
+        llm = _resolve(request, get_debate_llm, settings)
     try:
         if body.faithful:
             run = run_faithful_debate(info.ticker, body.as_of, body.horizon_days, llm, settings, store, body.question, level=body.level)
