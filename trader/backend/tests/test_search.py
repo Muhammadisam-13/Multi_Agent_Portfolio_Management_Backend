@@ -44,6 +44,8 @@ def test_the_router_finds_stocks_dates_and_windows():
     d = route_question("OGDCL and HBL closes between 2026-10-01 and 2026-10-09, last 3 weeks")
     assert d.tickers == ["OGDC", "HBL"] and [str(x) for x in d.dates] == ["2026-10-01", "2026-10-09"] and d.window_days == 15
     assert find_tickers("I had good luck today") == []            # LUCK only in capitals; a company name needs 4+ letters
+    assert find_tickers("whats ogdc closing price in the last 3 days") == ["OGDC"]      # a ticker typed in lower case still counts
+    assert find_tickers("hbl vs Hubc") == ["HBL", "HUBC"] and find_tickers("LUCK price") == ["LUCK"]
     assert route_question("Should I buy OGDC?").reason == "The question asks what to do and asks about buying, selling or holding: that needs the debate and the faithfulness checks."
 
 

@@ -46,13 +46,18 @@ class RouteDecision:
     window_days: int | None = None          # "last 5 days", "past 2 weeks" in trading days
 
 
+# Tickers that are also ordinary English words: only matched in capitals ("LUCK"), never as "luck" in a sentence.
+_CAPITALS_ONLY = {"LUCK"}
+
+
 def find_tickers(text: str, universe: Universe | None = None) -> list[str]:
-    """Stocks named in the text: a ticker written in capitals (OGDC), or a company name or alias in any case (Oil and Gas Development)."""
+    """Stocks named in the text: a ticker in any case (OGDC, ogdc; LUCK only in capitals, being a word), or a company name or alias in any case."""
     universe = universe or load_universe()
     found: list[tuple[int, str]] = []
     low = text.lower()
     for s in universe.stocks:
-        hits = [m.start() for m in re.finditer(rf"(?<![A-Za-z]){re.escape(s.ticker)}(?![A-Za-z])", text)]
+        flags = 0 if s.ticker in _CAPITALS_ONLY else re.IGNORECASE
+        hits = [m.start() for m in re.finditer(rf"(?<![A-Za-z]){re.escape(s.ticker)}(?![A-Za-z])", text, flags)]
         for name in (*s.names, *s.aliases):
             i = low.find(name.lower())
             if i >= 0 and len(name) >= 4:
