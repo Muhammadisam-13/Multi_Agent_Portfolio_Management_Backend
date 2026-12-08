@@ -1,0 +1,83 @@
+{
+  "created_utc": "2026-12-08T15:38:40+00:00",
+  "item_count": 1331,
+  "items_by_ticker": {
+    "FFC": 229,
+    "HBL": 208,
+    "HUBC": 214,
+    "LUCK": 214,
+    "OGDC": 234,
+    "SYS": 232
+  },
+  "items_by_type": {
+    "announcement": 194,
+    "financial_results": 26,
+    "presentation_section": 51,
+    "price": 978,
+    "report_section": 82
+  },
+  "date_range": [
+    "2026-04-13",
+    "2026-12-08"
+  ],
+  "items_sha256": "218e0a3d8271507d92e3a5b1e36d854ca26d723fdfd1378e7c43c3082d76eb2e",
+  "tickers": [
+    "OGDC",
+    "LUCK",
+    "HBL",
+    "FFC",
+    "HUBC",
+    "SYS"
+  ],
+  "results_fetcher_notes": [
+    "dropped repeated posting: Systems Limited, 2026-08-27 12:49:45 (identical to an earlier row)",
+    "results table page fetched 2026-12-08T15:31:05.038093+00:00, 1354 rows from 2026-06-08 to 2026-12-08"
+  ],
+  "announcements_window": [
+    "2026-04-13",
+    "2026-12-08"
+  ],
+  "announcements_notes": [
+    "OGDC: report 288709 (Corporate Briefing Session Presentation): 6 narrative chunks",
+    "OGDC: report 288704 (General Meetings / Briefing Sessions REVOKED): 6 narrative chunks",
+    "OGDC: report 288050 (Transmission of Quarterly Report for the Period En): 6 narrative chunks",
+    "OGDC: report 283468 (Transmission of Annual Report for the Year Ended J): 6 narrative chunks",
+    "OGDC: report 276351 (Transmission of Quarterly Report for the Period En): 6 narrative chunks",
+    "OGDC: 36 announcements (8 long, 7 needs_ocr, 2 no_document, 19 text)",
+    "LUCK: report 288146 (Transmission of Quarterly Report for the Period En): 2 narrative chunks",
+    "LUCK: report 287462 (Presentation of Corporate Briefing Session): 4 narrative chunks",
+    "LUCK: report 285989 (General Meetings / Briefing Sessions): 3 narrative chunks",
+    "LUCK: report 282262 (Transmission of Annual Report for the year ended -): 6 narrative chunks",
+    "LUCK: 32 announcements (5 long, 15 needs_ocr, 7 no_document, 5 text)",
+    "HBL: report 287750 (Transmission of Quarterly Report for the Period En): 5 narrative chunks",
+    "HBL: report 280977 (Transmission of Half Yearly Report for the Period): 5 narrative chunks",
+    "HBL: report 275409 (Transmission of Quarterly Report for the Period En): 6 narrative chunks",
+    "HBL: report 275290 (Corporate Briefing Sessions of HBL): 5 narrative chunks",
+    "HBL: 20 announcements (4 long, 11 needs_ocr, 3 no_document, 2 text)",
+    "FFC: report 288589 (Revised Presentation of Corporate Briefing Session): 3 narrative chunks",
+    "FFC: report 287804 (Transmission of Quarterly Report for the Period En): 3 narrative chunks",
+    "FFC: report 281738 (Transmission of Quarterly Report for the Period En): 4 narrative chunks",
+    "FFC: report 280737 (General Meetings / Briefing Sessions): 2 narrative chunks",
+    "FFC: report 280736 (Notice of Corporate Briefing Session): 2 narrative chunks",
+    "FFC: report 276757 (Final Presentation - Second Corporate Briefing (CB): 3 narrative chunks",
+    "FFC: report 276655 (Presentation of Second Corporate Briefing 2026): 2 narrative chunks",
+    "FFC: report 276333 (Transmission of Quarterly Report for the Period En): 3 narrative chunks",
+    "FFC: 40 announcements (9 long, 16 needs_ocr, 12 no_document, 3 text)",
+    "HUBC: report 288435 (Presentation of Corporate Briefing Session - The H): 5 narrative chunks",
+    "HUBC: report 283369 (Transmission of Annual Report for the Year Ended J): 6 narrative chunks",
+    "HUBC: report 282110 (Presentation for the Corporate Briefing Session of): 4 narrative chunks",
+    "HUBC: 31 announcements (4 long, 25 needs_ocr, 1 no_document, 1 text)",
+    "SYS: report 287062 (Transmission of Quarterly Report for the Period En): 6 narrative chunks",
+    "SYS: report 281936 (Transmission of Half Yearly Report for the Period): 6 narrative chunks",
+    "SYS: report 278089 (Presentation of Corporate Briefing Session): 6 narrative chunks",
+    "SYS: report 277949 (Transmission of Quarterly Report for the Period En): 6 narrative chunks",
+    "SYS: report 274532 (Transmission of Annual Report for the Year Ended D): 6 narrative chunks",
+    "SYS: 35 announcements (7 long, 2 needs_ocr, 5 no_document, 1 partial, 20 text)"
+  ],
+  "price_range": [
+    "2026-04-13",
+    "2026-12-08"
+  ],
+  "psxdata_version": "1.2.0",
+  "price_source": "evidence.prices (central database, appended by scripts/update_prices.py from psxdata)"
+}
