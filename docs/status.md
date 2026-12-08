@@ -82,6 +82,22 @@ before and after both runs: the hashes of the stored rows up to 2026-10-13 (with
 `POST /ask` for OGDC at 2026-09-08 (fake model: same evidence, same prompt, same response) and `/tickers/OGDC/prices?as_of=2026-10-12` (63 rows)
 are identical. Without `as_of`, `/prices` now ends at 2026-12-08. Not checked: a teammate's machine, the trader bridge with the database on this
 machine (its settings here use its own snapshot).
+**Snapshot demo-v4 (2026-12-08).** It covers the same 6 tickers over 2026-04-13 to 2026-12-08. It is loaded into the database next to `demo-v3`, which is
+unchanged, and nothing is pointed at it yet. Built with the `demo-v3` recipe (a rebuild of `demo-v3` from the caches gives its committed hash):
+`--announcements --reports --report-chunks 6 --live`, plus the new `build_snapshot --prices-from database`, which takes the price items from
+`evidence.prices` instead of the local price cache (that cache stops at 2026-10-13 and was not read or written). Live requests to PSX: the results page, 6
+announcement lists and 55 new PDFs (70.8 MB; the 109 cached PDFs were reused); 419 s; none refused.
+Items: 976 -> 1,331. Announcements 131 -> 194 (63 new; 31 of them image-only, title only, no OCR (D9); 8 with no document). Image-only in total:
+45 -> 76. Report chunks 60 -> 82, presentation chunks 24 -> 51, prices 738 -> 978 (163 days per ticker).
+financial_results 23 -> 26 (OGDC 4 -> 5, FFC 3 -> 4, HUBC 4 -> 5, the others 4 -> 4).
+**The results table no longer reaches back to April.** PSX's page now covers 2026-06-08 to 2026-12-08, so the 12 April–May results items of
+`demo-v3` are not in `demo-v4`. They are the only `demo-v3` items missing; the other 964 are byte-identical, including all 738 price items.
+Verified: manifest hash, no item after 2026-12-08, unique ids, every item one of the 6 tickers (no MACRO). After loading, the copy read back from the
+database matches its hash.
+Pins: with the pins unchanged, the Mizan API `/health` and the trader configured as in `docs/integration.md` (`MIZAN_SNAPSHOT_NAME=demo-v3`) still
+report `demo-v3`. A trader with `EVIDENCE_SOURCE=mizan`, database mode and an **empty** `MIZAN_SNAPSHOT_NAME` now picks `demo-v4` (the newest by
+`created_utc`) at its next start. This was checked with that configuration. On this machine the trader is configured for its own snapshots, which are
+manifest-only here, so its `/health` names no snapshot. Under `demo-v4` the default as_of of `/ask`, the bundle and the debate would be 2026-12-08.
 Open: vector database (pgvector or none), the refresh schedule, SBP/macro data. Details in D23.
 Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
 possible confound.
