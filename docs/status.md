@@ -63,6 +63,25 @@ Price cache (2026-12-07): each ticker's full history is held in memory (`MIZAN_P
 connection and warmed at startup; the trader store is now loaded at trader startup. Measured once from the dev laptop: OGDC prices 6 to 52 ms warm,
 627 to 763 ms for an uncached read on the pooled connection (before: 1.2 to 1.8 s every time); the API's price warm-up added 4.2 s to startup. Newly
 loaded prices show after the TTL or a restart. Tests: Mizan 497 passed, 2 skipped; `trader/backend` 1,059 passed, 6 skipped.
+**Prices updater (2026-12-08).** `scripts/update_prices.py` appends daily prices of the KSE-100 to `evidence.prices`: the list comes from
+`psxdata.indices("KSE100")` with PSX's ex-dividend `XD` marker removed (SNGPXD, THCCLXD on that day) and is kept in the git-ignored
+`data/kse100.json` (re-fetched only with `--refresh-list`). Per ticker it fetches the whole history with the existing throttled psxdata fetcher
+(5 s between requests, no extra retries) and adds only rows newer than the ticker's newest stored date. It never updates or deletes, and it does not
+write the local price cache. Overlapping rows are compared, and differences are counted, never written. Today's row waits until 18:00 PKT.
+A failed ticker is logged with its error type only. A PSX refusal stops the run, and more than 5 failures give exit code 1. No schedule exists.
+26 tests with a fake PSX and a fake table.
+What reads `evidence.prices` (checked in the code): only the Mizan API's `/tickers/{t}/prices` in database mode. `POST /ask` and the debate's price,
+IND, BASERATE and PXCTX items come from the frozen snapshot (`demo-v3` through the bridge, or the trader's own snapshot by default). So the default
+as_of of `/ask` and of the debate stays the snapshot's newest date (2026-10-12), and their data still ends there. The API serves only the 6 tickers in
+`data/ticker_names.json` (unchanged), so the 94 new tickers are in the database but not reachable through the API yet.
+Live runs on 2026-12-08 (PSX did not refuse any request): first the 6 existing tickers plus SNGP, THCCL, ENGROH, NOVENTRA and TPLRF1, which added 10,741 rows
+(39 per existing ticker, to 2026-12-08; new tickers got their full history, TPLRF1 only from 2024-05-20) in 68 s, +1.65 MB. Then all 100,
+which added 202,940 rows in 556 s, +28.17 MB. The 11 already-updated tickers added 0 rows on that rerun. `evidence.prices` now holds 230,576 rows for 101
+tickers (ENGRO stays, to 2025-01-03), 32.1 MB. No stored row differed from PSX (open, high, low, close, volume, anomaly flag). Safety check
+before and after both runs: the hashes of the stored rows up to 2026-10-13 (with `source` and `fetched_at`) of the 7 earlier tickers are identical.
+`POST /ask` for OGDC at 2026-09-08 (fake model: same evidence, same prompt, same response) and `/tickers/OGDC/prices?as_of=2026-10-12` (63 rows)
+are identical. Without `as_of`, `/prices` now ends at 2026-12-08. Not checked: a teammate's machine, the trader bridge with the database on this
+machine (its settings here use its own snapshot).
 Open: vector database (pgvector or none), the refresh schedule, SBP/macro data. Details in D23.
 Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
 possible confound.

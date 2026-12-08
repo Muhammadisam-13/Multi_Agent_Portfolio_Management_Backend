@@ -25,6 +25,10 @@ CREATE INDEX items_ticker_date ON evidence.items (snapshot_name, ticker, date);
 `evidence.prices` (added 2026-12-07; not tied to a snapshot): `ticker`, `date`, `open`, `high`, `low`, `close`, `volume` (nullable), `is_anomaly`,
 `source`, `fetched_at`; primary key (`ticker`, `date`). Loaded by `scripts/load_prices_to_db.py` from the price cache; re-running upserts, and an older
 cache never overwrites newer rows. The API applies the same window and `as_of` cap to these rows as to the CSV rows.
+Since 2026-12-08 it is also extended by `scripts/update_prices.py` (KSE-100, list in the git-ignored `data/kse100.json`): append-only, fetched live
+from psxdata, rows newer than each ticker's newest stored date only (`ON CONFLICT DO NOTHING`, no UPDATE or DELETE); overlapping rows are compared
+and differences reported, never written. It does not write the local price cache, so `load_prices_to_db.py` and the CSV cache stop at 2026-10-13;
+re-running that loader cannot overwrite the appended rows (its cache has no rows after 2026-10-13 and an older `fetched_at`).
 
 - **Fields** of `evidence.items` are exactly the `EvidenceItem` contract (`mizan/schemas.py`). FaithfulTrader's extra fields are not stored; the bridge still converts.
 - **Snapshots are immutable**, as on disk: loading a name that exists is refused. A refresh is a new snapshot name.
