@@ -1,7 +1,7 @@
 """API settings, read from environment variables (all optional).
 
-MIZAN_EVIDENCE_SOURCE and MIZAN_DATABASE_URL (only these two) are also read from the .env file in the backend root when they are not in the
-environment; a real environment variable wins. Their values are never printed.
+MIZAN_EVIDENCE_SOURCE, MIZAN_DATABASE_URL, MIZAN_SNAPSHOT and MIZAN_TICKERS_FILE (only these four) are also read from the .env file in the
+backend root when they are not in the environment; a real environment variable wins. Their values are never printed.
 
     MIZAN_SNAPSHOT        snapshot name under data/snapshots/ (or a path)       default demo-v3
     MIZAN_EVIDENCE_SOURCE files (default) or database: read the snapshot from the evidence schema (D23); if that fails the
@@ -35,7 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env"                                    # tests point this elsewhere so they never see a real .env
-FROM_ENV_FILE = ("MIZAN_EVIDENCE_SOURCE", "MIZAN_DATABASE_URL")
+FROM_ENV_FILE = ("MIZAN_EVIDENCE_SOURCE", "MIZAN_DATABASE_URL", "MIZAN_SNAPSHOT", "MIZAN_TICKERS_FILE")
 
 
 @dataclass(frozen=True)
