@@ -55,6 +55,14 @@ $env:CORS_ORIGINS='["http://localhost:3000","http://localhost:5000"]'   # the Fl
 uvicorn app.main:app --host 0.0.0.0 --port 8001
 ```
 
+**Switching to `demo-v5` (KSE-100, data to 2026-12-08), only by editing `.env`:** after `git pull`, set
+- root `.env`: `MIZAN_SNAPSHOT=demo-v5` and `MIZAN_TICKERS_FILE=data/kse100_names.json` (the API reads both from `.env` since 2026-12-08);
+- `trader\backend\.env`: `MIZAN_SNAPSHOT_NAME=demo-v5`.
+
+Then restart both APIs from a **new** terminal, or skip the two `$env:MIZAN_SNAPSHOT...` lines above: a shell variable wins over `.env`.
+Check with `/health` on both. To go back, put `demo-v3` in both files and remove the `MIZAN_TICKERS_FILE` line. The trader's debate
+accepts only the 25 tickers in its `universe.json`.
+
 The Flutter app reaches both: `flutter run -d chrome --web-port 5000 --dart-define=MIZAN_API_URL=http://localhost:8000
 --dart-define=MIZAN_DEBATE_URL=http://localhost:8001` (Flutter repo, plan step 10, its D14). The Mizan API already allows any
 `localhost` port; the FaithfulTrader API only allows the origins in `CORS_ORIGINS` (default: the Next.js UI on port 3000), so
