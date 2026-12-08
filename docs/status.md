@@ -98,6 +98,26 @@ Pins: with the pins unchanged, the Mizan API `/health` and the trader configured
 report `demo-v3`. A trader with `EVIDENCE_SOURCE=mizan`, database mode and an **empty** `MIZAN_SNAPSHOT_NAME` now picks `demo-v4` (the newest by
 `created_utc`) at its next start. This was checked with that configuration. On this machine the trader is configured for its own snapshots, which are
 manifest-only here, so its `/health` names no snapshot. Under `demo-v4` the default as_of of `/ask`, the bundle and the debate would be 2026-12-08.
+**Planning measurements for demo-v5 (2026-12-08, nothing built or loaded).** For 5 new KSE-100 tickers, the announcement lists and PDFs for 2026-04-13
+to 2026-12-08 were fetched into the git-ignored cache. PSX refused nothing.
+
+| Ticker | Announcements | PDFs | MB | Image-only | Chunks | Results | Requests | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| SNGP | 29 | 27 | 32.0 | 13 | 5 | 3 | 29 | 171 |
+| ENGROH | 78 | 73 | 94.1 | 4 | 24 | 7 | 75 | 400 |
+| MEBL | 33 | 33 | 41.2 | 23 | 18 | 7 | 35 | 297 |
+| PPL | 48 | 46 | 73.6 | 13 | 24 | 9 | 47 | 348 |
+| PGLC | 23 | 21 | 74.4 | 16 | 14 | 3 | 23 | 505 |
+
+PPL's requests and seconds were rebuilt from cache timestamps. PGLC is the smallest KSE-100 member by market cap. Results come from both cached results pages
+(2026-10-13 and 2026-12-08) and reach April. Company names come from `psxdata.symbols()`, which names all 94 new tickers. 90 of them match the
+results page exactly; GAL is spelled differently there, and KEL, NOVENTRA and PSEL have no row on either page. One filing (PPL, 2026-09-15) differs between
+the two pages (PSX corrected the book-closure dates), so a merge must let the newer page win.
+Estimates for all 94 new tickers, with price items from `evidence.prices` included:
+- (a) results and announcement titles only: about 115 requests, 10 min, 21,200 items, +8 MB.
+- (b) with all PDFs: about 3,900 requests, 9 h, 5.9 GB downloaded into the OneDrive folder, 22,800 items, +15 MB.
+- (c) PDFs for a shortlist of 15: about 715 requests, 1.6 h, 0.95 GB, 21,400 items, +9 MB.
+The database uses 46.4 MB of the 500 MB Free limit, so it is not the constraint.
 Open: vector database (pgvector or none), the refresh schedule, SBP/macro data. Details in D23.
 Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
 possible confound.
