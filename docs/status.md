@@ -40,10 +40,30 @@ not cover redistributing raw data, and the app is not to be made public for now.
 manifests are committed), and the API has no authentication and must not be exposed publicly (D21).
 
 **Data layer, decided 2026-12-01 (D23).** One central Postgres database for market evidence, run by Isam on a server he manages, with a refresh
-schedule he controls; teammates read through the API or a database URL instead of copying data. It partly supersedes D16 and D17 (the zip stays as a
-fallback) and the "only on the GPU box" part of D21. Market evidence (Isam's server) and user data (the Flutter app's Supabase Postgres) stay
-separate. **Nothing of it is built yet:** the code still reads `items.jsonl` snapshot files, and `trader/` uses SQLite unless `DATABASE_URL` is set.
-Open, with the server details (host, schedule) left for Isam: vector database (pgvector or none), schema, access. Details in D23.
+schedule he controls; teammates read through the API or a database URL instead of copying data. It partly supersedes D16 and D17 (the zip is no
+longer handed out) and the "only on the GPU box" part of D21. Market evidence (Isam's server) and user data (the Flutter app's Supabase Postgres) stay
+separate. **Update 2026-12-06: the first part is built, tested with fakes only.** The `evidence` schema, the roles `mizan_writer` and `mizan_reader`
+(`scripts/setup_supabase_evidence.py`; the schema is not in the Data API's exposed schemas, checked by hand), the tables `evidence.snapshots` and
+`evidence.items` (`docs/evidence-schema.md`), the loader `scripts/load_snapshot_to_db.py` and an optional `SnapshotStore.from_database`. `demo-v3`
+(976 items) was loaded and read back: same item count and same `bundle()` result as the files for OGDC. The API still serves from the jsonl files unless
+`MIZAN_EVIDENCE_SOURCE=database`; `trader/` still uses SQLite unless `DATABASE_URL` is set. Mizan tests: 480 passed, 2 skipped (fake database, no
+network). Not checked: the API run with `MIZAN_EVIDENCE_SOURCE=database`, and a teammate connecting with the reader URL.
+**Update 2026-12-07: centralised.** Added `evidence.prices` (16,895 rows: FFC, HBL, HUBC, OGDC 2,479 each, LUCK 2,474, SYS 2,466,
+2016-10-13 to 2026-10-13; ENGRO 2,039, to 2025-01-03, dropped ticker, D18) and its loader `scripts/load_prices_to_db.py`; `/prices` and the trader
+bridge read the database. Checked on the real database **with the writer URL**: `/health` (`evidence_source: database`), the OGDC bundle for
+2026-09-08 (129 items) and OGDC prices gave the same bundle and rows as the files; with `data/` renamed away and only the git-tracked
+`ticker_names.json` put back, all three still worked and the trader bridge loaded `demo-v3` from the database. With `data/` completely empty, `/health`
+is `degraded` and the other two answer 503, because the ticker list is a (committed) file. A database price request took about 2 s. Tests: Mizan 489
+passed, 2 skipped; `trader/backend` 1,057 passed, 6 skipped. Not checked: the reader URL, a teammate's machine, a debate with a real model.
+Later on 2026-12-07: the loaders read `MIZAN_WRITER_DATABASE_URL`; `MIZAN_DATABASE_URL` is the reader, and the Mizan API now reads it and
+`MIZAN_EVIDENCE_SOURCE` from the root `.env`. Tests: Mizan 493 passed, 2 skipped; `trader/backend` 1,057 passed, 6 skipped. Then checked with the API
+configured from `.env` only: `/health` `evidence_source: database`, the OGDC bundle for 2026-09-08 (129 items) and OGDC prices (63 rows); INSERT,
+UPDATE, DELETE and CREATE TABLE as `mizan_reader` were refused (sqlstate 42501). Still not checked: a teammate's machine.
+Price cache (2026-12-07): each ticker's full history is held in memory (`MIZAN_PRICE_CACHE_TTL_S`, default 3600), read over one pooled
+connection and warmed at startup; the trader store is now loaded at trader startup. Measured once from the dev laptop: OGDC prices 6 to 52 ms warm,
+627 to 763 ms for an uncached read on the pooled connection (before: 1.2 to 1.8 s every time); the API's price warm-up added 4.2 s to startup. Newly
+loaded prices show after the TTL or a restart. Tests: Mizan 497 passed, 2 skipped; `trader/backend` 1,059 passed, 6 skipped.
+Open: vector database (pgvector or none), the refresh schedule, SBP/macro data. Details in D23.
 Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
 possible confound.
 

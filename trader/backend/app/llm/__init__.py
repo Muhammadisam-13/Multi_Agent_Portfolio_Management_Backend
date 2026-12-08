@@ -56,7 +56,7 @@ def get_llm(settings: Settings, *, http: httpx.Client | None = None, use_cache: 
                              f"(run `python -m app.llm.selftest --list-models` from backend/ to see the names).")
     models = [model] + [m for m in settings.fallback_models if m != model]      # the first one is the active model
     if provider == "ollama":
-        clients: list[LLM] = [OllamaClient(base_url=settings.ollama_url, **_common(settings, m, http)) for m in models]
+        clients: list[LLM] = [OllamaClient(base_url=settings.ollama_url, num_ctx=settings.ollama_num_ctx, **_common(settings, m, http)) for m in models]
     else:
         attr, env = _KEYS[provider]
         secret = getattr(settings, attr)

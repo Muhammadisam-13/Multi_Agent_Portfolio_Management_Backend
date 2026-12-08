@@ -50,6 +50,23 @@ class SnapshotStore:
             raise SnapshotError(f"snapshot '{folder.name}' has duplicate evidence ids, e.g. {dupes[:3]}")
         return cls(folder, items, manifest)
 
+    @classmethod
+    def from_database(cls, name: str, url: str) -> "SnapshotStore":
+        """The same snapshot read from the central Postgres (evidence schema, D23), checked against its stored hash.
+
+        Optional: the jsonl files stay the default. bundle() and every rule below are unchanged, only the source of the items differs.
+        """
+        from mizan.data.evidence_db import EvidenceDbError, read_snapshot_from_db   # lazy: the file path needs no database driver
+        try:
+            items, manifest = read_snapshot_from_db(name, url)
+        except EvidenceDbError as exc:
+            raise SnapshotError(str(exc)) from exc
+        ids = Counter(i.id for i in items)
+        dupes = [i for i, n in ids.items() if n > 1]
+        if dupes:
+            raise SnapshotError(f"snapshot '{name}' has duplicate evidence ids, e.g. {dupes[:3]}")
+        return cls(Path(name), items, manifest)
+
     # --- queries ---------------------------------------------------------------------
     def bundle(self, ticker: str, as_of: date) -> EvidenceBundle:
         """The ticker's items and MACRO items dated on or before as_of (rules 1 and 2)."""

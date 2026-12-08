@@ -24,6 +24,7 @@ class Health(BaseModel):
     live_fetching_enabled: bool            # from config; no endpoint fetches during a request regardless
     snapshot: SnapshotSummary | None
     snapshot_error: str | None
+    evidence_source: str = "files"         # where the snapshot was actually read from: "database" or "files" (also after a fallback)
     tickers_error: str | None
 
 

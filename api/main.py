@@ -4,8 +4,10 @@ Interactive docs at /docs, machine-readable contract at /openapi.json.
 Every endpoint reads the verified snapshot or the local caches; none of them fetches from PSX (decision D11).
 """
 
+import logging
 import time
 from datetime import date
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +18,7 @@ from api import __version__
 from api.config import Settings
 from api.models import (AskContext, AskIn, AskOut, AskTimings, ClaimOut, Health, ModelTest, ModelTimings, SnapshotSummary,
                         TickerOut)
+from mizan.data.evidence_db import DbPrices, EvidenceDbError
 from mizan.data.prices import PriceRow, cached_price_rows
 from mizan.data.tickers import TickerInfo, load_tickers
 from mizan.fetcher.errors import CacheMiss
@@ -49,16 +52,40 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
 
     # Both are loaded once at startup. A failure does not stop the server: /health reports it and the endpoints that
     # need the data answer 503 with the reason, so the UI can show it.
-    try:
-        app.state.store = SnapshotStore.load(resolve_snapshot_folder(settings.snapshot, settings.snapshots_dir))
-        app.state.snapshot_error = None
-    except SnapshotError as exc:
-        app.state.store, app.state.snapshot_error = None, str(exc)
+    app.state.store, app.state.snapshot_error = None, None
+    app.state.evidence_source, db_error, log = "files", None, logging.getLogger("uvicorn.error")
+    if settings.evidence_source == "database":
+        # optional (D23): read the snapshot from the central Postgres; on any failure fall back to the jsonl files
+        try:
+            if not settings.database_url:
+                raise SnapshotError("MIZAN_DATABASE_URL is not set")
+            app.state.store = SnapshotStore.from_database(Path(settings.snapshot).name, settings.database_url)
+        except SnapshotError as exc:
+            db_error = str(exc)
+            log.warning("evidence database not used, falling back to the snapshot files: %s", exc)
+        else:
+            app.state.evidence_source = "database"
+            log.warning("evidence snapshot '%s' read from the database (%d items)", app.state.store.name, len(app.state.store.items))
+    if app.state.store is None:
+        try:
+            app.state.store = SnapshotStore.load(resolve_snapshot_folder(settings.snapshot, settings.snapshots_dir))
+        except SnapshotError as exc:
+            app.state.snapshot_error = f"database: {db_error}; files: {exc}" if db_error else str(exc)
     try:
         app.state.tickers = {t.ticker: t for t in load_tickers(settings.ticker_names_path)}
         app.state.tickers_error = None
     except (OSError, ValueError) as exc:
         app.state.tickers, app.state.tickers_error = {}, f"ticker list not usable: {exc}"
+
+    # Prices from the database are cached in memory (D23). Warm every configured ticker now; a failure only means a slower first request.
+    app.state.db_prices = None
+    if settings.evidence_source == "database":
+        app.state.db_prices = DbPrices(settings.database_url, settings.price_cache_ttl_s)
+        if app.state.tickers:
+            try:
+                log.warning("price cache warmed for %d tickers", app.state.db_prices.warm(app.state.tickers))
+            except EvidenceDbError as exc:
+                log.warning("price cache not warmed, continuing: %s", exc)
 
     # --- shared dependencies ----------------------------------------------------------
     def get_store(request: Request) -> SnapshotStore:
@@ -95,6 +122,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
             live_fetching_enabled=settings.live_fetching_enabled,
             snapshot=SnapshotSummary(**state.store.summary()) if state.store else None,
             snapshot_error=state.snapshot_error,
+            evidence_source=state.evidence_source,
             tickers_error=state.tickers_error,
         )
 
@@ -140,10 +168,17 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None) -> Fast
         end: date | None = Query(None, description="YYYY-MM-DD. Default: the newest cached date."),
         as_of: date | None = Query(None, description="YYYY-MM-DD. Caps `end`: later prices are never returned."),
     ) -> list[PriceRow]:
-        """Daily OHLCV rows from the local price cache, oldest first."""
+        """Daily OHLCV rows, oldest first: from evidence.prices when MIZAN_EVIDENCE_SOURCE=database, else the local price cache."""
+        from_db = settings.evidence_source == "database"
         try:
+            if from_db:
+                return app.state.db_prices.rows(ticker, start, end, as_of)
             return cached_price_rows(settings.cache_dir, ticker, start, end, as_of)
+        except EvidenceDbError as exc:
+            raise HTTPException(503, f"Prices for {ticker} are not available from the database: {exc}")
         except CacheMiss:
+            if from_db:
+                raise HTTPException(503, f"Prices for {ticker} are not in the database (scripts/load_prices_to_db.py loads them).")
             raise HTTPException(503, f"Prices for {ticker} are not cached on this machine, and the API never fetches live. "
                                      f"Fetch them once with the snapshot builder (python -m mizan.data.build_snapshot ... --live), then retry.")
         except ValueError as exc:

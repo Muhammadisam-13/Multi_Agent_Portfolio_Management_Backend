@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     ollama_url: str = "http://localhost:11434"
+    ollama_num_ctx: int = Field(8192, ge=1)          # Ollama context window (prompt + answer); a longer prompt is cut without an error
     llm_timeout_s: float = Field(60.0, gt=0)         # one model request; raise it for slow local models
     llm_rpm: int = Field(10, ge=0)                   # client-side requests per minute per provider (0 = no limit)
     llm_tpm: int = Field(6000, ge=0)                 # client-side tokens per minute per model (0 = no limit)
@@ -136,6 +137,8 @@ class Settings(BaseSettings):
     mizan_root: Path = REPO_ROOT.parent                  # the Mizan backend repo root (holds mizan/ and data/snapshots/); trader/ sits inside it
     mizan_snapshots_dir: Path | None = None              # where Mizan snapshots live; empty = <mizan_root>/data/snapshots
     mizan_snapshot_name: str = ""                        # Mizan snapshot in that folder; empty = the newest one
+    mizan_evidence_source: str = "files"                 # files or database (D23): where the Mizan snapshot is read from, as in the Mizan API
+    mizan_database_url: str = ""                         # Postgres URL for mizan_evidence_source=database (the reader URL is enough)
     debate_question_ranker: Literal["plain", "mizan_normalized"] = "plain"   # how a debate question ranks qualitative items: our plain BM25 or Mizan's stemmed BM25 (D15 there)
 
     @field_validator("mizan_root", mode="before")

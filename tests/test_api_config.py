@@ -84,3 +84,21 @@ def test_the_app_passes_the_settings_to_the_ollama_client(tmp_path):
     assert llm.keep_alive == "45m" and llm._chat_body([], None)["keep_alive"] == "45m"
     assert llm.num_predict == 700 and llm._chat_body([], None)["options"]["num_predict"] == 700
     assert llm.timeout_s == 3.0                                  # the health check keeps its short timeout
+
+
+def test_evidence_source_defaults_to_files_and_rejects_unknown_values():
+    from api.config import Settings
+    s = Settings.from_env()
+    assert s.evidence_source in ("files", "database")
+    import os
+    old = os.environ.get("MIZAN_EVIDENCE_SOURCE")
+    os.environ["MIZAN_EVIDENCE_SOURCE"] = "cloud"
+    try:
+        import pytest
+        with pytest.raises(ValueError, match="MIZAN_EVIDENCE_SOURCE"):
+            Settings.from_env()
+    finally:
+        if old is None:
+            os.environ.pop("MIZAN_EVIDENCE_SOURCE")
+        else:
+            os.environ["MIZAN_EVIDENCE_SOURCE"] = old

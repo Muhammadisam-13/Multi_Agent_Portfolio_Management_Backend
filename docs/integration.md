@@ -1,6 +1,6 @@
 # Integrated backend: Mizan retrieval + FaithfulTrader debate and faithfulness
 
-Written 2026-12-01 on branch `claude/project-thread-5s7d6l` (decision D19). Data-layer decision of the same day, a central Postgres run by Isam: D23 in `docs/decisions.md` (not built; this guide still describes snapshot files). Everything here was checked with fake models only:
+Written 2026-12-01 on branch `claude/project-thread-5s7d6l` (decision D19). Data-layer decision of the same day, a central Postgres run by Isam: D23 in `docs/decisions.md` (built, see `docs/evidence-schema.md`; teammates read from the database). Everything here was checked with fake models only:
 **no real model, no GPU, and no real snapshot data were used.**
 
 ## What is where
@@ -43,11 +43,13 @@ Copy `.env.example` to `.env` and set the values (or set them in the shell). The
 # terminal 1: Mizan API, port 8000 (Flutter: --dart-define=MIZAN_API_URL=http://localhost:8000)
 .\venv\Scripts\Activate.ps1
 $env:MIZAN_SNAPSHOT="demo-v3"; $env:MIZAN_OLLAMA_MODEL="qwen3:8b"
+# database settings: MIZAN_EVIDENCE_SOURCE=database and MIZAN_DATABASE_URL=<reader URL from Isam> in .env (root)
 uvicorn api.main:app --host 0.0.0.0 --port 8000
 
 # terminal 2: FaithfulTrader API on the same Mizan snapshot, port 8001 (Flutter: --dart-define=MIZAN_DEBATE_URL=http://localhost:8001)
 .\trader\.venv\Scripts\Activate.ps1; cd trader\backend
 $env:EVIDENCE_SOURCE="mizan"; $env:MIZAN_SNAPSHOT_NAME="demo-v3"; $env:DEBATE_QUESTION_RANKER="mizan_normalized"
+# the same two lines go in trader\backend\.env (this API does not read the root .env)
 $env:LLM_PROVIDER="ollama"; $env:LLM_MODEL="qwen3:8b"; $env:OLLAMA_URL="http://<gpu-box>:11434"; $env:LLM_TIMEOUT_S="180"
 $env:CORS_ORIGINS='["http://localhost:3000","http://localhost:5000"]'   # the Flutter web app's origin (see below)
 uvicorn app.main:app --host 0.0.0.0 --port 8001
@@ -59,7 +61,8 @@ The Flutter app reaches both: `flutter run -d chrome --web-port 5000 --dart-defi
 without the line above the browser blocks every debate call and the app says "Backend not reachable".
 
 With `LLM_PROVIDER=fake` the FaithfulTrader API starts and serves evidence, and `POST /debate` answers 503 saying what to set. The
-snapshot `demo-v3` must be present locally (`data/snapshots/demo-v3/items.jsonl`, from the team's demo-data zip, D17): it is not in git.
+snapshot `demo-v3` is read from the database (D23): get the reader URL from Isam; no data files are needed. FaithfulTrader's `/health` has no
+source field; its log line `Mizan snapshot 'demo-v3' read from the database` shows it.
 
 FaithfulTrader can still run on its own snapshots (`EVIDENCE_SOURCE=faithful`, the default, with `trader/data/snapshots/...` on Shahzeb's
 PC) and its Next.js UI still works against port 8001 (`trader/frontend`, `NEXT_PUBLIC_API_URL=http://localhost:8001`).
@@ -113,8 +116,8 @@ Invoke-RestMethod -Method Post http://localhost:8001/lookup -ContentType applica
 ## Tests (no network, no GPU)
 
 ```powershell
-.\venv\Scripts\Activate.ps1; python -m pytest; deactivate                                # Mizan: 448 passed, 2 skipped (live-model tests)
-.\trader\.venv\Scripts\Activate.ps1; cd trader\backend; python -m pytest; cd ..\..          # FaithfulTrader + bridge: 1055 passed, 6 skipped
+.\venv\Scripts\Activate.ps1; python -m pytest; deactivate                                # Mizan: 493 passed, 2 skipped (live-model tests)
+.\trader\.venv\Scripts\Activate.ps1; cd trader\backend; python -m pytest; cd ..\..          # FaithfulTrader + bridge: 1057 passed, 6 skipped
 ```
 
 The six skipped FaithfulTrader tests need its real snapshots, which are git-ignored. New tests: `trader/backend/tests/test_bridge_mizan.py`

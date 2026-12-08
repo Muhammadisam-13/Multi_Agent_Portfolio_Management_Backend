@@ -2,6 +2,7 @@
 both start on the SAME Mizan snapshot with fake models, and the routes the apps use answer: /health on both, Mizan's POST /ask, a debate with the
 faithfulness layer, and GET /debate/{id}/faithfulness. No network, no GPU; the scripted fakes stand in for Qwen3-8B on Ollama."""
 
+from pathlib import Path
 import json
 
 import pytest
@@ -14,6 +15,8 @@ from app.main import create_app as create_trader_app
 from tests.mizan_bridge_helpers import AS_OF, FUTURE_ANN, MIZAN_ROOT, bsettings, write_mizan_snapshot
 from tests.test_bridge_mizan import scripted
 
+import api.config                                         # noqa: E402
+api.config.ENV_FILE = Path(__file__).parent / "no-such.env"   # never read the real .env (it may point at the real database)
 from api.config import Settings as MizanSettings          # noqa: E402  (repo root put on the path by the helpers)
 from api.main import create_app as create_mizan_app      # noqa: E402
 from mizan.llm.fake import FakeLLM as MizanFakeLLM       # noqa: E402
