@@ -2,6 +2,11 @@
 
 ## Handoff
 
+- **Bridge maps `corporate_notice` (2026-12-08).** Mizan snapshot `demo-v5` (KSE-100) has 40 items of the Mizan type `corporate_notice` (a results-page
+  row with no figures: AGM, book closure); the bridge refused them, so a store built from `demo-v5` failed. Now mapped to `filing`
+  (`app/bridge/mizan.py`, 1 test in `tests/test_bridge_mizan.py`). Suite **1,104 passed, 7 skipped** on Windows (the extra skip is the `#!` stand-in).
+  Checked: `load_mizan_store` on `demo-v5` from files: 78,413 items with derived ones, 7.5 s (`demo-v4`: 4,853 items, 0.4 s). New tickers still
+  need a `universe.json` entry before the API accepts them. **Next step:** none required; pin `MIZAN_SNAPSHOT_NAME` to choose a snapshot.
 - **Codex reasoning effort (2026-12-08, D43), done with stand-in CLIs only.** `effort` on `POST /debate` and `POST /lookup`, `CODEX_REASONING_EFFORT`,
   `CodexCLIClient(effort=...)` adds `-c model_reasoning_effort=...`; recorded model name `default (effort low)`. Also: lower-case tickers in the router
   (`LUCK` only in capitals) and the Codex/Claude binary resolved with `shutil.which` (Windows `codex.cmd`). Suite **1,104 passed, 6 skipped**.

@@ -43,6 +43,7 @@ TYPE_TO_KIND: dict[str, str] = {
     "price": "price",
     "announcement": "announcement",
     "financial_results": "filing",
+    "corporate_notice": "filing",        # a results-page row with no figures (AGM, book closure); first in Mizan demo-v5
     "report_section": "filing",
     "presentation_section": "filing",
     "fundamentals": "fundamental",

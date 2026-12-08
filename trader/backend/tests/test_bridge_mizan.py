@@ -52,6 +52,14 @@ def test_every_known_mizan_type_maps_and_an_unknown_one_is_refused():
         to_trader_item(MizanItem("X-1", "OGDC", "fake", "satellite_image", date(2026, 1, 2), "text"))
 
 
+def test_a_corporate_notice_from_the_results_page_is_a_filing():
+    # the shape Mizan's results fetcher writes for a row with no figures (seen in demo-v5)
+    m = MizanItem("HGFA-NOTICE-2026-06-29-161405", "HGFA", "psx_financial_announcements", "corporate_notice", date(2026, 6, 29),
+                  "HGFA announced on 2026-06-29 at 16:14:05 a corporate notice with no financial figures.")
+    t = to_trader_item(m)
+    assert t.kind == "filing" and t.details["mizan_type"] == "corporate_notice" and t.text == m.text
+
+
 def test_price_numbers_are_read_from_mizans_own_price_text():
     p = next(i for i in mizan_items() if i.type == "price" and i.ticker == "OGDC")
     t = to_trader_item(p)
