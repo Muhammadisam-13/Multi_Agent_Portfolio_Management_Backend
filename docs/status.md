@@ -118,6 +118,27 @@ Estimates for all 94 new tickers, with price items from `evidence.prices` includ
 - (b) with all PDFs: about 3,900 requests, 9 h, 5.9 GB downloaded into the OneDrive folder, 22,800 items, +15 MB.
 - (c) PDFs for a shortlist of 15: about 715 requests, 1.6 h, 0.95 GB, 21,400 items, +9 MB.
 The database uses 46.4 MB of the 500 MB Free limit, so it is not the constraint.
+**Snapshot demo-v5 (2026-12-08), option (a): built and loaded, nothing points at it.** It covers the KSE-100 (100 tickers), 2026-04-13 to 2026-12-08:
+19,754 items (16,298 price, 2,735 announcement, 463 financial_results, 40 corporate_notice, 126 report and 92 presentation chunks).
+New `build_snapshot` options, all off by default:
+- `--all-results-pages` merges every cached copy of the results page, so the April–May results are back. Where a filing differs between copies, the
+  newest copy wins (only PPL 2026-09-15). Nothing dated after `--end` is kept.
+- `--cached-pdfs-only` downloads no PDF. The 6 `demo-v4` tickers and the 5 measured ones keep their text; 1,954 announcements of the other 89 are
+  title only, and 376 of them list no document.
+- `--names-file data/kse100_names.json` maps company names to tickers. The file is made by `scripts/make_kse100_names.py`: the 6 existing entries
+  as in `ticker_names.json` (unchanged), psxdata names for the rest, plus GAL's results-page spelling.
+Results exist for 96 tickers (none for HGFA, which has only a notice, and for KEL, NOVENTRA, PSEL); NOVENTRA has no announcement in the window.
+Live requests: about 90 announcement lists, 586 s, none refused, no PDF downloaded.
+Verified: manifest hash; no item outside 2026-04-13..2026-12-08; unique ids; every item one of the 100 tickers. All 976 `demo-v3` and all 1,331
+`demo-v4` items are in it byte-identical. After loading, the copy read back from the database matches its hash. The database is now 53.4 MB of 500.
+Rebuilding `demo-v3` from the caches now needs `--all-results-pages`, because the newest cached results page no longer reaches April; with it the
+committed hash comes back. `demo-v4` rebuilds unchanged without it.
+The trader's bridge refused the new type `corporate_notice`; it is now mapped to `filing` (`trader/`, 1 test). After that the trader loads `demo-v5`
+from files in 7.5 s (`demo-v4`: 0.4 s).
+Pins: the Mizan API `/health` and the trader pinned to `demo-v3` still report `demo-v3`. An unpinned trader in database mode now picks `demo-v5`.
+To try it on the Mizan API, set `MIZAN_SNAPSHOT=demo-v5` and `MIZAN_TICKERS_FILE=data/kse100_names.json` (checked in-process, nothing persisted):
+startup 6.8 s, 100 tickers with data, PPL and GAL bundles and prices served, and the OGDC bundle for 2026-09-08 still 129 items. The trader still accepts
+only the 25 tickers of its `universe.json`.
 Open: vector database (pgvector or none), the refresh schedule, SBP/macro data. Details in D23.
 Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
 possible confound.
