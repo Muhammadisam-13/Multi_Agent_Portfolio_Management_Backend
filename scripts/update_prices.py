@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import sys
 import time
@@ -385,6 +386,8 @@ def main(argv: list[str] | None = None, *, table: PriceTable | None = None, fetc
     p.add_argument("--refresh-list", action="store_true", help="fetch the KSE-100 list again")
     p.add_argument("--env-file", default=".env")
     args = p.parse_args(argv)
+    # psxdata logs "dates not in chronological order" and "OHLC constraint violated ... flagged" without the ticker; the flag is stored per row
+    logging.getLogger("psxdata").setLevel(logging.ERROR)
 
     throttle = throttle or Throttle(FetchConfig().min_interval_s)
     started = time.monotonic()
