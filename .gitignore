@@ -12,3 +12,6 @@ data/snapshots/*/*
 
 # local settings (copied from .env.example)
 .env
+
+# KSE-100 list written by scripts/update_prices.py (PSX data, refreshed with --refresh-list)
+data/kse100.json
