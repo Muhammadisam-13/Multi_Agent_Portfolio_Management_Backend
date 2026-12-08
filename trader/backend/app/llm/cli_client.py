@@ -46,7 +46,13 @@ Runner = Callable[[list[str], str, float, Path], CLIResult]
 
 
 def run_subprocess(cmd: list[str], stdin: str, timeout_s: float, cwd: Path) -> CLIResult:
-    """The real runner: no shell, prompt on stdin, UTF-8 both ways."""
+    """The real runner: no shell, prompt on stdin, UTF-8 both ways.
+
+    On Windows npm installs the tools as `codex.cmd` / `claude.cmd`; CreateProcess does not look for those by bare name, so the binary is
+    resolved first with `shutil.which` (which honours PATHEXT) and the full path is run."""
+    resolved = shutil.which(cmd[0])
+    if resolved:
+        cmd = [resolved, *cmd[1:]]
     proc = subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_s,
                           cwd=str(cwd), env=os.environ.copy())
     return CLIResult(proc.returncode, proc.stdout or "", proc.stderr or "")

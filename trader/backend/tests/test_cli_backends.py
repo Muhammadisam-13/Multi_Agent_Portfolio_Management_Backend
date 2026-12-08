@@ -147,6 +147,24 @@ def test_missing_binary_and_timeout_are_readable():
         ClaudeCLIClient(model="", runner=slow, temperature=0.2, timeout_s=5).complete_json("s", "u", _schema())
 
 
+def test_the_runner_resolves_the_binary_with_which(monkeypatch, tmp_path):
+    """On Windows `codex` is `codex.cmd` on PATH: the runner must run the full path that `shutil.which` finds, not the bare name."""
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        return type("P", (), {"returncode": 0, "stdout": "ok", "stderr": ""})()
+
+    monkeypatch.setattr("app.llm.cli_client.shutil.which", lambda name: r"C:\\npm\\codex.CMD" if name == "codex" else None)
+    monkeypatch.setattr("app.llm.cli_client.subprocess.run", fake_run)
+    from app.llm.cli_client import run_subprocess
+    res = run_subprocess(["codex", "exec", "-"], "hi", 5, tmp_path)
+    assert seen["cmd"] == [r"C:\\npm\\codex.CMD", "exec", "-"] and res.stdout == "ok"
+    run_subprocess(["unknown-tool", "x"], "", 5, tmp_path)
+    assert seen["cmd"] == ["unknown-tool", "x"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in is a #! script; Windows cannot run those (the other tests cover the runner)")
 def test_a_real_subprocess_with_a_stand_in_claude_script(tmp_path, store):
     """The real runner (subprocess, stdin, cwd) with a script on disk that prints what `claude -p --output-format json` prints."""
     ctx = context(store, tmp_path)
