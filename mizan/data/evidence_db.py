@@ -210,6 +210,15 @@ def load_prices_to_db(cache_dir: str | Path, url: str) -> dict[str, tuple[int, d
     return stored
 
 
+def price_history_from_db(url: str, ticker: str) -> pd.DataFrame:
+    """One ticker's full history from evidence.prices (PRICE_COLUMNS, oldest first; empty if none). Used by build_snapshot --prices-from database."""
+    rows = _query(url, f"SELECT date, open, high, low, close, volume, is_anomaly FROM {SCHEMA}.prices WHERE ticker = %s ORDER BY date",
+                  (ticker.upper(),))
+    df = pd.DataFrame(rows, columns=PRICE_COLUMNS)
+    df["volume"] = df["volume"].astype("Int64")
+    return df
+
+
 _engines: dict[str, object] = {}
 _engines_lock = threading.Lock()
 
