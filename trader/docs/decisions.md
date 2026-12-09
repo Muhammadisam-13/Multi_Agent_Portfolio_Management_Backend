@@ -720,3 +720,15 @@ plan left a choice open, the most careful option was taken. Each one below is ma
   explanation) and logged on the `uvicorn.error` logger.
 - **Not checked:** anything on real prices, the database or a real model; the L2 debate's cost and time on a real model; how often the literal
   candidate order leaves no destination on `demo-v5`.
+
+## D51. Q2 candidates: debatable stocks first by default (advisor build plan B5 step 0, 2026-12-09; asked by Shahzeb)
+`ADVISOR_STOCK_DEBATABLE_FIRST` is now **true** by default (D50 had false, the prompt's literal order). Candidates for `POST /advise/stock` are
+filtered to debatable stocks (`app/data/universe.json`) **before** the top `ADVISOR_STOCK_CANDIDATES` (5) are taken.
+- **Why:** only 25 of the 100 scored KSE-100 stocks can be debated, and on `demo-v5` the top-ranked stocks are mostly not debatable. In the
+  literal order a top-5 stock that cannot be debated takes a place and is never a destination, so the order can leave no candidate at all, and
+  every "move" or "split" option then has nowhere to go. Filtering first keeps up to 5 stocks that can actually be checked and offered.
+- Nothing else changes: the screens, the goal filter, the correlation check, the destination rule and the debate cap are the same.
+  `ADVISOR_STOCK_DEBATABLE_FIRST=false` restores the literal order. Non-debatable stocks removed this way are counted in the trace
+  (`Q2_CAND_DEBATABLE`).
+- Tests: `test_debatable_first_is_the_default_and_false_restores_the_literal_order` pins the default and checks both orders (synthetic prices).
+  Not measured on `demo-v5` (no real-data run in this task).

@@ -43,7 +43,8 @@ A request with no cash, no new cash and no holding with lots is a 422. So is a h
    - `up_confident`: the same with up and `BUY_CONFIDENCE_MIN`.
    - `weak`: anything else, also no debate.
 4. **Candidates** (`Q2_CAND_*`): the scoring universe; the starter's hard screens (R1_*); the goal's filter; not held and not the stock itself;
-   correlation with every holding at most the level's limit; the top 5 by fit score; debatable only.
+   correlation with every holding at most the level's limit; debatable only (since D51, before the top 5; `ADVISOR_STOCK_DEBATABLE_FIRST=false`
+   takes the top 5 first); the top 5 by fit score.
    - Each candidate's `status` is `offered`, `rejected` (with the debate's problem), `not_debated_yet`, `not_debatable` (never a destination) or
      `not_needed` (2 destinations already offered or waiting).
    - `to_debate` lists the stock (if debatable and not debated) and the candidates still to debate.
@@ -100,7 +101,7 @@ debate view dated after as_of is refused. A change of risk level or goal recompu
 | `ADVISOR_STOCK_CANDIDATES`, `_DESTINATIONS` | 5, 2 |
 | `ADVISOR_STOCK_MOVE_SHARE` | 0.10 (0.10 to 0.20) |
 | `ADVISOR_STOCK_COMPOSITE_MIN` | 0.4 |
-| `ADVISOR_STOCK_DEBATABLE_FIRST` | false (the prompt's order) |
+| `ADVISOR_STOCK_DEBATABLE_FIRST` | true since D51 (debatable stocks before the top 5; false: the prompt's literal order) |
 | reused | `SELL_CONFIDENCE_MIN`, `BUY_CONFIDENCE_MIN` (0.6), the starter's horizon days, simulation draws, band retry share, `ADVISOR_EXPLAIN_MAX_WORDS` |
 
 ## 5. Flutter fixtures
@@ -128,6 +129,6 @@ real service with the real L2 debate pipeline on the synthetic advisor snapshot 
 ## 7. Not done / known
 
 - Nothing ran on real prices, the database or a real model. The L2 debate's time and cost on a real model are unknown.
-- On `demo-v5` the literal candidate order (top 5, then debatable) may leave few or no destinations. Not measured; see D50.
+- On `demo-v5` the literal candidate order (top 5, then debatable) could leave few or no destinations; since D51 debatable stocks are filtered first by default. Not measured on real data.
 - Jobs live in memory. Capital-gains tax is not modelled. Lot size is one assumed value. Fees are TO CONFIRM.
 - The Flutter app does not read the new fixtures yet (F2).

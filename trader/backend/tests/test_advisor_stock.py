@@ -217,8 +217,19 @@ def test_candidates_are_screened_not_held_debatable_and_not_too_correlated(data,
     assert [c.rank for c in p.candidates] == list(range(1, len(p.candidates) + 1))
     first = sorted(p.candidates, key=lambda c: c.rank)
     assert [c.fit_score for c in first] == sorted((c.fit_score for c in first), reverse=True)
-    q, _ = debated(req(), data, wide.model_copy(update={"advisor_stock_debatable_first": True}), V("down", t=X))
-    assert q.candidates and all(c.can_debate for c in q.candidates)
+    assert all(c.can_debate for c in p.candidates)                       # D51: debatable stocks are kept before the top N by default
+
+
+def test_debatable_first_is_the_default_and_false_restores_the_literal_order(data, wide):
+    assert Settings(_env_file=None).advisor_stock_debatable_first is True        # D51
+    p, _ = debated(req(), data, wide, V("down", t=X))
+    assert p.candidates and all(c.can_debate for c in p.candidates)
+    assert "Q2_CAND_DEBATABLE" in p.exclusions_count                    # non-debatable stocks were filtered before the top 5
+    lit = wide.model_copy(update={"advisor_stock_debatable_first": False})
+    q, _ = debated(req(), data, lit, V("down", t=X))
+    assert "Q2_CAND_DEBATABLE" not in q.exclusions_count
+    assert [c.fit_score for c in q.candidates] == sorted((c.fit_score for c in q.candidates), reverse=True)
+    assert all(c.status == "not_debatable" for c in q.candidates if not c.can_debate)
 
 
 def test_an_option_waiting_for_a_debate_or_above_the_band_is_never_recommended(data, s, wide):
