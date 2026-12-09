@@ -2,6 +2,29 @@
 
 ## Handoff
 
+- **Advisor B2b: calibration on real prices (2026-12-09, `feature/advisor`), one read-only run.** Numbers and proposal:
+  **`docs/advisor/advisor-calibration.md`**; decision D45.
+  - Done: `backend/scripts/advisor_calibration.py` (scorecards, filter counts, 4 reference portfolios with last-year and rolling 250-day risk,
+    sector-proxy stability, top 10 per goal, monthly IC for all goals, band proposal by a fixed rule; `--database` / `--csv-dir` / `--synthetic`),
+    `backend/tests/test_advisor_calibration.py` (13, fixtures). Ran once with `--database`: ONE read-only query on `evidence.prices` (100
+    tickers, 7.3 s), counts and aggregates printed only, JSON kept outside the repo.
+  - Key numbers (2026-12-08): 100 of 100 scored, scorebook 0.45 s; median stock `vol_250` 39 %, 1-year drawdown 34 %; Stability filter passes
+    0 / 2 / 11 of 100 (conservative / moderate / aggressive), Preserve 9 / 35 / 87; of the 25 debatable, Stability 0 / 0 / 1 and Preserve 2 / 11 / 24.
+    Last-year portfolio risk: minimum variance (25 debatable, 15 % cap) 21.6 % vol / 18.3 % drawdown, equal weight of all 25.4 / 24.6. Proxy: one
+    group of 62 stocks (sector-like groups only at 2026-06-30; ARI 0.92 over 2 months, 0.22 over 5). IC (109 months, today's KSE-100, survivorship):
+    mean 0.061 to 0.071 by goal, t 2.9 to 3.3; nothing tuned on it.
+  - Changed: default `ADVISOR_RISK_BANDS` (settings only, D45): conservative 12-17.5 / 8-17.5, moderate 17.5-23.5 / 17.5-27.5, aggressive
+    23.5-29 / 27.5-37.5. `tests/test_advisor_goals_bands.py` now pins B2's bands for its logic tests and checks the new defaults.
+  - Not done: the percentile rule for the Stability / Preserve stock filters (proposal only: needs a code change in `goal_filter`); the proxy's
+    single large group (cluster settings unchanged); debatable-stock filter counts not re-measured under the D45 bands.
+  - Tests: `python -m pytest` in `trader/backend`: **1,203 passed, 7 skipped**; root: **550 passed, 2 skipped** (both run before each commit).
+  - Files touched: `backend/scripts/advisor_calibration.py`, `backend/tests/{test_advisor_calibration.py, test_advisor_goals_bands.py}`,
+    `backend/app/core/config.py`, `backend/.env.example`, `docs/advisor/{advisor-calibration.md, advisor-scorecard.md}`, `docs/decisions.md` (D45),
+    this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** the team decides (a) the percentile filter rule and (b) the proxy method (market-residual clustering, a higher
+    `ADVISOR_CLUSTER_MIN_CORR`, or sector tags); then prompt B3, which until then should not rely on the Stability / Preserve filters or on
+    "one or two per correlation group".
+
 - **Advisor B2: scorecard, goals, risk bands (2026-12-09, `feature/advisor`), code only, done with synthetic fixtures.** Method, windows, values
   and limits: **`docs/advisor/advisor-scorecard.md`**; decision D44.
   - Done: `app/advisor/scorecard.py` (19 price-only metrics: volatility 20/60/250, downside deviation, drawdown 1y/3y, one-day 95 % VaR/CVaR,
@@ -29,7 +52,7 @@
     `backend/.env.example`, `backend/scripts/advisor_ic.py`, `backend/tests/{test_config.py, test_advisor_scorecard.py, test_advisor_goals_bands.py,
     test_advisor_sector_proxy.py, test_advisor_ic.py}`, `docs/advisor/advisor-scorecard.md`, `docs/decisions.md` (D44), this file,
     `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
-  - **Exact next step:** optionally, with the team's agreement, run `build_scorebook` read-only on `demo-v5` (database mode) to see the filters'
+  - **Exact next step:** (done as B2b, see the entry above) optionally, with the team's agreement, run `build_scorebook` read-only on `demo-v5` (database mode) to see the filters'
     effect and the groups, and the IC script on a CSV export; then prompt B3 (starter portfolio), built on `AdvisorData.scorebook`, `rank`,
     `band_label` and the proxy groups.
 

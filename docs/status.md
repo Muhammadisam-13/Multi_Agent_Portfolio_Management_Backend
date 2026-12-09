@@ -157,6 +157,13 @@ prices (risk, liquidity and trend metrics, percentiles within the scoring univer
 portfolio risk bands as settings (starting values, team to confirm; D44 in `trader/docs/decisions.md`), and `trader/backend/scripts/advisor_ic.py`
 (information coefficient, run on a random fixture only). Not run on `demo-v5` or the database; no IC on real prices. 100-stock scorebook 0.34 to 0.42 s
 on synthetic data. Tests: Mizan 550 passed, 2 skipped; `trader/backend` 1,190 passed, 7 skipped. Method: `trader/docs/advisor/advisor-scorecard.md`.
+**Advisor B2b (2026-12-09, branch `feature/advisor`), one read-only calibration run on `evidence.prices`.** `trader/backend/scripts/advisor_calibration.py`
+made one read-only query (100 KSE-100 tickers, 7.3 s) and printed only counts and aggregates. At 2026-12-08, 100 stocks scored in 0.45 s; the median
+stock's 250-day volatility was 39 %. The stock-level Stability filter passed 0 / 2 / 11 of 100 stocks (conservative / moderate / aggressive), so B3 should
+not rely on it yet. Last-year risk of a minimum-variance portfolio of the 25 debatable stocks was 21.6 % volatility. The default portfolio risk bands were
+recalibrated to the reference portfolios' rolling risk range (settings only, D45 in `trader/docs/decisions.md`). The sector proxy put 62 of 100 stocks in
+one group; it is not changed. Monthly IC 0.06 to 0.07 over 109 months, with survivorship; nothing was tuned on it. Tests (fakes only): Mizan 550 passed,
+2 skipped; `trader/backend` 1,203 passed, 7 skipped. Details: `trader/docs/advisor/advisor-calibration.md`.
 
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
