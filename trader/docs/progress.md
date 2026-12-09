@@ -2,6 +2,426 @@
 
 ## Handoff
 
+- **Advisor B6: the smoke script `backend/scripts/advisor_smoke.py` (2026-12-09, `feature/advisor`).**
+  - Current prompt: B6, one code commit (`c8c5ff1`). The script starts nothing external. It runs the starter, Q2 and Q3 through the real routes
+    (TestClient) with the scripted `FakeLLM` of `tests/record_flutter_samples.py` on the synthetic advisor snapshot, prints seconds per stage, one
+    PASS / FAIL / SKIP line per rule and one SUMMARY line, and exits 1 on any FAIL.
+  - Rules: no look-ahead (date fields, the future item's id, as_of after the data gives 422, bundle), ticker isolation (bundles of the stocks used),
+    a stock that can't be debated is never bought (KEL and PAEL), do no harm, the debate cap, turnover under the limit, a plan above its band is
+    never recommended, the explanation check and its template fallback, risk ordering conservative <= moderate <= aggressive.
+  - Run: synthetic run 12 to 15 s, 9 PASS, 0 FAIL. `--database [--snapshot demo-v5]` is built (code stages only, read-only, reuses
+    `advisor_starter_check.database_data`) but **was not run** (no real-data run allowed in this task).
+  - Found while building it (not changed):
+    - **Risk ordering is not ordered on the 14-stock snapshot**: volatility 13.71 / 12.98 / 16.13 % (conservative / moderate / aggressive). This is the
+      known P2 limit (strict xfails in `test_advisor_starter_d48.py`; D48, D49). The script therefore checks the rule on the 40-stock realistic fixture
+      (seed 7: 7.09 / 10.39 / 15.84, ordered) and prints the 14-stock result as a NOTE. I did not loosen the rule.
+    - "a plan above its band is never recommended" is **not exercised** when no plan is above its band; the script then prints SKIP, not PASS (on the
+      synthetic snapshot none was above, so it prints SKIP; the unit tests cover the rule).
+    - "Do no harm" for Q3 means a recommended candidate holds no trade that is still waiting for its debate; trades still waiting are listed in
+      `pending_trades` and left out, by design (D52).
+  - Tests: `trader/backend` **1,542 passed, 7 skipped, 4 xfailed**; root **550 passed, 2 skipped** (both once, before the code commit; docs-only commits
+    not tested). New: `tests/test_advisor_smoke.py` (2: the synthetic run exits 0 with a line per rule; a failing rule exits 1).
+  - Not checked: anything on real prices, the database or a real model; the HTTP server over a real socket (TestClient only); the Flutter app.
+  - Files touched: `backend/scripts/advisor_smoke.py`, `backend/tests/test_advisor_smoke.py` (new), this file, `docs/ai_usage_log.md`, `../docs/status.md`,
+    `../docs/ai_usage_log.md`.
+  - Test commands: from `trader/backend`, `../.venv/Scripts/python -m pytest tests/test_advisor_smoke.py`; the script: `../.venv/Scripts/python
+    scripts/advisor_smoke.py`. Full: `../.venv/Scripts/python -m pytest`. Root: `venv/Scripts/python -m pytest`.
+  - **Exact next step:** prompt **F1** (Flutter): read `test/fixtures/advisor/` (30 files) in the Flutter repo and build the advisor screens against
+    the three routes. Still open: a read-only check of `build_stock` and `build_portfolio` on `demo-v5` (`advisor_smoke.py --database` can do it),
+    a real-model L2 run for its time, and the team's confirmation of the D49 to D52 choices.
+
+- **Advisor B5 (step 0 + B5a + B5b): Q3, the portfolio advisor, `POST /advise/portfolio` (2026-12-09, `feature/advisor`).** Decisions **D51**
+  and **D52** in `docs/decisions.md` (every choice made in auto mode is marked for the team to confirm); rules, route and fields in
+  **`docs/advisor/advisor-portfolio.md`**.
+  - Current prompt: B5, done in three commits. **Step 0** (`3ab69aa`): `ADVISOR_STOCK_DEBATABLE_FIRST` true by default (D51). **B5a** (`e04c2c3`):
+    pure code `backend/app/advisor/portfolio.py` (`build_portfolio`) and `portfolio_schemas.py`, 9 `ADVISOR_PORTFOLIO_*` settings. **B5b**
+    (`d75efe3`): `portfolio_service.py`, `portfolio_explain.py`, the routes in `app/api/advisor.py`, the Flutter recorder.
+  - Done:
+    - **Intake:** a missing risk level, goal, horizon, or holdings-and-cash returns `needs_intake` with the questions; no job, no model call.
+    - **T0 by code, every holding:** scorecard id, weight against the cap, risk share, correlated pairs (pairwise cap), sector proxy (labelled
+      proxy, no trade on it), goal fit, stored debate, evidence depth, flags; only flagged holdings need attention. Portfolio against the band.
+    - **Three candidates** (minimal / balanced / goal-focused) under `ADVISOR_PORTFOLIO_TURNOVER_MAX` 0.30 (buys and sales together; rule fixes
+      first). Breach exit, trim to cap, pair cap, uniform trim above the band; half / all of a confident 'down'; 10 % goal moves; buys to new
+      low-correlation candidates (else to holdings) only on a passing debate, never of a non-debatable stock.
+    - **Each candidate:** trades with lots and fees, turnover, cash after, new weights, band label (D49 retry), 80 % range, chance of loss, debate,
+      scorecard ids, evidence depth, breaches left. Do-no-harm recommendation; counterfactual without and with flipped holding debates.
+    - **Route and job:** the holdings' stored L2 runs only (never a new debate to review a holding); the trades largest first, stored first, at
+      most K new (3 interactive, 8 deep); the review again; one checked explanation with a template fallback. `POST /advise/portfolio/{id}/check`
+      ("check these too") with the deep cap. `left_trades`, `not_yet_checked`, `recommendation_changed`; seconds per stage logged.
+    - **Flutter fixtures:** `python -m tests.record_flutter_samples --advisor <folder>` now also writes 11 `portfolio_*.json` files; written to the
+      Flutter repo's `test/fixtures/advisor/` (30 files there now, the folder untracked); nothing committed there.
+  - Tests: `trader/backend` **1,540 passed, 7 skipped, 4 xfailed**; root **550 passed, 2 skipped** (both once, before the B5b code commit;
+    docs-only commits not tested). New: `tests/test_advisor_portfolio.py` (49), `tests/test_advisor_portfolio_api.py` (37), 1 in `test_advisor_stock.py`.
+  - Not done / not checked:
+    - Nothing ran on real prices, the database or a real model (no real-data run allowed). The time of K L2 debates on a real model is unknown;
+      so is how many destinations `demo-v5` leaves for a real portfolio.
+    - Counting new cash in the turnover limit means a large top-up is invested over more than one review (D52 choice, to confirm).
+    - The synthetic prices fall over the last year, so tests use wide bands where they need a recommendation.
+    - Jobs live in memory. Capital-gains tax not modelled. Fees, lot size TO CONFIRM. The Flutter app does not read the fixtures yet.
+  - Files touched: `backend/app/advisor/{portfolio.py, portfolio_schemas.py, portfolio_service.py, portfolio_explain.py}` (new),
+    `backend/app/api/advisor.py`, `backend/app/core/config.py`, `backend/.env.example`, `backend/tests/{test_advisor_portfolio.py,
+    test_advisor_portfolio_api.py}` (new), `backend/tests/{test_advisor_stock.py, record_flutter_samples.py}`, `docs/decisions.md`,
+    `docs/advisor/{advisor-portfolio.md (new), advisor-stock.md}`, this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - Test commands: from `trader/backend`, `../.venv/Scripts/python -m pytest tests/test_advisor_portfolio.py tests/test_advisor_portfolio_api.py`;
+    full: `../.venv/Scripts/python -m pytest`. Root: `venv/Scripts/python -m pytest`.
+  - **Exact next step:** prompt **B6**, the smoke script (`advisor-build-plan.md` B6). Still open: a read-only check of `build_stock` and
+    `build_portfolio` on `demo-v5`, a real-model L2 run for its time, and the team's confirmation of the D49 to D52 choices.
+
+- **Advisor B4 (B4a + B4b): Q2 Analysis as an advisor, `POST /advise/stock` (2026-12-09, `feature/advisor`).** Decision **D50** in
+  `docs/decisions.md` (every choice made in auto mode is marked for the team to confirm); rules, route and fields in **`docs/advisor/advisor-stock.md`**.
+  - Current prompt: B4, done in two parts like B3. **B4a** (commit `f6a88b9`): pure code `backend/app/advisor/stock.py` (`build_stock`) and
+    `stock_schemas.py`, 8 `ADVISOR_STOCK_*` settings. **B4b** (commit `dbfa453`): `stock_service.py`, `stock_explain.py`, the route in
+    `app/api/advisor.py`, the shared `debate_rounds` and `explain_lines`, the Flutter recorder.
+  - Done:
+    - **Rules table** (advisor-plan section 4) as code. The row comes from the stock's debate: `down_confident` / `up_confident` need direction,
+      not contested, not abstained, composite >= 0.4 and confidence >= SELL_/BUY_CONFIDENCE_MIN (0.6); anything else is `weak`. Options:
+      - down: exit and split into 2 (minimum variance), sell half and move, keep with an ATR stop;
+      - weak: keep, trim to the cap, move 10 % to the least-correlated candidate;
+      - up: keep, add up to the cap (trim too when over the cap);
+      - `exit_breach` (sell all) only on a rule breach (liquidity below the level's minimum). **A full sale needs a confident faithful down or a
+        breach** (tested).
+    - **Candidates:** scoring universe -> screens -> goal -> not held -> correlation with the holdings -> top 5 -> debatable; at most 2 offered,
+      each only on a debate not down, not contested, not abstained, composite >= 0.4; a failed one makes room for the next.
+    - **Each option:** trades with lots and fees (cash exact in paisa), new weights, band label (with D49's retry, buys scaled down), 80 % range,
+      chance of loss, debate ids, scorecard ids, evidence depth, rule ids. **Do no harm:** waiting and above-band options are never recommended;
+      when none qualifies, nothing is recommended.
+    - **Advice counterfactual:** the options rebuilt with the stock's debate removed and flipped; `changed` and `depends_on_debate` stored.
+    - **Route:** `POST /advise/stock` answers from code at once, plus a job on the advisor worker (`GET /advise/jobs/{id}`, `advice.kind` =
+      `starter` / `stock`). Debates at **L2** over 5 days, the stock first, stored runs first (`/suggest`'s rule: same `bundle_hash`, no
+      question), at most 3 new ones (the stock included). The options are built again with the views. One checked explanation, template fallback.
+      `left_candidates`, `recommendation_changed`. Seconds per stage in `timings_s` and logged.
+    - **Flutter fixtures:** `python -m tests.record_flutter_samples --advisor <folder>` now also writes 9 `stock_*.json` files (real service, real
+      L2 pipeline, synthetic advisor snapshot, scripted fake model). 19 files written to the Flutter repo's `test/fixtures/advisor/`; nothing
+      committed there, its own uncommitted plugin / pubspec changes left alone.
+  - Tests: `trader/backend` **1,453 passed, 7 skipped, 4 xfailed**; root **550 passed, 2 skipped** (both once, before the B4b code commit; docs-only commits not
+    tested). New: `tests/test_advisor_stock.py` (41), `tests/test_advisor_stock_api.py` (31).
+  - Not done / not checked:
+    - Nothing ran on real prices, the database or a real model (no real-data run allowed in this task). The L2 debate's time and cost on a real
+      model are unknown; so is how often the literal candidate order (top 5, then debatable) leaves no destination on `demo-v5`.
+    - The synthetic prices fall 30-60 % over the last year, so in many test plans every option is above the default band; the tests use wide
+      bands where they need a recommendation.
+    - Jobs live in memory. Capital-gains tax not modelled. Fees, lot size TO CONFIRM. The Flutter app does not read the fixtures yet.
+  - Files touched: `backend/app/advisor/{stock.py, stock_schemas.py, stock_service.py, stock_explain.py}` (new), `explain.py`, `starter_service.py`,
+    `backend/app/api/advisor.py`, `backend/app/core/config.py`, `backend/.env.example`, `backend/tests/{test_advisor_stock.py,
+    test_advisor_stock_api.py}` (new), `backend/tests/record_flutter_samples.py`, `docs/decisions.md`, `docs/advisor/advisor-stock.md` (new), this
+    file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - Test commands: from `trader/backend`, `../.venv/Scripts/python -m pytest tests/test_advisor_stock.py tests/test_advisor_stock_api.py`; full:
+    `../.venv/Scripts/python -m pytest`. Root: `venv/Scripts/python -m pytest`.
+  - **Exact next step:** prompt **B5**, the Q3 portfolio advisor (`advisor-build-plan.md` B5). Still open: a read-only check of `build_stock` on `demo-v5` like B3c (how many
+    destinations the literal candidate order leaves; band labels on real prices), a real-model L2 run for its time, and the team's confirmation
+    of the D50 choices (and D49's).
+
+- **Advisor B3c: one read-only real-data check of the B3b route's code, debate stage stubbed (2026-12-09, `feature/advisor`).** Results in
+  **`docs/advisor/advisor-starter-real.md` section 8**. No code behind the route, setting or threshold changed.
+  - Current prompt: B3c. `advisor_starter_check.py --database --snapshot demo-v5 --warm --advice` once: 15 requests (the 13 usual plus 500k and 10m
+    balanced moderate), no model, no stored runs, no new debate, template explanation.
+  - Done (commit `c66b653`: the script's `--advice` option, 1 test):
+    - **Time:** warm-up 11.11 s; first plan after it 0.16 s; the others 0.14 to 1.17 s (mean 0.84); none over 3 s.
+    - **Retry:** one plan above its band (1m moderate stability, 22.79 %), retried at scale 0.855, fits (19.47 %), 13.08 % held in cash. No plan was
+      not recommended, none needed a safer-plan promotion, none was above its band without a retry.
+    - **`left_plan`:** empty in all 15 (expected: no views, so the plan built again is the same plan; this does not test the rule).
+    - **Money:** conservative invests about 60 % at 1m and 5m (20 % reserve, 20 % unallocated), moderate about 90 %, aggressive about 95 %; the
+      full table is in section 8.4.
+    - The template explanation passed its check in all 15.
+  - Tests: `trader/backend` **1,381 passed, 7 skipped, 4 xfailed**; root **550 passed, 2 skipped** (both once, before the code commit; docs-only
+    commits were not tested).
+  - Not checked: the HTTP route and job manager on real data (functions called directly); any debate view (so no swap, no real `left_plan`, no
+    promotion or "not recommended" on real prices); a real model; other dates; the lab machine's warm-up; Flutter against the route.
+  - Files touched: `backend/scripts/advisor_starter_check.py`, `backend/tests/test_advisor_starter_check.py`, `docs/advisor/advisor-starter-real.md`,
+    this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`. Read-only: one database connection, counted and set read-only;
+    no URL or setting printed; the full output stayed in a scratch folder.
+  - **Exact next step:** prompt **B4**: `POST /advise/stock` (Q2 analysis as an advisor, `advisor-build-plan.md` B4). Still open from B3b: a run of
+    the route with stored debate views (to see swaps, `left_plan` and the promotion on real prices) and the team's confirmation of the D49
+    interpretations.
+
+- **Advisor B3b: `POST /advise/starter` with debates and a checked explanation; D49 step 0 (2026-12-09, `feature/advisor`).** Decision **D49**
+  in `docs/decisions.md`; route and fields in **`docs/advisor/advisor-starter-api.md`**; rules in `docs/advisor/advisor-starter.md`.
+  - Current prompt: B3b. Step 0 (D49): P2 default, the band rule at every level, the warm-up. Steps 1-5: route as a job, debates (stored first,
+    at most 3 new at L1), swaps, checked explanation with a template fallback, Flutter fixtures, tests, docs.
+  - Done (commits `a2ee3fb` P2 default, `ad122d3` retry / not recommended / promotion for every goal, `c5146f5` route + debates + explanation +
+    warm-up, `aa960a3` check script `--warm`, `389c4a3` `left_plan` + Flutter recorder):
+    - **P2 default:** `ADVISOR_STARTER_WEIGHTS` = min_variance / min_variance / inverse_vol. The blend stays an option. Ordering test on both
+      methods with strict xfails (P2 seed 99 at 500k / 1m / 5m; blend seed 23 at 5m).
+    - **Band retry:** a plan above its band is retried with the same picks scaled to 95 % of the band's upper edges (the rest in cash). If it is
+      still above, `recommended=False` with a plain warning, and the safer plan is promoted if it fits the requested band (every goal now).
+      **Interpretation** of "tighter volatility target", for the team to confirm.
+    - **Warm-up:** `AdvisorData.warm` runs in a thread at trader API startup. A failure only shows in `GET /advise/status`. Synthetic, real shape
+      (100 x 2,479 days): first plan 2.86 s cold, 0.15 s after a 3.11 s warm-up. **Not measured on real data.**
+    - **Route:** `POST /advise/starter` gives the code plan at once plus a job (own worker, in memory). `GET /advise/jobs/{id}`. The job:
+      - uses stored runs first (`/suggest`'s rule) and at most `ADVISOR_STARTER_MAX_NEW_DEBATES` = 3 new ones, at L1 over 5 days;
+      - rebuilds with the views; swaps go down, contested, abstain or composite under 0.4; replacements are debated in the next round under the
+        same cap;
+      - lists the debated and not-debated picks with reasons, the swaps, and `left_plan` (code picks that left without a swap);
+      - on a quota stop, the job fails and the advice is kept.
+    - **Explanation:** one model call on a fact sheet, checked by code (ids, dates and numbers on the sheet, at the reply's precision; banned
+      wording; length). Otherwise the template, which passes the same check. `explanation_source` = model / template.
+    - **Flutter fixtures:** `python -m tests.record_flutter_samples --advisor <folder>` uses the real service on a synthetic Mizan snapshot
+      (`tests/advisor_fixtures.py`) with a scripted fake model. 10 files were written to the Flutter repo's `test/fixtures/advisor/`. Nothing
+      was committed there; its own uncommitted plugin / pubspec changes were left alone.
+  - Tests: `python -m pytest` in `trader/backend`: **1,380 passed, 7 skipped, 4 xfailed**; root: **550 passed, 2 skipped** (both run before each
+    commit). New: `tests/test_advisor_starter_api.py` (36), `tests/test_advisor_explain.py` (16), D49 tests in `test_advisor_starter_d48.py`.
+  - Not done / not checked:
+    - Nothing ran on real prices, the database or a real model: no read was allowed in this task. So the retry, the promotion and the
+      warm-up time on real data are unknown, and so is the explanation's wording on a real model.
+    - Jobs live in memory (a restart forgets them).
+    - The Flutter app does not read the new fixtures yet.
+  - Files touched:
+    - `backend/app/advisor/{starter.py, starter_schemas.py, data.py, explain.py (new), starter_service.py (new)}`;
+    - `backend/app/api/advisor.py` (new), `backend/app/main.py`, `backend/app/portfolio/jobs.py`, `backend/app/core/config.py`,
+      `backend/.env.example`;
+    - `backend/scripts/advisor_starter_check.py`;
+    - `backend/tests/{test_advisor_starter_api.py, test_advisor_explain.py (new), test_advisor_starter.py, test_advisor_starter_d48.py,
+      test_advisor_starter_check.py, advisor_fixtures.py, record_flutter_samples.py}`;
+    - `docs/decisions.md`, `docs/advisor/{advisor-starter-api.md (new), advisor-starter.md}`, this file, `docs/ai_usage_log.md`,
+      `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt **B4**: `POST /advise/stock` (Q2 analysis as an advisor, `advisor-build-plan.md` B4). Before or with it:
+    - one read-only run of the starter route on `demo-v5` and the database (retry and promotion on real prices, warm-up time);
+    - the team confirms the D49 interpretations.
+
+- **Advisor D48: Shahzeb's decisions on the starter, then a second read-only run on real prices (2026-12-09, `feature/advisor`).** Decision
+  **D48** in `docs/decisions.md`; results before / after in **`docs/advisor/advisor-starter-real.md` section 7**; rules in
+  `docs/advisor/advisor-starter.md`.
+  - Current prompt: D48 P1-P7 (P4 investigate only, P7 keep), then one read-only run of `advisor_starter_check.py` on `demo-v5` with the 13
+    requests plus PKR 500k and 10m balanced.
+  - Done (commits `467f18d` P5, `b34a8dd` P1, `5dbd0cc` P2, `eefdd50` P3 and the P2 fallback, `56076b3` P6, `ef88efa` check script):
+    - **P1:** after weighting, a pick under the minimum position is dropped with the cause named, the next candidate is taken and the weights
+      are recomputed (`R4_MIN_POSITION`).
+    - **P2:** P2 as decided (aggressive inverse volatility) was coded first. With P3, its ordering test failed on the realistic fixture
+      (conservative riskier than moderate). The sweep ordered 44 / 60 cases under P2 and 56 / 60 under the blend.
+    - **P2 fallback, now the default:** blend of minimum variance and fit-score-tilted near-equal weights, 100 / 50 / 0 %
+      (`ADVISOR_STARTER_WEIGHTS`, `ADVISOR_STARTER_MV_SHARE`). The one failing case of the fixed test grid is a strict xfail with its reason.
+    - **P3:** `ADVISOR_STARTER_MAX_STOCKS` {conservative: 8}. The uninvested-cash note is shown first, also in `cash.unallocated_pct` /
+      `unallocated_note`.
+    - **P5:** one `AsOfView` per as_of in `AdvisorData`.
+    - **P6:** stability / preserve band swap (`band_swap`, `R7_BAND_SWAP`). "Fits" is judged against the requested band.
+    - **P4:** break report in the script; nothing changed in the screen.
+    - New tests: `tests/test_advisor_starter_d48.py` and `tests/advisor_fixtures.py` (realistic synthetic prices).
+  - Ran once with `--database`: prices for 100 tickers (6.5 s) and the 19,754 `demo-v5` items (hash checked), on **one** connection with the
+    session read-only (`on`). Nothing written; no URL or setting printed; the JSON stayed in a scratch folder.
+  - Key findings (as of 2026-12-08):
+    - **Ordering:** volatility is ordered by level at every amount (1m: 15.85 / 24.02 / 24.88 %), but **moderate is 0.52 points above its
+      band**.
+    - **P2 alone, same data, in memory:** 15.85 / 22.04 / 24.54 %, all three fit; its moderate plan keeps only 6 picks. **Open: blend or P2
+      alone.**
+    - **Picks:** conservative now 6 picks (target 8; the 0.6 correlation limit skips 13), 60 % invested, 20 % unallocated and said first.
+      Moderate 8 picks, aggressive 10 (were 7 and 6).
+    - **Minimum position:** no pick under it.
+    - **Stability:** still above its band. The safer plan (2 picks, 4.68 %) is below the moderate band, so there was no swap.
+    - **Time:** 0.13-0.88 s per plan after the first; **the first call at an as_of is still 10.38 s**.
+    - **P4:** not shown to be dividends. POL (-11.94 %, a week before its AGM) has no dividend item within 15 days; BAFL's -48 % is split-sized;
+      AKBL and NBP are before `demo-v5` starts. So no fix was proposed.
+  - Tests: `python -m pytest` in `trader/backend`: **1,308 passed, 7 skipped, 1 xfailed**; root: **550 passed, 2 skipped** (both before each
+    commit). Test commands unchanged.
+  - Not done / known:
+    - The band swap was never triggered on real prices.
+    - Only one as_of was checked.
+    - The first-call time.
+    - The cause of the four breaks: the items are only in the database here, and one read was allowed.
+    - The blend was chosen on synthetic data.
+  - Files touched:
+    - `backend/app/advisor/{starter.py, starter_schemas.py, data.py}`, `backend/app/core/config.py`, `backend/.env.example`;
+    - `backend/scripts/advisor_starter_check.py`;
+    - `backend/tests/{test_advisor_starter.py, test_advisor_starter_d48.py (new), advisor_fixtures.py (new), test_advisor_starter_check.py}`;
+    - `docs/advisor/{advisor-starter.md, advisor-starter-real.md}`, `docs/decisions.md`;
+    - this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt **B3b**: `POST /advise/starter` (job pattern), `DebateView`s from stored and new debate runs of `to_debate`, a
+    second `build_starter` call with them, the checked explanation with a template fallback, and Flutter fixtures. Before or with B3b, decide:
+    - blend or P2 alone (`advisor-starter-real.md` 7.2);
+    - warming the as_of view for the route's first call (7.5).
+
+- **Advisor B3a2: one read-only check of `build_starter` on real prices (2026-12-09, `feature/advisor`); no code, setting or threshold
+  changed.** Results and proposals: **`docs/advisor/advisor-starter-real.md`**.
+  - Current prompt: B3a2. 13 runs at as_of 2026-12-08 with no debate views: PKR 100k / 1m / 5m x 3 levels for the balanced goal, plus growth,
+    income, stability and preserve at 1m moderate. All are beginner, 1-3 years. Reported: screen counts, candidates, picks, cash, fees, risk vs
+    band, the 80 % range, the loss share and the time.
+  - Done:
+    - `backend/scripts/advisor_starter_check.py` (documented; reuses `advisor_calibration.py`'s loading) and
+      `backend/tests/test_advisor_starter_check.py` (3 tests, synthetic).
+    - Ran once with `--database`. Prices (`evidence.prices to 2026-12-08`, 100 tickers, 8.4 s) and the `demo-v5` items (19,754, hash checked,
+      2.8 s) were read on **one** pooled connection: counted, set read-only, `transaction_read_only` = on. Only counts, tickers and numbers
+      were printed. The JSON stayed outside the repo.
+  - Key findings:
+    - No empty or one-stock plan; the smallest is 3 stocks at PKR 100k, set by rule 3.
+    - Candidates: 19 at conservative, 21 at moderate and aggressive, 14 for stability and preserve.
+    - The bonus / split screen removes POL (the top fit score) and AKBL, BAFL, NBP in every run.
+    - The group cap never bound; the correlation limit did the diversifying.
+    - In 7 runs, minimum variance gives 1 to 4 picks a weight of 0 and R4_LOTS reports them as "one lot does not fit". At aggressive only 6 of
+      10 remain, 3 of them at the 25 % cap.
+    - Aggressive plans (21.97 % volatility, band "below") are less risky than moderate ones (23.35 %, "fits").
+    - Conservative invests at most 50 % at any amount (30 % left unallocated by the caps).
+    - The stability plan is "above" its band (22.78 % vs 20.5 %).
+    - The top picks EFERT and MARI are titles_only.
+    - About 10.5 s per call with its variants. On synthetic data of the same shape, 86 % of the time goes to recomputing indicators over
+      10-year histories in a fresh `AsOfView` for each level.
+    - Proposals P1-P7 are in the doc; none is implemented.
+  - Tests: `python -m pytest` in `trader/backend`: **1,272 passed, 7 skipped**; root: **550 passed, 2 skipped** (both run before the commit).
+    Test commands are unchanged.
+  - Not done / known:
+    - The exclusion reason texts (the break labels for POL and the three banks) were not kept in the run's output; the script now records them,
+      but this was added after the run.
+    - The 2-pick conservative variant of the stability plan was not analysed.
+    - Real data was not profiled.
+  - Files touched: `backend/scripts/advisor_starter_check.py` (new), `backend/tests/test_advisor_starter_check.py` (new),
+    `docs/advisor/advisor-starter-real.md` (new), this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt B3b: `POST /advise/starter` (job pattern), `DebateView`s from stored and new debate runs of `to_debate`, a second
+    `build_starter` call with them, the checked explanation with a template fallback, and Flutter fixtures. Before or with B3b, the team decides
+    P1 (zero-weight picks) and P5 (one `AsOfView` per as_of, for the route's latency); P2-P4 and P6 can follow.
+
+- **Proxy threshold 0.3 and Advisor B3a: the starter portfolio as pure code (2026-12-09, `feature/advisor`), synthetic prices only.** Rules:
+  **`docs/advisor/advisor-starter.md`**; decision D47 (and the D46 follow-up for the threshold).
+  - Current prompt: Step 0 (set `ADVISOR_CLUSTER_MIN_CORR` to 0.3, settings only) + B3a (starter logic, no model, no route; B3b adds those).
+  - Done: Step 0, commit `54235f8` (default 0.5 -> 0.3 in `config.py`, `.env.example`, `test_config.py`, recorded as D46's follow-up; method
+    unchanged; not re-measured). Weights code moved unchanged from `scripts/advisor_calibration.py` to `app/advisor/weights.py` (`9cb5bcf`).
+    `app/advisor/starter.py` + `starter_schemas.py` (`8579317`): `build_starter(request, data, debate_views=None)` -> `StarterPlan` with rules
+    R1 (scoring universe, hard screens incl. avoid list and a fee screen, goal filter, debatable only; the rest listed as scored, not debated),
+    R2 (fit-score ranking, greedy walk with `max_correlation` and at most 2 per proxy group, every skip recorded), R3 (n = min(max_stocks,
+    floor(investable / PKR 25,000)), small-amount note), R4 (reserve and cap from `risk.py`, minimum variance or inverse volatility, lots with
+    fees, cash exact in paisa and split into reserve / caps / rounding), R5 (beginner tie-break, 3 tranches 2 weeks apart, top-up tranches),
+    R6 (debate views: swap down / contested / abstained / composite < 0.4; not-yet-debated picks make the plan preliminary; callable twice), R7
+    (volatility and drawdown vs band, 80 % bootstrap range and loss share from `simulate.py`, safer / riskier variants). 11 `ADVISOR_STARTER_*`
+    settings, all team to confirm.
+  - Tests: `tests/test_advisor_starter.py` (47, synthetic). `python -m pytest` in `trader/backend`: **1,269 passed, 7 skipped**; root: **550
+    passed, 2 skipped** (both run before each code commit). Timed: plan + 2 variants 1.9 s median on 100 synthetic stocks.
+  - Team to confirm: minimum position PKR 25,000 (the fee schedule has no fixed per-order charge, so the fee rule is a per-stock screen at 1 %);
+    caps never relaxed for small amounts (a small amount keeps most cash); unknown correlation = skip; missing composite = below threshold;
+    `hold` passes; 1-3 y and 3+ y simulate one year; 2,000 draws; tranches 3 x 2 weeks; top-ups shown 3 months; 10 not-debated stocks shown.
+  - Not done / known: no route, debate run, explanation or Flutter fixture (B3b); not run on `demo-v5` or the database (how many candidates survive
+    at conservative's PKR 100 million liquidity minimum is unknown); no reserve-candidate list for pre-debating.
+  - Files touched: `backend/app/advisor/{starter.py, starter_schemas.py, weights.py (new), sector_proxy.py (docstring)}`,
+    `backend/app/core/config.py`, `backend/.env.example`, `backend/scripts/advisor_calibration.py`, `backend/tests/{test_advisor_starter.py (new),
+    test_config.py}`, `docs/advisor/{advisor-starter.md (new), advisor-scorecard.md, advisor-calibration.md}`, `docs/decisions.md` (D46 follow-up,
+    D47), this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - Test commands: `cd trader\backend; ..\.venv\Scripts\python.exe -m pytest` and at the root `venv\Scripts\python.exe -m pytest`.
+  - **Exact next step:** prompt B3b: `POST /advise/starter` (job pattern), build `DebateView`s from stored / new debate runs of `to_debate` (at most
+    3 new, setting), call `build_starter` again with them, the checked explanation with template fallback, Flutter fixtures. Before relying on it,
+    one read-only run on `demo-v5` to count candidates per level and goal.
+
+- **Advisor B2c: percentile stock filters and market-residual sector proxy (2026-12-09, `feature/advisor`), code plus one read-only run.**
+  Decision D46 (Shahzeb's choices; values team to confirm). Results: **`docs/advisor/advisor-calibration.md` section 9**.
+  - Done (code, commit `de743ed`): `goal_filter` keeps the lowest third / half / two thirds of the scoring universe by `vol_250` (Stability) or
+    `max_drawdown_1y` (Preserve) at conservative / moderate / aggressive (`ADVISOR_FILTER_KEEP_SHARE`; percentile within the scored stocks, the
+    scorecard's formula; `ScoreBook.filter_universe` built once per as_of; the filter needs it and no longer reads the bands). Sector proxy on
+    1-year returns minus the universe's equal-weight return each day, same average linkage at 0.5, cap `ADVISOR_CLUSTER_MAX_SHARE` 0.2 with
+    the threshold raised in `ADVISOR_CLUSTER_CAP_STEP` 0.01 steps until no group is larger (threshold used recorded in `SectorProxy.used_corr`
+    and the scorecard item). Calibration script extended (cut-offs, fallback check, residual correlations, B2's method for comparison, sensitivity).
+  - Ran once: `scripts/advisor_calibration.py --database --no-ic`, ONE read-only query on `evidence.prices`, counts and statistics only, JSON
+    outside the repo, no IC.
+  - Key numbers: 34 / 50 / 67 of 100 pass Stability and Preserve at each level, at 2026-12-08, 2026-10-12 and 2026-06-30. Of the 25
+    debatable, Stability passes 10 / 16 / 19 and Preserve 10 / 17 / 22 at 2026-12-08, and at least 9 per cell on all dates, so no fallback
+    was needed. Proxy at 0.5: 89 / 90 / 94 groups; the largest 5 / 5 / 3 stocks; cap (20) never reached; only 16 / 15 / 11 stocks grouped
+    (cement makers, OGDC-PPL, ATRL-CNERGY, the Nishat companies, and a group of the calmest stocks); banks not grouped. ARI between dates
+    0.60 (2 months) and 0.43 (5 months).
+  - Tests: `test_advisor_filters.py` (13), 6 more in `test_advisor_sector_proxy.py`, updated filter tests. `python -m pytest` in
+    `trader/backend`: **1,222 passed, 7 skipped**; root: **550 passed, 2 skipped** (both run before each commit).
+  - Not done / open: proposals only for the proxy. A lower residual threshold (0.3 groups 44 to 45 stocks), removing the market by beta
+    regression (the calmest-stocks group is probably a leftover market component), or sector tags. The banks have no group, so B3's "one or
+    two per group" binds on few stocks; B3 can add `risk.py`'s pairwise `max_correlation`.
+  - Files touched: `backend/app/advisor/{goals.py, sector_proxy.py, scorecard.py}`, `backend/app/core/config.py`, `backend/.env.example`,
+    `backend/scripts/advisor_calibration.py`, `backend/tests/{test_advisor_filters.py (new), test_advisor_sector_proxy.py,
+    test_advisor_goals_bands.py, test_advisor_scorecard.py, test_advisor_calibration.py, test_config.py}`, `docs/advisor/{advisor-calibration.md,
+    advisor-scorecard.md}`, `docs/decisions.md` (D46), this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt B3 (starter portfolio, `advisor-build-plan.md`), built on `AdvisorData.scorebook`, `rank` (which now applies the
+    percentile filters), `band_label` and the proxy groups. Optionally the team first picks a proxy option from section 9.2 (a settings change
+    for the threshold).
+
+- **Advisor B2b: calibration on real prices (2026-12-09, `feature/advisor`), one read-only run.** Numbers and proposal:
+  **`docs/advisor/advisor-calibration.md`**; decision D45.
+  - Done: `backend/scripts/advisor_calibration.py` (scorecards, filter counts, 4 reference portfolios with last-year and rolling 250-day risk,
+    sector-proxy stability, top 10 per goal, monthly IC for all goals, band proposal by a fixed rule; `--database` / `--csv-dir` / `--synthetic`),
+    `backend/tests/test_advisor_calibration.py` (13, fixtures). Ran once with `--database`: ONE read-only query on `evidence.prices` (100
+    tickers, 7.3 s), counts and aggregates printed only, JSON kept outside the repo.
+  - Key numbers (2026-12-08): 100 of 100 scored, scorebook 0.45 s; median stock `vol_250` 39 %, 1-year drawdown 34 %; Stability filter passes
+    0 / 2 / 11 of 100 (conservative / moderate / aggressive), Preserve 9 / 35 / 87; of the 25 debatable, Stability 0 / 0 / 1 and Preserve 2 / 11 / 24.
+    Last-year portfolio risk: minimum variance (25 debatable, 15 % cap) 21.6 % vol / 18.3 % drawdown, equal weight of all 25.4 / 24.6. Proxy: one
+    group of 62 stocks (sector-like groups only at 2026-06-30; ARI 0.92 over 2 months, 0.22 over 5). IC (109 months, today's KSE-100, survivorship):
+    mean 0.061 to 0.071 by goal, t 2.9 to 3.3; nothing tuned on it.
+  - Changed: default `ADVISOR_RISK_BANDS` (settings only, D45): conservative 12-17.5 / 8-17.5, moderate 17.5-23.5 / 17.5-27.5, aggressive
+    23.5-29 / 27.5-37.5. `tests/test_advisor_goals_bands.py` now pins B2's bands for its logic tests and checks the new defaults.
+  - Not done: the percentile rule for the Stability / Preserve stock filters (proposal only: needs a code change in `goal_filter`); the proxy's
+    single large group (cluster settings unchanged); debatable-stock filter counts not re-measured under the D45 bands.
+  - Tests: `python -m pytest` in `trader/backend`: **1,203 passed, 7 skipped**; root: **550 passed, 2 skipped** (both run before each commit).
+  - Files touched: `backend/scripts/advisor_calibration.py`, `backend/tests/{test_advisor_calibration.py, test_advisor_goals_bands.py}`,
+    `backend/app/core/config.py`, `backend/.env.example`, `docs/advisor/{advisor-calibration.md, advisor-scorecard.md}`, `docs/decisions.md` (D45),
+    this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** (done as B2c, see the entry above) the team decides (a) the percentile filter rule and (b) the proxy method
+    (market-residual clustering, a higher `ADVISOR_CLUSTER_MIN_CORR`, or sector tags); then prompt B3.
+
+- **Advisor B2: scorecard, goals, risk bands (2026-12-09, `feature/advisor`), code only, done with synthetic fixtures.** Method, windows, values
+  and limits: **`docs/advisor/advisor-scorecard.md`**; decision D44.
+  - Done: `app/advisor/scorecard.py` (19 price-only metrics: volatility 20/60/250, downside deviation, drawdown 1y/3y, one-day 95 % VaR/CVaR,
+    20-day median traded value, low-volume share, days at the price limit, days since last trade, 1/3/6/12-month returns, 12-1 momentum, price vs
+    50/200-day averages; the repo's bonus/split rules and dated price-limit schedule; data-quality flags; percentiles within the scoring universe
+    once per as_of; family and overall fit scores with weights renormalised over scored families, missing families in `not_scored`, never zero;
+    `<T>-SCORE-<as_of>` items kept in memory in the `ScoreBook`, cached per as_of by `AdvisorData.scorebook`), `app/advisor/sector_proxy.py`
+    (deterministic average-linkage correlation groups, labelled a proxy), `app/advisor/goals.py` (5 goals, weights as settings, filters; income
+    filter skipped: no dividend record), `app/advisor/riskband.py` (`to_risk_level`: Conservative / Balanced / Growth -> conservative / moderate /
+    aggressive; portfolio bands; `band_label` -> fits / below / above; limits reused from `app/portfolio/risk.py`), `scripts/advisor_ic.py`
+    (monthly Spearman IC with n; synthetic fixture or CSV only, no database option). 8 `ADVISOR_*` settings. No model call, no route, no change to
+    debate or faithfulness code.
+  - Tests (fixtures only): `tests/test_advisor_scorecard.py` (23), `test_advisor_goals_bands.py` (16), `test_advisor_sector_proxy.py` (6),
+    `test_advisor_ic.py` (5). `python -m pytest` in `trader/backend` (`trader\.venv`): **1,190 passed, 7 skipped**; at the root (`venv`):
+    **550 passed, 2 skipped**. Both suites were run before each of the three code commits, on exactly the staged files.
+  - Measured (synthetic, dev laptop): 100-stock scorebook plus ranks for all 5 goals **0.34 s** (800 days per stock) and **0.42 s** (2,479 days,
+    10-year length); 500 re-ranks 0.30 s. IC script on a random fixture: 29 months, n 30, mean IC 0.0048 (expected near 0; shows only that it runs).
+  - Team to confirm: goal weights (balanced = equal over 6 families), the bands (conservative 8-16 / 8-20, moderate 12-22 / 15-30, aggressive
+    18-32 / 25-45, % a year / %), stability cap at the band midpoint, cluster correlation 0.5 and overlap 120 days, low-volume 0.2 x median, stale
+    5 days, gap 10 days, 1 year = 250 trading days, 1 month = 21.
+  - Not done / known: nothing run on `demo-v5` or the database (metrics, filter effect, groups and IC on real prices unmeasured); the stock-level
+    stability and preserve filters compare one stock with a PORTFOLIO band and may exclude many stocks (measure first); scorecard items are not
+    persisted; beta, income, quality, value, Shariah, real sectors not scored (no data).
+  - Files touched: `backend/app/advisor/{__init__.py, data.py, scorecard.py, sector_proxy.py, goals.py, riskband.py}`, `backend/app/core/config.py`,
+    `backend/.env.example`, `backend/scripts/advisor_ic.py`, `backend/tests/{test_config.py, test_advisor_scorecard.py, test_advisor_goals_bands.py,
+    test_advisor_sector_proxy.py, test_advisor_ic.py}`, `docs/advisor/advisor-scorecard.md`, `docs/decisions.md` (D44), this file,
+    `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** (done as B2b, see the entry above) optionally, with the team's agreement, run `build_scorebook` read-only on `demo-v5` (database mode) to see the filters'
+    effect and the groups, and the IC script on a CSV export; then prompt B3 (starter portfolio), built on `AdvisorData.scorebook`, `rank`,
+    `band_label` and the proxy groups.
+
+- **Question gap closed in `/suggest`'s reuse (2026-12-09, `feature/advisor`), done with fakes.** `app/portfolio/debates.py` `DebateSource.stored`:
+  a stored run made with a question (`POST /debate` with `question`; blank counts as none) is never reused, with or without an evidence key, because
+  its context was ranked for that question and a suggestion runs the plain debate. The skip reason says so ("made with a question ... plain debate"),
+  and both reasons appear when runs are skipped for a question and for other evidence. Counter `rejected_question`. No change to debate or faithfulness
+  code. Tests: 3 more in `tests/test_suggest_evidence.py` (same-hash run with a question not reused, one without reused even when older, blank
+  question, rule without an evidence key, both reasons). `trader/backend` **1,140 passed, 7 skipped**; root 550 passed, 2 skipped.
+  Read-only count on the configured debate database: of the 29 stored runs reusable before, **3 were made with a question** (now skipped), 26 without.
+  **Exact next step:** prompt B2 (done, see the entry above).
+
+- **B1 follow-up: `/suggest` debates on the Mizan evidence, reuse only on the same evidence (2026-12-09, `feature/advisor`), done with fakes.**
+  - `get_store_factory` (`app/api/portfolio.py`): with `EVIDENCE_SOURCE=mizan` a new debate started by `/suggest` reads the same Mizan store as
+    `POST /debate` (demo-v5 in database mode); an unloadable store raises `EvidenceStoreError` with the reason. Commit `5578f82`.
+  - Stored-run reuse (`app/portfolio/debates.py`): the key was (ticker, as_of, horizon, level, current templates), with no snapshot or hash. Now, when
+    an `evidence_key` is given (the API always gives one, `get_evidence_key`), the run's `bundle_hash` must equal the hash the debate's own
+    `build_debate_context` computes on the current store. A run made on other evidence, or with no hash, is not reused, and the reason names its snapshot.
+    Identical evidence under a new snapshot name is reused (same bundle_hash). No `evidence_key` (model-free unit tests, `verify.py`) keeps the old rule.
+    Commit `07a894a`.
+  - Tests: `tests/test_suggest_evidence.py` (9: factory, other snapshot not reused, same snapshot reused, identical evidence renamed, no hash,
+    unreadable store, the real pipeline's stamp, `POST /suggest` end to end); the two API fixtures override `get_evidence_key` with None.
+    `trader/backend` **1,137 passed, 7 skipped**; root 550 passed, 2 skipped.
+  - Affected stored runs (read-only count on the configured debate database and demo-v5): 31 runs, all made on `mizan:demo-v3` (29 ok, 2 failed);
+    29 reusable under the old rule, all with a bundle_hash; under demo-v5 **29 have the same evidence, 0 other, 0 uncheckable**, so none is
+    blocked today. Control: one trading day later the hash differs for 29 of 29.
+  - Known: (the question gap is closed, see the entry above.) `/suggest` now loads the store even when only stored runs are used (warm at startup in Mizan mode).
+  - **Exact next step:** prompt B2.
+
+- **Advisor B1, data access and the two universes (2026-12-09, branch `feature/advisor`), done with fakes; one read-only run on the configured data.**
+  Plan: `docs/advisor/advisor-build-plan.md`. Map of who reads what and whether `demo-v5` reaches it: **`docs/advisor/advisor-data-map.md`**.
+  - Done: `app/portfolio/prices_db.py` (`DbPriceFrames` over Mizan's `DbPrices` memory cache; `prices_from_database`), `MarketData.from_database`,
+    `get_market` reads `evidence.prices` in database mode (`EVIDENCE_SOURCE=mizan`, `MIZAN_EVIDENCE_SOURCE=database`, `MIZAN_DATABASE_URL`) for the Mizan
+    snapshot's tickers plus `universe.json`; files stay the default. `app/advisor/data.py`: scoring universe (>= `SCORING_MIN_DAYS` 250 trading days up to
+    as_of), debate universe (`universe.json`, 25), `can_debate`, `evidence_depth` (full_text / titles_only / prices_only, the ticker's own items up to
+    as_of), `lot_size` (always `assumed`: `LOT_SIZE_PSX` = 1, TO CONFIRM), `facts`. Mizan: `DbPrices.has()`. Settings `MIZAN_PRICE_CACHE_TTL_S`,
+    `SCORING_MIN_DAYS`. No change to debate or faithfulness code.
+  - Tests: `tests/test_advisor_data.py` (14), `tests/test_prices_db_market.py` (10, fake database); Mizan `tests/test_prices_db.py` (+1).
+    `python -m pytest` in `trader/backend`: **1,128 passed, 7 skipped**; at the root: **550 passed, 2 skipped**.
+  - Checked once on the configured data (read-only, counts only, nothing printed from `.env`): `demo-v5` 78,413 store items; prices for 100 tickers to
+    2026-12-08 (8.6 s first read, 1.1 s from memory); scoring universe 100, debate 25; of the 25, 10 full_text and 15 titles_only.
+  - Not done / known: (fixed in the follow-up above: `/suggest`'s new debates now read the Mizan store); the scoring candidates are today's KSE-100 (survivorship for an earlier as_of); no freshness check in the scoring
+    universe (B3's stale screen); lot size and fees TO CONFIRM.
+  - Files touched: `backend/app/{portfolio/prices_db.py, portfolio/market.py, api/portfolio.py, core/config.py, advisor/__init__.py, advisor/data.py}`,
+    `backend/.env.example`, `backend/tests/{test_config.py, test_advisor_data.py, test_prices_db_market.py}`, `../mizan/data/evidence_db.py`,
+    `../tests/test_prices_db.py`, `docs/advisor/advisor-data-map.md`, this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt B2 (scorecard, goals, risk bands in `app/advisor/`), built on `AdvisorData.prices` and `universes`. (The store
+    factory point is done, see the follow-up above.)
 - **Bridge maps `corporate_notice` (2026-12-08).** Mizan snapshot `demo-v5` (KSE-100) has 40 items of the Mizan type `corporate_notice` (a results-page
   row with no figures: AGM, book closure); the bridge refused them, so a store built from `demo-v5` failed. Now mapped to `filing`
   (`app/bridge/mizan.py`, 1 test in `tests/test_bridge_mizan.py`). Suite **1,104 passed, 7 skipped** on Windows (the extra skip is the `#!` stand-in).

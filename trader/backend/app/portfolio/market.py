@@ -74,6 +74,19 @@ class MarketData:
                 frames[t] = df
         return cls(frames, reader.name, settings, {i.id for i in reader.items})
 
+    @classmethod
+    def from_database(cls, source, tickers: list[str], settings: Settings, item_ids: set[str] | None = None) -> "MarketData":
+        """Prices of any tickers from evidence.prices (`source` is an `app.portfolio.prices_db.DbPriceFrames`), advisor build plan B1.
+
+        The name records the newest date read ("evidence.prices to 2026-12-08"): the table is append-only (Mizan's updater never changes a stored
+        row), so prices up to that date are reproducible. `item_ids` are the ids of the evidence store the debates read (IND / BASERATE ids are cited
+        only if it holds them)."""
+        frames = source.frames(tickers)
+        if not frames:
+            raise MarketDataError("evidence.prices has no rows for any of the requested tickers")
+        latest = max(f["date"].iloc[-1] for f in frames.values())
+        return cls(frames, f"evidence.prices to {latest.isoformat()}", settings, item_ids)
+
     def has_day(self, d: date) -> bool:
         """Whether any stock has a price on d (else d is not a trading day in this data)."""
         return any((f["date"] == d).any() for f in self.frames.values())

@@ -58,3 +58,6 @@ cd frontend; npm run lint; npm run build; cd ..
 White and near-black neutrals, one blue accent (`--primary`), green and red only for gains and losses (`--gain`,
 `--loss`), Inter, generous spacing, light and dark mode. Like a standard brokerage app, easy for beginners; experience
 level (beginner / intermediate / expert) changes how much the UI explains.
+
+## Advisor feature plan
+Plan for the advisor feature (starter portfolio, Q2 analysis, Q3 portfolio advisor): read trader/docs/advisor/advisor-build-plan.md first, then advisor-plan.md and advisor-plan-v2.md.

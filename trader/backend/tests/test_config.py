@@ -35,7 +35,19 @@ NON_SECRET_DEFAULTS = {"LOCAL_LLM_PROVIDER": "ollama", "CLAUDE_LLM_PROVIDER": "c
                        "SIM_DRAWS": "10000", "SIM_BLOCK_DAYS": "5", "SIM_SEED": "20261114", "HISTORY_LOOKBACK_DAYS": "250",
                        "TARGET_UNLIKELY_SHARE": "0.3", "SUGGEST_STORED_ONLY": "false", "SUGGEST_ACCEPT_OLDER_TEMPLATES": "false",
                        # Mizan bridge (D40)
-                       "EVIDENCE_SOURCE": "faithful", "DEBATE_QUESTION_RANKER": "plain"}
+                       "EVIDENCE_SOURCE": "faithful", "DEBATE_QUESTION_RANKER": "plain", "MIZAN_PRICE_CACHE_TTL_S": "3600",
+                       # advisor data (B1)
+                       "SCORING_MIN_DAYS": "250",
+                       # advisor scorecard (B2)
+                       "ADVISOR_STABILITY_BAND_POINT": "0.5", "ADVISOR_CLUSTER_MIN_CORR": "0.3", "ADVISOR_CLUSTER_MIN_OVERLAP": "120",
+                       "ADVISOR_LOW_VOLUME_FRACTION": "0.2", "ADVISOR_STALE_DAYS": "5", "ADVISOR_GAP_DAYS": "10",
+                       # advisor filters and proxy cap (B2c, D46)
+                       "ADVISOR_CLUSTER_MAX_SHARE": "0.2", "ADVISOR_CLUSTER_CAP_STEP": "0.01",
+                       # advisor starter portfolio (B3a, D47)
+                       "ADVISOR_STARTER_MAX_FEE_SHARE_PCT": "1.0", "ADVISOR_STARTER_MIN_POSITION_PKR": "25000", "ADVISOR_STARTER_MAX_PER_GROUP": "2",
+                       "ADVISOR_STARTER_MIN_JOINT_DAYS": "120", "ADVISOR_STARTER_MAX_COV_CONDITION": "1000000",
+                       "ADVISOR_STARTER_COMPOSITE_MIN": "0.4", "ADVISOR_STARTER_TRANCHES": "3", "ADVISOR_STARTER_TRANCHE_WEEKS": "2",
+                       "ADVISOR_STARTER_TOPUP_MONTHS": "3", "ADVISOR_STARTER_SIM_DRAWS": "2000", "ADVISOR_STARTER_NOT_DEBATED_SHOWN": "10"}
 
 
 def read_example() -> dict[str, str]:

@@ -282,6 +282,11 @@ class DbPrices:
         """Read every given ticker in one query. Returns how many had rows. Raises EvidenceDbError."""
         return len(self._fetch(sorted({t.upper() for t in tickers})))
 
+    def has(self, ticker: str) -> bool:
+        """Whether this ticker's history is in memory and younger than the TTL (so `rows` will not query). No query is made."""
+        entry = self._cache.get(ticker.upper())
+        return entry is not None and self._clock() - entry[0] < self.ttl_s
+
     def rows(self, ticker: str, start: date | None = None, end: date | None = None,
              as_of: date | None = None, default_days: int = 90) -> list[PriceRow]:
         """Like prices.cached_price_rows: same window, as_of cap and errors (CacheMiss, ValueError)."""

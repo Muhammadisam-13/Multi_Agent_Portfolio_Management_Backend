@@ -11,6 +11,7 @@ debate runs are used and a stock without one is NO ACTION with that reason.
 
 import hashlib
 import json
+import time
 from datetime import date
 from typing import Literal
 
@@ -25,19 +26,20 @@ from app.core.config import Settings, get_settings
 from app.data.tickers import load_universe
 from app.db import database_url, make_engine
 from app.eval.outcomes import OutcomeNotReady, resolve, summary
-from app.evidence.reader import SnapshotReader
 from app.faithfulness.report import Level
 from app.llm.backends import settings_for_backend
 from app.llm import get_llm
 from app.llm.base import LLM, LLMUnavailable
 from app.portfolio.builder import build_suggestion
-from app.portfolio.debates import DebateSource
+from app.portfolio.debates import DebateSource, bundle_key
 from app.portfolio.jobs import Job, JobFailed, JobManager, Reporter
-from app.portfolio.market import MarketData
+from app.portfolio.market import MarketData, MarketDataError
+from app.portfolio.prices_db import DbPriceFrames, PriceDbError, prices_from_database
 from app.portfolio.paper import PaperBook, PaperError
 from app.portfolio.risk import params_for, questions_out, score
 from app.portfolio.schemas import NOTICE, SHARIAH_MESSAGE, Holding, PortfolioSuggestion, Profile
 from app.portfolio.tables import PortfolioRepository
+from app.schemas import MACRO
 
 router = APIRouter(tags=["portfolio"])
 SECTORS = sorted({s.sector for s in load_universe().stocks})
@@ -51,12 +53,39 @@ def get_portfolio_repo(request: Request, settings: Settings = Depends(get_settin
     return cache[key]
 
 
-def get_market(request: Request, reader: SnapshotReader = Depends(get_reader), settings: Settings = Depends(get_settings)) -> MarketData:
+def get_market(request: Request, settings: Settings = Depends(get_settings)) -> MarketData:
+    """Prices for /suggest, the paper portfolio and the outcomes. With the database settings (EVIDENCE_SOURCE=mizan, MIZAN_EVIDENCE_SOURCE=database,
+    MIZAN_DATABASE_URL) they come from evidence.prices for every ticker of the Mizan snapshot plus universe.json; otherwise from our own snapshot files.
+    The builder still only proposes universe.json stocks (and held or named ones), and it only ever sees the frames cut at as_of."""
+    if prices_from_database(settings):
+        return _db_market(request, settings)
+    reader = get_reader(request, settings)
     cache = request.app.state.__dict__.setdefault("market_cache", {})
     key = (reader.folder, id(reader))
     if cache.get("key") != key:
         cache.clear()
         cache.update(key=key, market=MarketData.from_reader(reader, load_universe().tickers(), settings))
+    return cache["market"]
+
+
+def _db_market(request: Request, settings: Settings) -> MarketData:
+    """MarketData from evidence.prices, rebuilt when older than MIZAN_PRICE_CACHE_TTL_S (so newly loaded prices show). 503 when unreadable."""
+    from app.api.evidence import _mizan_store
+    store = _mizan_store(request.app, settings)                  # 503 itself when the snapshot cannot be read
+    state = request.app.state.__dict__
+    cache = state.setdefault("db_market_cache", {})
+    key = (settings.mizan_database_url, settings.mizan_snapshot_name, store.snapshot_name)
+    now = time.monotonic()
+    if cache.get("key") != key or now - cache.get("at", 0.0) >= settings.mizan_price_cache_ttl_s:
+        if state.get("db_price_frames_key") != key:
+            state["db_price_frames"] = DbPriceFrames.from_settings(settings)
+            state["db_price_frames_key"] = key
+        tickers = sorted((store.index.tickers() - {MACRO}) | set(load_universe().tickers()))
+        try:
+            market = MarketData.from_database(state["db_price_frames"], tickers, settings, store.index.ids())
+        except (PriceDbError, MarketDataError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        cache.update(key=key, at=now, market=market)
     return cache["market"]
 
 
@@ -92,7 +121,19 @@ def suggest_llm_for(settings: Settings, backend: str | None) -> LLM | None:
 
 
 def get_store_factory(request: Request, settings: Settings = Depends(get_settings)):
-    """Loads the evidence store only when a new debate needs it (in the worker thread). Tests override this."""
+    """Loads the evidence store only when a new debate needs it (in the worker thread). Tests override this.
+    EVIDENCE_SOURCE=mizan: the same Mizan store POST /debate reads (files or the database, D40 / D23), so a new debate in a suggestion sees the configured
+    Mizan snapshot (demo-v5) instead of our own snapshot. A store that cannot be loaded raises EvidenceStoreError with the readable reason."""
+    if settings.evidence_source == "mizan":
+        def mizan_factory():
+            from app.api.evidence import _mizan_store
+            from app.evidence.store import EvidenceStoreError
+            try:
+                return _mizan_store(request.app, settings)
+            except HTTPException as exc:
+                raise EvidenceStoreError(str(exc.detail)) from None
+        return mizan_factory
+
     def factory():
         from app.evidence.store import EvidenceStore
         cache = request.app.state.__dict__.setdefault("suggest_store", {})
@@ -100,6 +141,12 @@ def get_store_factory(request: Request, settings: Settings = Depends(get_setting
             cache["store"] = EvidenceStore.load(settings)
         return cache["store"]
     return factory
+
+
+def get_evidence_key(store_factory=Depends(get_store_factory), settings: Settings = Depends(get_settings)):
+    """What a stored debate run must match to be reused by /suggest: the bundle_hash of the evidence the debate would read now (same store as a new
+    debate). Tests of other rules override this with None (evidence not checked); tests/test_suggest_evidence.py covers the check itself."""
+    return bundle_key(store_factory, settings)
 
 
 def _check_tickers(tickers: list[str]) -> list[str]:
@@ -220,7 +267,7 @@ def suggest_job(profile: Profile, market: MarketData, debates: DebateSource, set
 def post_suggest(body: SuggestIn, market: MarketData = Depends(get_market), repo: PortfolioRepository = Depends(get_portfolio_repo),
                  debate_repo: DebateRepository = Depends(get_repository), llm: LLM | None = Depends(get_suggest_llm),
                  store_factory=Depends(get_store_factory), jobs: JobManager = Depends(get_jobs), settings: Settings = Depends(get_settings),
-                 request: Request = None) -> JobOut:
+                 evidence_key=Depends(get_evidence_key), request: Request = None) -> JobOut:
     if body.backend and request is not None and get_suggest_llm not in request.app.dependency_overrides:
         llm = suggest_llm_for(settings, body.backend)             # the request names its backend (tests override get_suggest_llm instead)
     if body.tickers:
@@ -244,7 +291,8 @@ def post_suggest(body: SuggestIn, market: MarketData = Depends(get_market), repo
                 return JobOut(job=jobs.submit_done(old.suggestion_id), reused="stored")
     key = hashlib.sha256(json.dumps([plain.model_dump(mode="json"), str(as_of), horizon, level, max_debates, tickers, market.name]
                                     + ([body.backend] if body.backend else []), sort_keys=True).encode()).hexdigest()
-    debates = DebateSource(debate_repo, settings, llm, store_factory, off_reason="" if llm is not None else model_off_reason(settings, body.backend))
+    debates = DebateSource(debate_repo, settings, llm, store_factory, off_reason="" if llm is not None else model_off_reason(settings, body.backend),
+                           evidence_key=evidence_key)
     job, reused = jobs.submit_once(suggest_job(profile, market, debates, settings, repo, body), key=key)
     return JobOut(job=job, reused="running" if reused else None)
 

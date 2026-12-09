@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.portfolio import get_market, get_store_factory, get_suggest_llm, model_off_reason
+from app.api.portfolio import get_evidence_key, get_market, get_store_factory, get_suggest_llm, model_off_reason
 from app.core.config import get_settings
 from app.db import make_engine
 from app.eval.outcomes import resolve, summary
@@ -103,6 +103,7 @@ def api(tmp_path):
     m = market(s)
     app.dependency_overrides[get_market] = lambda: m
     app.dependency_overrides[get_store_factory] = lambda: (lambda: object())
+    app.dependency_overrides[get_evidence_key] = lambda: None          # evidence of stored runs not checked here (tests/test_suggest_evidence.py)
     c = TestClient(app)
     c.s, c.m, c.app = s, m, app
     return c

@@ -489,3 +489,289 @@ snapshot manifests were written under the old single entry and were not rebuilt 
 - **Decision:** `POST /debate` and `POST /lookup` take an optional `effort` (`low`, `medium`, `high`). With the Codex CLI it becomes `codex exec -c model_reasoning_effort=<value>` on every call of that debate; Claude and the local model ignore it. `CODEX_REASONING_EFFORT` in `.env` is the default; empty leaves the Codex CLI's own `config.toml`. The effort is part of the recorded model name (`default (effort low)`), so run details show it and the LLM cache keeps efforts apart.
 - **Reason:** a high-effort debate took about 160 s on 6 or 7 calls; the team wants to trade speed against care from the app and report both.
 - **Not checked:** the flag is taken from `codex exec --help` (`-c key=value`, TOML or raw string); the key name `model_reasoning_effort` and which values a given model accepts were not run against a real Codex. Whether lower effort keeps the faithfulness scores is untested (compare on the same questions).
+
+## D44. Advisor scorecard, goals and risk bands: starting values (advisor build plan B2, 2026-12-09; team to confirm)
+- **Decision:** stocks are scored from prices only (risk, liquidity, trend), as percentiles within the scoring universe computed once per as_of; the goal's family weights (`ADVISOR_GOAL_WEIGHTS`, the plans' values; balanced = equal over risk, liquidity, trend, income, quality, value) are renormalised over the scored families and a missing family is listed in `not_scored`, never zero-filled. App risk names map Conservative / Balanced / Growth -> conservative / moderate / aggressive in `to_risk_level` only. Portfolio risk bands (`ADVISOR_RISK_BANDS`, annual %): conservative vol 8-16 / drawdown 8-20, moderate 12-22 / 15-30, aggressive 18-32 / 25-45; stability caps volatility at the band's midpoint (`ADVISOR_STABILITY_BAND_POINT` 0.5). Sector proxy: average-linkage groups at average correlation >= 0.5. Method and every window: `docs/advisor/advisor-scorecard.md`.
+- **Reason:** the plans (advisor-plan.md section 2, advisor-plan-v2.md section 2) give the weights but not the bands, the cluster rule or the data-quality thresholds; B2 needed working values, stored as settings so the team can change them without code.
+- **Not checked:** every value is ours, not a standard. Nothing was run on real prices (B2 was fixtures only): the stock-level stability and preserve filters compare one stock with a portfolio band and may exclude many PSX stocks; measure on `demo-v5` before B3 relies on them. No IC on real data.
+
+## D45. Risk bands calibrated to the reference portfolios' risk range; stock filters stay as they are for now (task B2b, 2026-12-09; team to confirm)
+- **Decision:** the default `ADVISOR_RISK_BANDS` are now conservative 12-17.5 % volatility / 8-17.5 % worst drawdown, moderate 17.5-23.5 / 17.5-27.5,
+  aggressive 23.5-29 / 27.5-37.5 (were 8-16 / 8-20, 12-22 / 15-30, 18-32 / 25-45). Rule: pool the rolling 250-day windows (one every 21 days, 2017 to
+  2026-12-08) of four reference portfolios (equal weight of all 100 scored stocks, equal weight of the 10 most liquid, minimum variance and inverse
+  volatility of the 25 debatable stocks, 15 % cap on the former), take the 5th to 95th percentile as the achievable range, split it into thirds, round to
+  0.5. A settings change only; no code changed. Numbers and method: `docs/advisor/advisor-calibration.md`.
+- **Reason:** a calibration to the market's own risk distribution, not to returns: the B2 conservative band (8-16 %) was below anything an all-stock
+  portfolio reached in the last year (minimum variance 21.6 %), and the B2 values were guesses.
+- **Not changed, on purpose:** (1) the Stability and Preserve stock filters exclude more than half the universe (Stability 89 to 100 % at every level;
+  Preserve 91 to 95 % at conservative). The proposed fix, a percentile rule within the scoring universe (lowest third / half / two thirds by
+  `vol_250` or `max_drawdown_1y`), needs a code change in `goal_filter`, so it is a proposal only; B3 should not rely on those two filters until the
+  team decides. (2) The sector proxy put 62 of 100 stocks in one group at 2026-12-08 (sector-like groups at 2026-06-30); the cluster settings were not
+  changed. (3) No goal weight, threshold or band was changed because of the IC (mean monthly IC 0.06 to 0.07 over 109 months, today's KSE-100 at every
+  date, so survivorship applies).
+- **Not checked:** one read-only run on one data set, in-sample; no model; the debatable-stock filter counts were measured with the B2 bands only.
+
+## D46. Stock filters as a percentile within the scoring universe; sector proxy on market-residual returns with a size cap (task B2c, 2026-12-09; decided by Shahzeb, values team to confirm)
+- **Decision (filters):** the Stability and Preserve stock filters keep the stocks whose `vol_250` (Stability) or `max_drawdown_1y` (Preserve) is in
+  the lowest third / half / two thirds of the scoring universe at as_of, for conservative / moderate / aggressive (setting `ADVISOR_FILTER_KEEP_SHARE`).
+  A stock passes when its percentile within the scored stocks (100 = lowest, the scorecard's formula) is at least 100 x (1 - share). The filters no
+  longer compare one stock with a portfolio band. The bands (D45) still label portfolios.
+- **Decision (proxy):** correlation groups are built from 1-year daily returns minus the scoring universe's equal-weight return that day. The rest
+  of B2's method is unchanged: average linkage, threshold 0.5, 120-day overlap, deterministic, labelled a proxy. New cap: no group above
+  `ADVISOR_CLUSTER_MAX_SHARE` = 0.2 of the scored stocks. If one would be larger, the threshold is raised in `ADVISOR_CLUSTER_CAP_STEP` = 0.01 steps
+  until none is, and the threshold used is recorded.
+- **Reason:** both are calibrated to the universe's own distribution (risk and correlation), never to returns or the IC. On real prices the old
+  filters excluded 89 to 100 % (Stability), and raw correlation put 62 of 100 stocks in one group (D45, `docs/advisor/advisor-calibration.md`).
+  The 0.2 cap sits above the largest name-based family in the list (14 "Bank" names of 100), so it should stop only a market-wide group.
+- **Measured once, read-only (`advisor-calibration.md` section 9):** 34 / 50 / 67 of 100 pass at each level and date. Of the 25 debatable, at least 9
+  pass every goal at every level and date (Stability 10 / 16 / 19 and Preserve 10 / 17 / 22 at 2026-12-08), so no fallback was needed. The proxy
+  has 89 to 94 groups: the largest has 3 to 5 stocks and the cap was never reached. Only 11 to 16 stocks are grouped at 0.5, and the banks are
+  not grouped. The adjusted Rand index between dates is 0.60 over 2 months and 0.43 over 5.
+- **Open (proposals, not implemented):** a lower residual threshold (0.3 groups 44 to 45 stocks, largest 7 to 10), or removing the market by
+  regression on each stock's beta (one group holds the calmest stocks, probably a leftover market component), or real sector tags. Fallback if a
+  future universe leaves fewer than 3 debatable stocks for a filtered goal: widen the share one level for that question, then drop the filter,
+  both shown in the trace.
+- **Follow-up (2026-12-09, Shahzeb, before B3a; settings only):** `ADVISOR_CLUSTER_MIN_CORR` default 0.5 -> **0.3** (proposal 1 of
+  `docs/advisor/advisor-calibration.md` section 9.2). The proxy method (residuals, average linkage, 120-day overlap, 0.2 size cap with 0.01 steps)
+  is unchanged. In the B2c sensitivity table, 0.3 grouped 44 to 45 of 100 stocks with the largest group 7 to 10 (cap not reached); that table is
+  the only measurement at 0.3: no new run was made for this change. Team to confirm.
+
+## D47. Starter portfolio rules as pure code (advisor build plan B3a, 2026-12-09; values team to confirm)
+- **Decision:** `app/advisor/starter.py` builds a starter plan from code only (no model, route or debate run): candidates = scoring universe minus
+  the builder's hard screens (stale, limit, split break, level's liquidity minimum, order size) plus an avoid list and a fee screen, then the goal
+  filter (D46), then `can_debate`; a greedy walk down the goal's fit-score ranking that takes a stock only if its raw daily-return correlation with
+  every pick is known and at most the level's `max_correlation` and its sector-proxy group holds fewer than 2 picks; n = min(max_stocks,
+  floor(investable / minimum position)); minimum-variance weights inside the invested part (inverse volatility when the covariance is unstable),
+  the level's cap and cash reserve from `risk.py`, whole lots with fees, cash shown exactly; beginner tie-break and tranches, top-up tranches;
+  optional debate views swap a down / contested / abstained / low-composite pick for the next candidate; risk vs band, an 80 % bootstrap range and
+  the chance of a loss, and one-level-safer / riskier variants. Rules and ids: `docs/advisor/advisor-starter.md`.
+- **Values chosen (settings `ADVISOR_STARTER_*`, team to confirm):** fee screen 1 % round trip; minimum position PKR 25,000; 2 per proxy group;
+  120 common days for a known correlation or a stable covariance; condition number 1e6; composite 0.4; 3 tranches 2 weeks apart; top-ups shown for
+  3 months; 2,000 bootstrap draws; horizon days 125 / 250 / 250.
+- **Careful choices (team to confirm):** the minimum position is a PKR floor because the fee schedule (D38) has no fixed per-order charge, so the
+  "fees exceed a share of the value" rule sets no size and is used as a per-stock screen instead; unknown correlation counts as too high; caps are
+  never relaxed for small amounts (a small amount keeps most of its cash); a missing composite counts as below the threshold; `hold` / `flat`
+  debates pass; ties for the beginner tie-break are equal at 0.1 points; horizons beyond one year simulate one year (the history used) and say so;
+  the hard "stale" screen is "no price on as_of" (the builder's), stricter than the scorecard's 5-day flag.
+- **Also:** the minimum-variance and inverse-volatility code moved from `scripts/advisor_calibration.py` to `app/advisor/weights.py` (unchanged;
+  the script imports it).
+- **Not checked:** synthetic prices only (47 tests); no run on `demo-v5` or the database; nothing about how many candidates survive the screens on
+  real data, especially at conservative (100-million-PKR liquidity minimum).
+
+## D48. Starter portfolio after the real-price check (B3a2 follow-up, 2026-12-09; decided by Shahzeb, values team to confirm)
+Shahzeb decided this on the proposals in `docs/advisor/advisor-starter-real.md` section 5. The results after the change are in section 7 of the same
+file.
+- **P1, minimum position after weighting.**
+  - After the weights are set, a pick whose budget is under `ADVISOR_STARTER_MIN_POSITION_PKR` is dropped. If the level's cap of the amount is
+    smaller than that, the cap is the floor, so a pick at its cap is never dropped.
+  - The plan names the cause (for example "minimum variance gave it no weight"), takes the next candidate and recomputes the weights (trace
+    rule `R4_MIN_POSITION`).
+- **P2, weighting by level.** The decision: aggressive uses inverse volatility, and conservative and moderate keep minimum variance. A test on a
+  realistic synthetic fixture checks that planned volatility is ordered conservative <= moderate <= aggressive; if it could not pass, the
+  weighting falls back to a blend of minimum variance and capped score-tilted near-equal weights, at 100 / 50 / 0 % minimum variance by level.
+  - P2 passed that test until P3 gave conservative 8 stocks. With 8 x the 10 % cap, the conservative plan is equal weights and came out riskier
+    than moderate.
+  - In a sweep (5 seeds x 4 amounts x 3 goals), P2 alone ordered 44 of 60 cases and the blend 56 of 60. The blend's 4 misses are gaps of at most
+    0.03 points.
+  - **So the blend is the default:** `ADVISOR_STARTER_WEIGHTS` = blend at every level, `ADVISOR_STARTER_MV_SHARE` = 1.0 / 0.5 / 0.0.
+  - "Score-tilted" means weights in proportion to each pick's goal fit score, capped. A fit score is not a return forecast.
+  - The setting can restore P2 alone (`min_variance` / `inverse_vol` per level).
+  - The test's grid (seeds 7, 23, 99 x 4 amounts, balanced) was fixed before the blend was tried. Its one miss (seed 23, PKR 5m: moderate 15.10
+    vs aggressive 15.08) is a strict xfail with that reason.
+- **P3, conservative stock count and uninvested cash.**
+  - `ADVISOR_STARTER_MAX_STOCKS` = {conservative: 8} overrides `risk.py`'s 5 for the starter only. `risk.py` and the 10 % cap are unchanged.
+  - When the caps and the minimum position leave cash uninvested beyond the reserve, the plan's first note gives the amount, its share of the
+    amount and the reason. The same is in `cash.unallocated_pct` and `cash.unallocated_note`.
+- **P4, investigation only.** The breaks of POL, AKBL, BAFL and NBP were printed and matched against the `demo-v5` items. The items do not show
+  that the breaks are dividends (AKBL and NBP are before the snapshot's window), so no fix is proposed and the screen is unchanged.
+- **P5.** `AdvisorData` keeps one `AsOfView` per as_of, so indicators and breaks are computed once per ticker.
+- **P6, band swap.** For the goals stability and preserve, a plan above its band is replaced by the plan one level safer, if that plan **fits
+  the requested level's band**.
+  - The swap is shown in `band_swap`, in the first note and in the trace (`R7_BAND_SWAP`), and the variants move with the plan shown.
+  - Otherwise the plan keeps its "above" label, and the trace says what was tried.
+  - Interpretation chosen here: "fits" is judged against the requested band, not the safer level's own band.
+- **P7.** Kept as is.
+- **Measured once, read-only, on 2026-12-08 (`advisor-starter-real.md` section 7):**
+  - Volatility is ordered by level at every amount: 15.85 / 24.02 / 24.88 % at PKR 1m. Moderate is now 0.52 points **above** its band.
+  - P2 alone on the same data was also ordered, at 15.85 / 22.04 / 24.54 %, with all three plans fitting; its moderate plan had only 6 picks.
+    **Open:** blend or P2 alone.
+  - No pick is under the minimum position.
+  - The stability plan is still above its band. The conservative plan has 2 picks and is below the band, so no swap was made.
+  - Time per plan with variants: 0.13 to 0.88 s after the first call; **10.38 s for the first call at an as_of** (indicators). The 3 s target
+    is not met for that first call.
+- **Not checked:** other dates, debate views, the band swap on real prices, the cause of the breaks.
+
+## D49. Starter portfolio: P2 by default, the band retry at every level, the warm-up, and the route with debates and a checked explanation (advisor build plan B3b, 2026-12-09; step 0 confirmed by Shahzeb, values team to confirm)
+Step 0 was decided by Shahzeb in the B3b prompt. The route, debate and explanation rules are the prompt's; the interpretations made while building
+are marked **interpretation, team to confirm**. API: `docs/advisor/advisor-starter-api.md`.
+- **P2 is the default weighting again.** `ADVISOR_STARTER_WEIGHTS` = minimum variance at conservative and moderate, inverse volatility at aggressive.
+  The blend of D48 stays an option (`blend` per level, with `ADVISOR_STARTER_MV_SHARE`). Reason: on real prices (`advisor-starter-real.md`
+  7.2) P2 kept the levels ordered and all three plans fitted their bands, while the blend put moderate 0.52 points above its band.
+  - The ordering test is kept and now runs both methods on its fixed grid (seeds 7, 23, 99 x 4 amounts, balanced). The known failures are strict
+    xfails with their reason: P2 at seed 99 and PKR 500k / 1m / 5m (conservative above moderate), the blend at seed 23 and PKR 5m. The test reads
+    the plan before the retry below, because the retry changes the volatility on purpose.
+- **"Above its band" at every level and for every goal.** A plan above its band is built once more with the same picks scaled down to aim at
+  `ADVISOR_STARTER_VOL_RETRY_SHARE` = 95 % of the band's upper edges. Volatility scales exactly; the drawdown scale is found by bisection on the
+  plan's own daily path, so compounding is included. The rest is held in cash and shown: the first note after the uninvested-cash note,
+  `cash.held_for_volatility_pkr`, `vol_retry` and the trace rule `R7_VOL_RETRY`.
+  - **Interpretation, team to confirm:** "retry with a tighter volatility target" was read as "the same picks, smaller weights, more cash". It was
+    not read as a new pick search.
+  - The retry is not used when a scaled position would fall under the minimum position. It is also not used if the scaled plan is still above
+    its band. Either way the plan gets `recommended = False`, a plain first note ("Not recommended: this ... plan ... is above its risk band ...
+    It is riskier than the level you chose; ...") and the trace rule `R7_NOT_RECOMMENDED`.
+  - The safer variant is then promoted (`band_swap`, D48 P6, now for every goal) when it is recommended and fits **the band the user asked for**.
+    Otherwise the plan stays "above" and not recommended, and the trace says what was tried.
+  - The retry can be turned off (`ADVISOR_STARTER_VOL_RETRY`). On the realistic synthetic fixture (seed 7, PKR 1m), the conservative and moderate
+    plans of all five goals were above (by drawdown) and all fit after the retry. Example: preserve at moderate went from 14.73 % volatility and
+    36.15 % drawdown to 10.01 % and 26.12 %. **Not run on real prices.**
+- **Warm-up at startup.** In a background thread, the trader API computes the newest as_of's scorebook and the indicators of every scored
+  stock (`AdvisorData.warm`). It can be turned off with `ADVISOR_WARM_ON_START`.
+  - A failure is logged and recorded in `GET /advise/status`. The API starts anyway; the first request then does the work itself.
+  - `POST /advise/starter` waits for a running warm-up for at most `ADVISOR_WARM_WAIT_S` = 120 s.
+  - Measured on synthetic prices of the real shape (100 stocks x 2,479 days, dev laptop, `advisor_starter_check.py --synthetic 100 --days 2479
+    [--warm]`): the first plan with variants took **2.86 s without the warm-up**. The warm-up took 3.11 s, and **the first plan after it took
+    0.15 s**; the others took 0.12 to 0.58 s. **Not measured on real prices**: no database read was allowed in this task. D48 measured the cold
+    first call there at 10.38 s.
+- **Route.** `POST /advise/starter` builds the plan from code with no debate views and answers at once with it and a job id.
+  `GET /advise/jobs/{id}` gives the status, the stage and the advice. The job runs on the advisor's own worker (one job at a time, apart from
+  `/suggest`'s). The same request while one is running gets the running job (`reused: running`). Jobs and advice live in memory.
+- **Debates.**
+  - Stored runs come first, with `/suggest`'s reuse rule: the same as_of, horizon and level, the same `bundle_hash` for the current evidence,
+    no question, and current templates.
+  - Then at most `ADVISOR_STARTER_MAX_NEW_DEBATES` = 3 new debates, at `ADVISOR_STARTER_DEBATE_LEVEL` = L1, over
+    `ADVISOR_STARTER_DEBATE_HORIZON_DAYS` = 5.
+  - **Interpretation:** 5 is the longest horizon a debate supports. `debate_note` says that a debate checks the evidence now, not the user's
+    horizon.
+  - Then `build_starter` runs again with the views. A stock that goes down, is contested, abstains or has a composite under 0.4 is swapped for the
+    next candidate (rule 6, unchanged).
+  - **Interpretation:** a replacement that entered the plan is debated in the next round, under the same cap.
+  - The advice lists every debate (stored / new / none, with the run id or the reason there is none), the debated picks, the picks not yet
+    debated with their reason, and every swap with its reason. It also lists, in `left_plan`, **every pick of the code plan that left the final
+    plan without a swap**. That list was added in this task: after a swap the weights change, so the minimum-position rule can choose other
+    stocks.
+  - A model that stops (quota, for example) fails the job, but the advice built so far is kept and returned.
+- **Explanation.** One model call (`ADVISOR_EXPLAIN_MAX_WORDS` = 120) on a fact sheet built from the plan.
+  - Code checks the reply: no banned wording; no id, date or number that is not on the sheet; a number may be a sheet number rounded to the
+    reply's own precision; at most 1.25 x the word limit. A failed call or a failed check falls back to a template built from the plan, which
+    passes the same check (tested for every kind of plan). `explanation_source` says `model` or `template`, and `explanation_detail` says why.
+  - **Interpretation:** with `LLM_PROVIDER=fake` no explanation call is made and the template is used.
+- **Not checked:** any of this on real prices or a real model; the retry and the promotion on real prices; the warm-up time on real data.
+
+## D50. Q2 Analysis as an advisor: the rules-table options as code, then the route with L2 debates and a checked explanation (advisor build plan B4, 2026-12-09; choices made in auto mode, team to confirm)
+Built in two parts, like B3: **B4a** pure code (`backend/app/advisor/stock.py`, `stock_schemas.py`) and **B4b** the route, debates, explanation and
+fixtures (`stock_service.py`, `stock_explain.py`, `app/api/advisor.py`). Doc: `docs/advisor/advisor-stock.md`. Shahzeb was not watching; where the
+plan left a choice open, the most careful option was taken. Each one below is marked **choice** and is for the team to confirm.
+- **The row of the rules table** (advisor-plan section 4) from the stock's debate view:
+  - `down_confident`: final direction down, not abstained, not contested, composite >= `ADVISOR_STOCK_COMPOSITE_MIN` (0.4) and confidence >=
+    `SELL_CONFIDENCE_MIN` (0.6). `up_confident`: the same with up and `BUY_CONFIDENCE_MIN` (0.6). **Choice:** "confident" reuses `/suggest`'s
+    two existing thresholds instead of a new number.
+  - `weak`: everything else, including a hold, a low confidence and no debate at all.
+- **Options per row:** down_confident -> exit and split / sell half and move / keep with an ATR stop; weak -> keep / trim to the cap / move a
+  small part; up_confident -> keep / add up to the cap.
+  - **Choice:** in the up row a stock above its weight cap also gets "trim to the cap" (an over-cap position breaks the level's limit).
+  - **Choice:** if no option of the row can be made (for example a "down" on a stock that is not held), "keep" (no trade) is added.
+- **A full sale** needs a confident, faithful "down" or a rule breach (`full_sale_allowed`, tested for 7 weak / up views). **Choice:** the only
+  rule breach that allows a full sale is liquidity: the stock's 20-day median traded value is below the level's minimum (it would fail the level's
+  screen). It adds "sell all: it breaks a rule" to the weak and up rows. Being over the weight cap is not a full-sale breach: trimming fixes it.
+- **Candidates**, in the prompt's order: scoring universe -> the starter's hard screens (R1_*) -> the goal's filter -> not held and not the stock
+  itself -> correlation with every holding at most the level's limit (unknown counts as too high) -> the top `ADVISOR_STOCK_CANDIDATES` (5) by fit
+  score -> debatable only. **Choice:** the order is kept literally, so a top-5 stock that cannot be debated is listed ("never a destination") and
+  is not replaced. With 25 of 100 KSE-100 stocks debatable this can leave few destinations on real data. `ADVISOR_STOCK_DEBATABLE_FIRST=true`
+  filters debatable stocks before the top 5 (not the default; for the team to decide).
+  - **Choice:** the risk band is applied to each option's whole portfolio, not to single candidates (one stock's volatility is far above any
+    portfolio band: the median stock was 39 % in B2b).
+  - A candidate is offered only if its debate is not down, not contested, not abstained and its composite is >= 0.4. At most
+    `ADVISOR_STOCK_DESTINATIONS` (2) are offered. **Choice:** when a candidate fails, the next of the top 5 is debated in the next round (under
+    the same cap), as the starter's replacements are.
+- **Debates.** The stock first, then the candidates, all at `ADVISOR_STOCK_DEBATE_LEVEL` = **L2** (the prompt's level; candidates too, because
+  they are destinations of a trade) over `ADVISOR_STOCK_DEBATE_HORIZON_DAYS` = 5. Stored runs first with `/suggest`'s reuse rule (same evidence by
+  `bundle_hash`, no question, same level and horizon, current templates). At most `ADVISOR_STOCK_MAX_NEW_DEBATES` = 3 new debates per question,
+  **the stock included (choice)**. The debate round loop is now one function shared with the starter (`debate_rounds`).
+- **Sizes.**
+  - **Choice:** a sell-and-move option invests only the money from the sale; existing cash is never spent by it, so cash never falls.
+  - New cash is used only by "add to the cap", which keeps the level's cash reserve and the order-size limit.
+  - Each destination is capped at the weight cap of equity and at `LIQUIDITY_MAX_SHARE` of its 20-day median traded value.
+  - Proportions between two destinations: minimum variance on their joint returns (the starter's `_min_variance`, with its inverse-volatility
+    fallback).
+  - "Sell half": half the lots, rounded down.
+  - "Move a small part": `ADVISOR_STOCK_MOVE_SHARE` = **10 %** of the position (**choice:** the smallest move in the plan's 10-20 % range,
+    because on a weak debate the smaller change does less harm), into the offered destination least correlated with the holdings.
+  - The stop is close - the level's `stop_atr_mult` x ATR(14) (risk.py).
+  - Whole lots with the fees of `fees.py`, cash exact in paisa.
+- **Band retry (D49's rule, for options).** An option that buys and lands above the band is retried once with its buys scaled down in 5 %
+  steps, taking the largest scale that aims at 95 % of the band's upper edges and still buys one lot of each destination. The rest stays in cash.
+  **Choice:** a grid, not D49's bisection, because adding a low-correlated stock can lower volatility, so risk need not fall steadily as the
+  size falls. Still above: the option is shown greyed and is never recommended.
+- **Recommendation (do no harm):** among options that are available, not waiting for a debate and not above the band, prefer the one that leaves no
+  weight-cap breach on the stock, then the highest goal fit of the stock part (value-weighted fit score; a fit score is not a forecast), then the
+  smallest turnover. **Choice:** when every option is above the band, nothing is recommended, and the reason names the option with the lowest risk,
+  "shown for comparison, not as advice".
+- **Outcomes** of each option: the block bootstrap of the whole portfolio after the trades, as a share of equity before them. It includes today's
+  fees and the selling fees of every holding at the end, so options compare like with like. Capital-gains tax is not included.
+- **Advice counterfactual:** the options are rebuilt (no model) with the stock's debate removed and with its direction flipped (confidence,
+  composite and flags kept; a hold has no opposite). `changed` per case and `depends_on_debate` are stored in the advice.
+- **Holdings:** each holding is valued at its last close on or before as_of (date shown; an older one is flagged stale). **Choice:** a holding with
+  no price at all is a 422, because its weight would be wrong.
+- **Route.** `POST /advise/stock` answers from code at once, with a job on the advisor's worker (`GET /advise/jobs/{id}` serves both kinds).
+  Every reply's advice now carries `kind` (`starter` / `stock`). The starter's advice gained this one field and nothing else.
+- **Explanation:** the starter's method, with the model-call-and-check core now shared (`explain_lines`). The fact sheet is new, the code check is
+  unchanged, and the template passes the same check (tested on 5 kinds of advice).
+- **Seconds per stage** are in `timings_s` (position, candidates, options, counterfactual, code, debates and rebuild, the final build's stages,
+  explanation) and logged on the `uvicorn.error` logger.
+- **Not checked:** anything on real prices, the database or a real model; the L2 debate's cost and time on a real model; how often the literal
+  candidate order leaves no destination on `demo-v5`.
+
+## D51. Q2 candidates: debatable stocks first by default (advisor build plan B5 step 0, 2026-12-09; asked by Shahzeb)
+`ADVISOR_STOCK_DEBATABLE_FIRST` is now **true** by default (D50 had false, the prompt's literal order). Candidates for `POST /advise/stock` are
+filtered to debatable stocks (`app/data/universe.json`) **before** the top `ADVISOR_STOCK_CANDIDATES` (5) are taken.
+- **Why:** only 25 of the 100 scored KSE-100 stocks can be debated, and on `demo-v5` the top-ranked stocks are mostly not debatable. In the
+  literal order a top-5 stock that cannot be debated takes a place and is never a destination, so the order can leave no candidate at all, and
+  every "move" or "split" option then has nowhere to go. Filtering first keeps up to 5 stocks that can actually be checked and offered.
+- Nothing else changes: the screens, the goal filter, the correlation check, the destination rule and the debate cap are the same.
+  `ADVISOR_STOCK_DEBATABLE_FIRST=false` restores the literal order. Non-debatable stocks removed this way are counted in the trace
+  (`Q2_CAND_DEBATABLE`).
+- Tests: `test_debatable_first_is_the_default_and_false_restores_the_literal_order` pins the default and checks both orders (synthetic prices).
+  Not measured on `demo-v5` (no real-data run in this task).
+
+## D52. Q3, the portfolio advisor: `POST /advise/portfolio` (advisor build plan B5, 2026-12-09; choices made in auto mode, team to confirm)
+B5 was built in two parts: **B5a** pure code (`backend/app/advisor/portfolio.py`, `build_portfolio`) and **B5b** the route, the debates, the
+explanation and the Flutter fixtures (`portfolio_service.py`, `portfolio_explain.py`, `app/api/advisor.py`). Rules, route and fields:
+`docs/advisor/advisor-portfolio.md`. Everything reuses B3 / B4 pieces: the starter's screens, minimum variance and fit-tilted weights
+(`_Planner`), Q2's lots, fees, destination caps, debate rows and band retry (`stock._Advisor`, `row_of`, `RETRY_STEPS`), the shared debate
+rounds (`debate_rounds`) and stored-run reuse rule, the checked explanation (`explain_lines`) and the job pattern.
+Where the plans left a choice open, the most careful option was taken. **Each choice below is for the team to confirm.**
+- **Turnover** = the value of every buy and every sale together, as a share of equity before the trades, at most `ADVISOR_PORTFOLIO_TURNOVER_MAX`
+  (0.30). Investing new cash counts too, so a large new-cash top-up is invested over more than one review. Rule fixes come first (scaled down,
+  with the breach left named, when they alone exceed the limit), then debate sales, goal moves, then buys. *Why:* the limit bounds what one
+  review can change; not counting new cash would let one review move most of a small portfolio.
+- **Holdings are never debated anew to review them.** Only their stored runs are read (the reuse rule: same `bundle_hash`, no question, current
+  templates, L2, 5 days). *Why:* the number of model calls must not grow with the number of holdings (20 or 50 holdings would otherwise mean 20 or
+  50 debates), and a debate sale needs a confident faithful 'down', which a missing run cannot give. A holding without a run keeps the `weak` row
+  and is never sold on a debate. A holding that a candidate would **buy more of** is a buy like any other and is debated as a trade, under K.
+- **K** counts new debates only (stored runs are free): `ADVISOR_PORTFOLIO_K_INTERACTIVE` 3, `ADVISOR_PORTFOLIO_K_DEEP` 8 (request field
+  `review`: `interactive` / `deep`). Trades are debated largest first. "Check these too" (`POST /advise/portfolio/{job_id}/check`) is a new job on
+  the finished review with the deep cap; runs already made are found again through the store.
+- **Debates** at `ADVISOR_PORTFOLIO_DEBATE_LEVEL` L2 over `_HORIZON_DAYS` 5 (as Q2), passing at `ADVISOR_PORTFOLIO_COMPOSITE_MIN` 0.4.
+- **Three candidates:** *minimal* = rule fixes only (liquidity breach sold in full, trims to the weight cap and the pair cap, a uniform trim when
+  above the band); *balanced* = also half of a confident 'down' sold, spare cash to up to 2 new stocks in minimum-variance proportions;
+  *goal-focused* = a confident 'down' sold in full, 10 % (`ADVISOR_STOCK_MOVE_SHARE`) moved out of holdings that fail the goal's filter, spare
+  cash to up to 3 new stocks in fit-tilted proportions (`ADVISOR_PORTFOLIO_NEW_STOCKS`).
+- **Destinations:** new stocks (scoring universe, screens, goal filter, debatable, not held, correlation with every remaining holding at most the
+  level's limit, top `ADVISOR_PORTFOLIO_CANDIDATES` 5 by fit) while the level's `max_stocks` leaves room; otherwise buys add to holdings that are
+  debatable, pass the goal filter and are under the cap. A stock that cannot be debated is never bought or added to (tested at every level and goal).
+- **Pairwise cap is the main guard:** two holdings with correlation above the level's `max_correlation` and together above `pair_max_weight`
+  are trimmed in proportion. The sector proxy (a correlation group) is shown, labelled "proxy", and **no trade is made on it**.
+- **Above the band:** the uniform trim aims at `ADVISOR_STARTER_VOL_RETRY_SHARE` (95 %) of the band's edges; if that does not fit the turnover
+  limit no such trim is made and the candidate stays above (not recommended). Buys that push a candidate above the band are retried once,
+  scaled down (D49's steps).
+- **Flags** needing attention: over the cap, illiquid, correlated pair over the pair cap, risk share above `ADVISOR_PORTFOLIO_RISK_SHARE_MULT`
+  (2.0) x the weight cap, fails the goal filter, not scored, stale price, stored debate down. Shown but not needing attention: not debatable,
+  proxy group over the sector cap.
+- **Outcomes:** one block-bootstrap column for the whole portfolio at constant mix (the stock part at today's weights each day), fees included.
+  *Why:* a per-stock bootstrap with 50 holdings needs about 200 MB per call.
+- **Recommendation (do no harm):** among candidates not above the band and with measurable risk: fewest rule breaches left, then the highest goal
+  fit, then the smallest turnover; none when every one is above. Trades waiting for a debate are left out of every candidate.
+- **Intake:** a missing risk level, goal, horizon, or holdings-and-cash returns 200 with `needs_intake` and the questions; no job, no model call.
+  A holding with no price at all is a 422; a stale one is flagged and never traded.
+- **Not checked:** anything on real prices, the database or a real model (no real-data run in this task); the time of K L2 debates on a real
+  model; how many destinations `demo-v5` leaves.

@@ -140,6 +140,7 @@ class Settings(BaseSettings):
     mizan_snapshot_name: str = ""                        # Mizan snapshot in that folder; empty = the newest one
     mizan_evidence_source: str = "files"                 # files or database (D23): where the Mizan snapshot is read from, as in the Mizan API
     mizan_database_url: str = ""                         # Postgres URL for mizan_evidence_source=database (the reader URL is enough)
+    mizan_price_cache_ttl_s: float = Field(3600.0, gt=0)  # seconds evidence.prices histories stay in memory (as MIZAN_PRICE_CACHE_TTL_S in the Mizan API)
     debate_question_ranker: Literal["plain", "mizan_normalized"] = "plain"   # how a debate question ranks qualitative items: our plain BM25 or Mizan's stemmed BM25 (D15 there)
 
     @field_validator("mizan_root", mode="before")
@@ -196,6 +197,168 @@ class Settings(BaseSettings):
     target_unlikely_share: float = Field(0.3, ge=0, le=1)    # a target reached (before the stop) in fewer past windows than this is "unlikely historically"
     suggest_stored_only: bool = False                        # true: /suggest never calls a model; only stored debate runs are used
     suggest_accept_older_templates: bool = False             # true: a stored run made with OLDER prompt templates may be used (the pick says so)
+
+    # --- advisor data (B1, docs/advisor/advisor-data-map.md); defaults to confirm ---
+    scoring_min_days: int = Field(250, ge=1)                 # a ticker is in the SCORING universe with at least this many trading days of prices up to as_of
+
+    # --- advisor scorecard, goals and risk bands (B2, docs/advisor/advisor-scorecard.md); every value is a starting value, TEAM TO CONFIRM ---
+    # Goal -> family weights (advisor-plan.md section 2, advisor-plan-v2.md). Families with no data are left out and the rest renormalised.
+    advisor_goal_weights: dict[str, dict[str, float]] = Field(default_factory=lambda: {
+        "preserve": {"risk": 40, "liquidity": 20, "quality": 20, "income": 20},
+        "income": {"income": 40, "quality": 25, "risk": 20, "liquidity": 15},
+        "growth": {"trend": 30, "quality": 30, "value": 15, "risk": 15, "liquidity": 10},
+        "stability": {"risk": 50, "liquidity": 25, "trend": 25},
+        "balanced": {"risk": 1, "liquidity": 1, "trend": 1, "income": 1, "quality": 1, "value": 1},
+    })
+    # Risk band of a PORTFOLIO per level, annual % (volatility from daily returns x sqrt(250); worst drawdown over the last year).
+    # Calibrated 2026-12-09 (D45, docs/advisor/advisor-calibration.md): the 5th to 95th percentile of the rolling 250-day volatility and drawdown
+    # of four reference portfolios on evidence.prices to 2026-12-08, split into thirds (risk only, never returns). B2's values were 8-16 / 8-20,
+    # 12-22 / 15-30, 18-32 / 25-45. Still team to confirm.
+    advisor_risk_bands: dict[str, dict[str, float]] = Field(default_factory=lambda: {
+        "conservative": {"vol_low": 12.0, "vol_high": 17.5, "drawdown_low": 8.0, "drawdown_high": 17.5},
+        "moderate": {"vol_low": 17.5, "vol_high": 23.5, "drawdown_low": 17.5, "drawdown_high": 27.5},
+        "aggressive": {"vol_low": 23.5, "vol_high": 29.0, "drawdown_low": 27.5, "drawdown_high": 37.5},
+    })
+    advisor_stability_band_point: float = Field(0.5, ge=0, le=1)   # goal stability narrows the PORTFOLIO band: volatility cap at vol_low + this x (vol_high - vol_low)
+    # Stock filters of the goals stability (vol_250) and preserve (max_drawdown_1y), D46: the share of the scoring universe at as_of each level
+    # keeps (the stocks with the lowest values). Calibrated to the universe's own distribution, not to a portfolio band; team to confirm.
+    advisor_filter_keep_share: dict[str, dict[str, float]] = Field(default_factory=lambda: {
+        "stability": {"conservative": 1 / 3, "moderate": 1 / 2, "aggressive": 2 / 3},
+        "preserve": {"conservative": 1 / 3, "moderate": 1 / 2, "aggressive": 2 / 3},
+    })
+    # Sector proxy (D46): correlation of 1-year daily returns after removing the market's move (the equal-weight return of the scoring universe).
+    advisor_cluster_min_corr: float = Field(0.3, ge=-1, le=1)      # sector proxy: groups merge while their average residual correlation is >= this (0.5 until D46 follow-up, 2026-12-09)
+    advisor_cluster_max_share: float = Field(0.2, gt=0, le=1)      # no proxy group may hold more than this share of the scored stocks
+    advisor_cluster_cap_step: float = Field(0.01, gt=0, le=0.5)    # if a group would be larger, the threshold is raised in these steps until none is
+    advisor_cluster_min_overlap: int = Field(120, ge=2)            # fewer common return days than this: the pair counts as uncorrelated
+    advisor_low_volume_fraction: float = Field(0.2, gt=0, le=1)    # a low-volume day: volume below this share of the 250-day median volume
+    advisor_stale_days: int = Field(5, ge=0)                       # stale price: the last trade is more than this many calendar days before as_of
+    advisor_gap_days: int = Field(10, ge=1)                        # a gap: two consecutive price rows more than this many calendar days apart
+
+    # --- advisor starter portfolio (B3a, docs/advisor/advisor-starter.md, D47); every value is a starting value, TEAM TO CONFIRM ---
+    advisor_starter_max_fee_share_pct: float = Field(1.0, gt=0, le=100)   # a stock whose round-trip fees exceed this % of the position's value is too costly
+    advisor_starter_min_position_pkr: float = Field(25_000, gt=0)          # smallest sensible position (the fee schedule has no fixed per-order part)
+    advisor_starter_max_per_group: int = Field(2, ge=1)                    # most picks from one sector-proxy group (a proxy, not a sector)
+    advisor_starter_min_joint_days: int = Field(120, ge=20)                # fewer common return days: correlation unknown (skip), covariance unstable
+    advisor_starter_max_cov_condition: float = Field(1e6, gt=1)            # covariance condition number above this: unstable, inverse volatility instead
+    advisor_starter_composite_min: float = Field(0.4, ge=0, le=1)          # a pick whose debate composite is below this is swapped for the next candidate
+    advisor_starter_tranches: int = Field(3, ge=2, le=3)                   # beginners: buy in this many tranches (a suggestion, not executed)
+    advisor_starter_tranche_weeks: int = Field(2, ge=1)                    # weeks between two tranches
+    advisor_starter_topup_months: int = Field(3, ge=0, le=12)              # a monthly top-up is shown as this many extra monthly tranches
+    advisor_starter_sim_draws: int = Field(2000, ge=100)                   # bootstrap draws (memory grows with draws x days x stocks)
+    advisor_starter_not_debated_shown: int = Field(10, ge=0)               # how many "scored by code, not debated" stocks are listed
+    # Trading days simulated per horizon; at most the history used (HISTORY_LOOKBACK_DAYS), so 1-3 years and 3+ years simulate one year and say so.
+    advisor_starter_horizon_days: dict[str, int] = Field(default_factory=lambda: {"under_1y": 125, "1_3y": 250, "3y_plus": 250})
+    # Weighting method per risk level: blend, min_variance or inverse_vol, each capped at the level's max_weight. D49 (Shahzeb, 2026-12-09): P2 is
+    # the default again: minimum variance at conservative and moderate, inverse volatility at aggressive. On real prices (2026-12-08) P2 kept the
+    # levels ordered and all three plans in their bands, while D48's blend put moderate 0.52 points above its band. The blend stays an option
+    # (set a level to "blend"; ADVISOR_STARTER_MV_SHARE is its share of minimum variance, 100 / 50 / 0 %).
+    advisor_starter_weights: dict[str, str] = Field(default_factory=lambda: {"conservative": "min_variance", "moderate": "min_variance",
+                                                                             "aggressive": "inverse_vol"})
+    advisor_starter_mv_share: dict[str, float] = Field(default_factory=lambda: {"conservative": 1.0, "moderate": 0.5, "aggressive": 0.0})
+    # Starter-only override of app/portfolio/risk.py's max_stocks per level (D48 P3): conservative 8, so 8 x its 10 % cap can fill the 80 %
+    # investable part; levels not listed keep risk.py's value. The per-stock caps are unchanged.
+    advisor_starter_max_stocks: dict[str, int] = Field(default_factory=lambda: {"conservative": 8})
+    # D49: a plan above its risk band is retried once with the same picks, weights scaled so it aims at this share of the band's upper edges
+    # (volatility and worst drawdown); the rest stays in cash. False: no retry (the plan is marked not recommended at once). Team to confirm.
+    advisor_starter_vol_retry: bool = True
+    advisor_starter_vol_retry_share: float = Field(0.95, gt=0, lt=1)
+    # Advisor B3b (D49): the route POST /advise/starter. Warm the newest as_of in the background when the API starts (a failure never stops startup);
+    # a request waits at most ADVISOR_WARM_WAIT_S for a warm-up still running. New debates per starter plan (stored runs do not count), their level
+    # and horizon (a debate looks 1, 2 or 5 trading days ahead; the starter's horizon is longer, and the reply says so). Team to confirm.
+    advisor_warm_on_start: bool = True
+    advisor_warm_wait_s: float = Field(120.0, ge=0)
+    advisor_starter_max_new_debates: int = Field(3, ge=0, le=10)
+    advisor_starter_debate_level: Literal["L0", "L1", "L2"] = "L1"
+    advisor_starter_debate_horizon_days: Literal[1, 2, 5] = 5
+    advisor_explain_max_words: int = Field(120, ge=30, le=400)     # the checked explanation (one short model call)
+    # Advisor B4 (D50): Q2 Analysis as an advisor, POST /advise/stock. The stock and its candidates are debated at this level and horizon (stored
+    # runs first); at most this many NEW debates per question (the stock included; stored runs do not count). The top ADVISOR_STOCK_CANDIDATES by
+    # fit score are looked at, at most ADVISOR_STOCK_DESTINATIONS are offered. "Move a small part" moves this share of the position (0.10 to 0.20;
+    # 0.10, the smallest move, by default). A candidate or the stock needs this faithfulness composite. DEBATABLE_FIRST (D51, default true): keep
+    # only debatable stocks before taking the top N (only 25 of 100 stocks can be debated, and on demo-v5 most top-ranked stocks are not
+    # debatable, so the literal order, top N first, could leave no destination); false restores the literal order. Team to confirm.
+    advisor_stock_debate_level: Literal["L0", "L1", "L2"] = "L2"
+    advisor_stock_debate_horizon_days: Literal[1, 2, 5] = 5
+    advisor_stock_max_new_debates: int = Field(3, ge=0, le=10)
+    advisor_stock_candidates: int = Field(5, ge=1, le=20)
+    advisor_stock_destinations: int = Field(2, ge=1, le=5)
+    advisor_stock_move_share: float = Field(0.10, ge=0.10, le=0.20)
+    advisor_stock_composite_min: float = Field(0.4, ge=0, le=1)
+    advisor_stock_debatable_first: bool = True
+    # Advisor B5 (D52): Q3 portfolio advisor, POST /advise/portfolio. Trades that need a debate (every buy) are debated at this level and horizon
+    # (stored runs first); at most K new debates per review: K_INTERACTIVE for an interactive review, K_DEEP for a deep review and for "check these
+    # too". TURNOVER_MAX: buys and sales together, as a share of equity before the trades. CANDIDATES: new stocks looked at (top N by fit score after
+    # the screens, debatable only); NEW_STOCKS: destinations per candidate portfolio. RISK_SHARE_MULT: a holding is flagged when its share of the
+    # portfolio's risk is above this x the level's weight cap. Team to confirm.
+    advisor_portfolio_debate_level: Literal["L0", "L1", "L2"] = "L2"
+    advisor_portfolio_debate_horizon_days: Literal[1, 2, 5] = 5
+    advisor_portfolio_k_interactive: int = Field(3, ge=0, le=20)
+    advisor_portfolio_k_deep: int = Field(8, ge=0, le=30)
+    advisor_portfolio_turnover_max: float = Field(0.30, gt=0, le=1)
+    advisor_portfolio_candidates: int = Field(5, ge=1, le=20)
+    advisor_portfolio_new_stocks: dict[str, int] = Field(default_factory=lambda: {"balanced": 2, "goal_focused": 3})
+    advisor_portfolio_composite_min: float = Field(0.4, ge=0, le=1)
+    advisor_portfolio_risk_share_mult: float = Field(2.0, gt=0)
+
+    @field_validator("advisor_goal_weights")
+    @classmethod
+    def _goal_weights_ok(cls, v):
+        from app.advisor.goals import validate_goal_weights        # one place for the goal and family names
+
+        return validate_goal_weights(v)
+
+    @field_validator("advisor_filter_keep_share")
+    @classmethod
+    def _keep_share_ok(cls, v):
+        from app.advisor.goals import validate_keep_share
+
+        return validate_keep_share(v)
+
+    @field_validator("advisor_starter_horizon_days")
+    @classmethod
+    def _starter_horizons_ok(cls, v):
+        from app.advisor.starter import validate_horizon_days
+
+        return validate_horizon_days(v)
+
+    @field_validator("advisor_starter_weights")
+    @classmethod
+    def _starter_weights_ok(cls, v):
+        from app.advisor.starter import validate_weight_methods
+
+        return validate_weight_methods(v)
+
+    @field_validator("advisor_starter_mv_share")
+    @classmethod
+    def _starter_mv_share_ok(cls, v):
+        from app.advisor.starter import validate_mv_share
+
+        return validate_mv_share(v)
+
+    @field_validator("advisor_portfolio_new_stocks")
+    @classmethod
+    def _portfolio_new_stocks_ok(cls, v):
+        if set(v) != {"balanced", "goal_focused"}:
+            raise ValueError("ADVISOR_PORTFOLIO_NEW_STOCKS needs exactly the keys balanced and goal_focused")
+        for k, x in v.items():
+            if int(x) != x or not 0 <= int(x) <= 10:
+                raise ValueError(f"ADVISOR_PORTFOLIO_NEW_STOCKS[{k}] must be a whole number from 0 to 10, got {x!r}")
+        return {k: int(x) for k, x in v.items()}
+
+    @field_validator("advisor_starter_max_stocks")
+    @classmethod
+    def _starter_max_stocks_ok(cls, v):
+        from app.advisor.starter import validate_max_stocks
+
+        return validate_max_stocks(v)
+
+    @field_validator("advisor_risk_bands")
+    @classmethod
+    def _risk_bands_ok(cls, v):
+        from app.advisor.riskband import validate_bands
+
+        return validate_bands(v)
 
     @field_validator("price_limit_schedule")
     @classmethod

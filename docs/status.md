@@ -142,6 +142,159 @@ only the 25 tickers of its `universe.json`.
 Open: vector database (pgvector or none), the refresh schedule, SBP/macro data. Details in D23.
 Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
 possible confound.
+**Advisor B1 (2026-12-09, branch `feature/advisor`, Shahzeb's advisor plan in `trader/docs/advisor/`).** In database mode the trader's portfolio builder
+now reads daily prices from `evidence.prices` (all 100 `demo-v5` tickers plus `universe.json`) through `DbPrices` and its memory cache; files stay the
+default. New: scoring universe (>= 250 trading days up to as_of), debate universe (the trader's 25), `can_debate`, `evidence_depth`, lot size marked
+"assumed". Mizan gained `DbPrices.has()` (1 test). Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,128 passed, 7 skipped. One read-only
+run on `demo-v5`: scoring universe 100, of the 25 debatable stocks 10 have document text and 15 titles only. Follow-up the same day: `/suggest`'s new
+debates read the Mizan store, and a stored debate run is reused only when its `bundle_hash` matches the current evidence (`trader/backend` 1,137 passed,
+7 skipped); the 29 reusable stored runs (made on `demo-v3`) all match under `demo-v5`. Then a run made with a question is no longer reused by
+`/suggest` (it runs the plain debate): 3 of the 29 are now skipped (`trader/backend` 1,140 passed, 7 skipped). Map and limits:
+`trader/docs/advisor/advisor-data-map.md`.
+**Advisor B2 (2026-12-09, branch `feature/advisor`), code only, synthetic fixtures only.** In `trader/backend/app/advisor/`: stock scorecards from
+prices (risk, liquidity and trend metrics, percentiles within the scoring universe computed once per as_of, an evidence-style item
+`<TICKER>-SCORE-<as_of>` per stock kept in memory), a correlation-group proxy for sectors (labelled a proxy), five goals with family weights and
+portfolio risk bands as settings (starting values, team to confirm; D44 in `trader/docs/decisions.md`), and `trader/backend/scripts/advisor_ic.py`
+(information coefficient, run on a random fixture only). Not run on `demo-v5` or the database; no IC on real prices. 100-stock scorebook 0.34 to 0.42 s
+on synthetic data. Tests: Mizan 550 passed, 2 skipped; `trader/backend` 1,190 passed, 7 skipped. Method: `trader/docs/advisor/advisor-scorecard.md`.
+**Advisor B2b (2026-12-09, branch `feature/advisor`), one read-only calibration run on `evidence.prices`.** `trader/backend/scripts/advisor_calibration.py`
+made one read-only query (100 KSE-100 tickers, 7.3 s) and printed only counts and aggregates. At 2026-12-08, 100 stocks scored in 0.45 s; the median
+stock's 250-day volatility was 39 %. The stock-level Stability filter passed 0 / 2 / 11 of 100 stocks (conservative / moderate / aggressive), so B3 should
+not rely on it yet. Last-year risk of a minimum-variance portfolio of the 25 debatable stocks was 21.6 % volatility. The default portfolio risk bands were
+recalibrated to the reference portfolios' rolling risk range (settings only, D45 in `trader/docs/decisions.md`). The sector proxy put 62 of 100 stocks in
+one group; it is not changed. Monthly IC 0.06 to 0.07 over 109 months, with survivorship; nothing was tuned on it. Tests (fakes only): Mizan 550 passed,
+2 skipped; `trader/backend` 1,203 passed, 7 skipped. Details: `trader/docs/advisor/advisor-calibration.md`.
+**Advisor B2c (2026-12-09, branch `feature/advisor`), code plus one read-only run on `evidence.prices` (D46 in `trader/docs/decisions.md`).**
+Stability and Preserve now keep the lowest third / half / two thirds of the scoring universe by 250-day volatility or 1-year drawdown, instead of
+comparing a stock with a portfolio band. The sector proxy now clusters returns with the universe's equal-weight daily return removed, with a cap
+of 20 % of the stocks per group (threshold raised if needed, recorded). On real prices at three dates, 34 / 50 / 67 of 100 stocks pass each filter.
+Of the 25 debatable, at least 9 pass every goal and level, so no fallback was needed. The proxy's largest group fell from 62 to 3 to 5 stocks, the
+cap was never reached, and only 11 to 16 stocks are grouped at the 0.5 threshold (banks not grouped). Proposals for that are in the doc, not
+implemented. No IC computed; nothing tuned on returns. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,222 passed, 7 skipped.
+Details: `trader/docs/advisor/advisor-calibration.md` section 9.
+**Proxy threshold and Advisor B3a (2026-12-09, branch `feature/advisor`), settings plus code only, synthetic prices only (D47 in
+`trader/docs/decisions.md`).** The sector-proxy threshold default is now 0.3 (was 0.5; a settings change, measured only in B2c's sensitivity table:
+44 to 45 of 100 stocks grouped, largest group 7 to 10). `trader/backend/app/advisor/starter.py` builds a starter portfolio from code only (no model,
+no route, no debate): screens, goal filter, debatable stocks only, a correlation and proxy-group cap, a number of stocks set by the amount
+(minimum position PKR 25,000, team to confirm), minimum-variance weights with the level's cap and cash reserve, whole lots with fees (cash exact
+in paisa), beginner tranches, debate-view swaps, risk band, an 80 % bootstrap range and safer / riskier variants. Not run on `demo-v5` or the
+database. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,269 passed, 7 skipped. Rules: `trader/docs/advisor/advisor-starter.md`.
+**Advisor B3a2 (2026-12-09, branch `feature/advisor`): one read-only check of the starter on real prices; no code, setting or threshold changed.**
+`trader/backend/scripts/advisor_starter_check.py` ran `build_starter` for 13 requests at as_of 2026-12-08 with no debate views: PKR 100,000 /
+1,000,000 / 5,000,000 at each level for the balanced goal, plus growth, income, stability and preserve at 1,000,000 moderate.
+- Data: prices from `evidence.prices` to 2026-12-08 and the `demo-v5` items (hash checked), read on one database connection, counted and set
+  read-only. Only counts and numbers were printed.
+- No plan was empty or had one stock; the smallest has 3 stocks at PKR 100,000. Candidates: 19 to 21 of the 25 debatable stocks (14 for
+  stability and preserve).
+- Found:
+  - The bonus / split screen removes POL and three banks.
+  - In 7 runs, minimum variance gives some picks zero weight (shown as "one lot does not fit").
+  - Aggressive plans come out less risky than moderate ones and below their band.
+  - Conservative invests at most half the amount.
+  - About 10.5 s per plan, mostly indicators recomputed over 10-year histories.
+- Proposals only. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,272 passed, 7 skipped. Results:
+  `trader/docs/advisor/advisor-starter-real.md`.
+
+**Advisor D48 (2026-12-09, branch `feature/advisor`): Shahzeb's decisions on the starter, then a second read-only run.** D48 in
+`trader/docs/decisions.md`.
+- **Code.**
+  - A pick under the PKR 25,000 minimum position after weighting is dropped, with the cause named, and replaced.
+  - Weights by level. The decided option (inverse volatility at aggressive) failed its ordering test on synthetic prices once conservative held 8
+    stocks, so the decided fallback, a blend with 100 / 50 / 0 % minimum variance, is the default.
+  - Conservative holds up to 8 stocks in the starter, and uninvested cash is shown first with its reason.
+  - Indicators are computed once per as_of.
+  - For stability and preserve, a plan above its band is replaced by the safer plan when that plan fits the requested band.
+- **One read-only run** on `evidence.prices` to 2026-12-08 and `demo-v5` (one connection, 15 requests):
+  - Volatility is now ordered by level, but moderate is 0.52 points above its band.
+  - Built in memory on the same data, the decided option alone has all three levels fitting, so the choice is open.
+  - No pick is under the minimum position. Stability is still above its band (the safer plan does not fit).
+  - 0.13-0.88 s per plan, but 10.4 s for the first plan of an as_of.
+  - The four bonus / split breaks were not shown to be dividends, so the screen is unchanged.
+- **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,308 passed, 7 skipped, 1 xfailed.
+- **Results:** `trader/docs/advisor/advisor-starter-real.md` section 7.
+
+**Advisor B3b and D49 (2026-12-09, branch `feature/advisor`): the starter route, code and fakes only.** D49 in `trader/docs/decisions.md`; route
+in `trader/docs/advisor/advisor-starter-api.md`.
+- **Step 0 (D49, confirmed by Shahzeb).**
+  - P2 is the default weighting again (minimum variance at conservative and moderate, inverse volatility at aggressive); the blend is an option.
+  - A plan above its band, at any level, is retried once with the same picks scaled to 95 % of the band's edges, the rest in cash. If it is still
+    above, it is marked not recommended with a plain warning, and the safer plan is shown if it fits the requested band.
+  - The newest as_of is warmed in the background when the trader API starts.
+- **Route.** `POST /advise/starter` answers from code at once and returns a job. `GET /advise/jobs/{id}` gives the status and the advice.
+  - The job uses stored debate runs first (`/suggest`'s reuse rule), then at most 3 new debates at L1.
+  - It builds the plan again with the views. Picks that go down, are contested, abstain or are under 0.4 are swapped, with reasons. The advice
+    lists debated and not-debated picks, and the code picks that left without a swap.
+  - It writes one explanation, checked by code (numbers, dates, ids, wording), with a template fallback (`explanation_source`).
+- **Flutter fixtures.** Recorded from the real service on a synthetic snapshot with a scripted fake model; written to the Flutter repo's
+  `test/fixtures/advisor/` (not committed there).
+- **Measured (synthetic, real shape, 100 x 2,479 days):** first plan 2.86 s cold, 0.15 s after a 3.11 s warm-up.
+- **Not checked:** anything on real prices, the database or a real model (no read was allowed); the warm-up time on real data.
+- **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,380 passed, 7 skipped, 4 xfailed.
+
+**Advisor B3c (2026-12-09, branch `feature/advisor`): one read-only check of the B3b starter code on real prices; the debate stage stubbed.**
+`trader/backend/scripts/advisor_starter_check.py --database --snapshot demo-v5 --warm --advice` ran 15 requests at 2026-12-08 (the 13 usual plus
+PKR 500,000 and 10,000,000 balanced moderate) through the route's two stages as functions, with no model, no stored runs, no new debate and the
+template explanation.
+- Data: prices from `evidence.prices` to 2026-12-08 and the `demo-v5` items (hash checked), one database connection set read-only; counts and
+  numbers only were printed.
+- Time: warm-up 11.11 s; first plan after it 0.16 s; later plans 0.14 to 1.17 s; none over 3 s.
+- Retry: one plan was above its band (1m moderate stability, 22.79 %), retried to 19.47 % (fits, 13.08 % held in cash). None was not recommended, none
+  was promoted to a safer plan, none was above its band without a retry. `left_plan` empty in all 15 (no debate views, so it tests nothing).
+- Invested: conservative about 60 % at 1m and 5m, moderate about 90 %, aggressive about 95 %. The template explanation passed its check in 15 of 15.
+- Changed: only the script's `--advice` option (1 test). Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,381 passed, 7 skipped,
+  4 xfailed. Details: `trader/docs/advisor/advisor-starter-real.md` section 8.
+- Not checked: the HTTP route and job manager on real data, any debate views (swaps, a real `left_plan`, promotion), a real model, other dates.
+
+**Advisor B4 (2026-12-09, branch `feature/advisor`): Q2 Analysis as an advisor, `POST /advise/stock`; code and fakes only.** D50 in
+`trader/docs/decisions.md`; rules and route in `trader/docs/advisor/advisor-stock.md`.
+- **B4a, pure code (`build_stock`).** The rules table of `advisor-plan.md` section 4. The stock's debate gives a row (confident down, confident
+  up, or weak), and each row has its options: exit and split into 2, sell half and move, keep with an ATR stop, trim to the cap, move 10 % to the
+  least-correlated candidate, add up to the cap.
+  - A full sale needs a confident faithful down or a rule breach (liquidity).
+  - Candidates come from the scoring universe, the screens, the goal, low correlation with the holdings, the top 5 and debatable only.
+  - Each option shows trades with lots and fees, new weights, the band label (with D49's retry), the 80 % range, the chance of loss, and the
+    debate and scorecard ids.
+  - Waiting and above-band options are never recommended. The counterfactual rebuilds the options with the debate removed and flipped.
+- **B4b, the route.** The code answer comes at once, plus a job. The job debates the stock and up to 2 candidates at L2: stored runs first
+  (`bundle_hash` match, no question), at most 3 new ones. Then it rebuilds the options and writes one checked explanation, with a template
+  fallback. Seconds per stage are logged. 9 Flutter fixtures were recorded with a scripted fake model and written to the Flutter repo
+  (not committed there).
+- **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,453 passed, 7 skipped, 4 xfailed.
+- **Not checked:** anything on real prices, the database or a real model; the L2 debate's time on a real model; how many destinations the literal
+  candidate order leaves on `demo-v5`.
+
+**Advisor B5 (2026-12-09, branch `feature/advisor`): Q3, the portfolio advisor, `POST /advise/portfolio`; code and fakes only.** D51 and D52 in
+`trader/docs/decisions.md`; rules and route in `trader/docs/advisor/advisor-portfolio.md`.
+- **Step 0 (D51).** `ADVISOR_STOCK_DEBATABLE_FIRST` is now true by default: Q2's candidates are filtered to debatable stocks before the top 5.
+- **B5a, pure code (`build_portfolio`).** Every holding is checked by code: weight against the cap, share of the portfolio's risk, correlated
+  pairs (the pairwise cap is the main guard; the sector proxy is shown as a proxy only), goal fit, stored debate, evidence depth. Only flagged
+  holdings need attention.
+  - Three candidate portfolios (minimal change, balanced, goal-focused) under a turnover limit of 30 % of equity, buys and sales together.
+  - A stock is bought only on a passing debate and never if it cannot be debated. A full sale needs a confident faithful 'down' or a rule breach.
+  - Trades still waiting for a debate are ranked by size, marked "not yet fully checked" and left out.
+  - Each candidate shows trades, fees, new weights, the band label (with D49's retry), the 80 % range, the chance of a loss and the ids.
+  - The recommendation does no harm; a counterfactual rebuilds it without the holdings' debates and with them flipped.
+- **B5b, the route.** With an intake field missing, the questions come back with no job and no model call. Otherwise the code answer comes at once,
+  plus a job:
+  - the holdings' stored runs only (a holding is never debated anew to review it);
+  - then at most K new debates of the trades, largest first, stored runs first (K = 3 interactive, 8 deep);
+  - then the review again and one checked explanation with a template fallback.
+  `POST /advise/portfolio/{id}/check` ("check these too") debates the rest with the deep cap. Seconds per stage are logged. 11 Flutter fixtures were
+  recorded with a scripted fake model and written to the Flutter repo (not committed there).
+- **Measured (synthetic):** code answer about 0.2 s for 3 and for 50 holdings; 5 and 50 holdings both needed exactly K = 3 new debates.
+- **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,540 passed, 7 skipped, 4 xfailed.
+- **Not checked:** anything on real prices, the database or a real model; the time of K L2 debates on a real model. Counting new cash in the
+  turnover limit (so a large top-up is invested over more than one review) is a D52 choice to confirm.
+
+**Advisor B6 (2026-12-09, branch `feature/advisor`): the smoke script `trader/backend/scripts/advisor_smoke.py`; synthetic data and fakes only.**
+- Runs the starter, Q2 and Q3 through the real routes (TestClient) with `FakeLLM` on the synthetic snapshot; prints seconds per stage, a PASS / FAIL / SKIP
+  line per rule (no look-ahead, ticker isolation, a stock that can't be debated is never bought, do no harm, the debate cap, turnover, a plan above its band
+  never recommended, the explanation check and its template fallback, risk ordering) and one summary line; exit 1 on any failure. Synthetic run: 9 pass, 0 fail,
+  12 to 15 s.
+- Found: risk ordering is **not** ordered on the 14-stock snapshot (13.71 / 12.98 / 16.13 %), the known P2 limit (D48, D49); the script checks it on the
+  40-stock fixture (ordered) and prints the 14-stock result as a note. The "above its band" rule prints SKIP when no plan is above its band.
+- Not checked: `--database` (built, read-only, code stages only, **not run**); anything on real prices, the database or a real model.
+- Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,542 passed, 7 skipped, 4 xfailed.
 
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
