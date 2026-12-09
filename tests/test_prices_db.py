@@ -136,6 +136,17 @@ def test_second_request_makes_no_query_and_ttl_expiry_refetches(db, tmp_path):
     assert prices.rows("AAA") == first and db.reads == 2
 
 
+def test_has_tells_what_is_in_memory_without_a_query(db, tmp_path):
+    loaded_prices(tmp_path)
+    now = [1000.0]
+    prices = evidence_db.DbPrices(URL, ttl_s=60, clock=lambda: now[0])
+    assert not prices.has("AAA") and db.reads == 0
+    assert prices.warm(["aaa", "NOPE"]) == 1 and db.reads == 1
+    assert prices.has("aaa") and not prices.has("NOPE") and db.reads == 1
+    now[0] += 61
+    assert not prices.has("AAA") and db.reads == 1
+
+
 def test_as_of_cap_applies_on_a_cache_hit(db, tmp_path):
     loaded_prices(tmp_path)
     prices = evidence_db.DbPrices(URL)
