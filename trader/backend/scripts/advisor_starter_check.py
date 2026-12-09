@@ -50,9 +50,11 @@ if str(BACKEND) not in sys.path:
 
 from app.advisor.data import AdvisorData  # noqa: E402
 from app.advisor.starter import SCREEN_RULES, build_starter  # noqa: E402
+from app.advisor.starter_service import code_advice, run_debates_and_explain  # noqa: E402
 from app.advisor.starter_schemas import StarterPlan, StarterRequest  # noqa: E402
 from app.core.config import Settings  # noqa: E402
 from app.data.tickers import Universe  # noqa: E402
+from app.portfolio.debates import DebateSource  # noqa: E402
 from app.portfolio.market import MarketData  # noqa: E402
 from app.portfolio.risk import LEVELS  # noqa: E402
 
@@ -142,6 +144,45 @@ def run_all(data: AdvisorData, reqs: list[StarterRequest], settings: Settings | 
         t0 = time.perf_counter()
         plan = build_starter(r, data, settings=settings, variants=variants)
         out.append(summarize(plan, data.universe.tickers(), time.perf_counter() - t0))
+    return out
+
+
+class _NoRuns:
+    """B3c: a debate repository with no stored runs (the debate stage is stubbed: nothing is read from the trader's store)."""
+
+    def list(self, ticker: str, limit: int = 500) -> list:
+        return []
+
+
+STUB_REASON = "stubbed for this check: no model and no stored runs"
+
+
+def run_advice_all(data: AdvisorData, reqs: list[StarterRequest]) -> list[dict]:
+    """B3c: for every request, the route's two stages as the app would run them, with the debate stage stubbed (no model, no stored run, no new
+    debate; the explanation is the template). Stage 1 is timed as `post_starter` does (`build_starter` with its variants); stage 2 is
+    `run_debates_and_explain` unchanged. Adds, to each plan's summary, what the advice says: left_plan, the retry, the promotion, the explanation."""
+    out = []
+    for i, r in enumerate(reqs):
+        t0 = time.perf_counter()
+        plan = build_starter(r, data)
+        secs = time.perf_counter() - t0
+        first = code_advice("b3c", r, plan, data.settings, secs)
+        source = DebateSource(_NoRuns(), data.settings, None, None, stored_only=True, off_reason=STUB_REASON)
+        final = run_debates_and_explain(first, data, source, None, data.settings, None, STUB_REASON, STUB_REASON)
+        row = summarize(plan, data.universe.tickers(), secs)
+        fp = final.plan
+        det = final.explanation_detail
+        row["advice"] = {"stage": final.stage, "plan_status": fp.status, "same_picks": [p.ticker for p in fp.picks] == [p.ticker for p in plan.picks],
+                         "final_recommended": fp.recommended, "final_not_recommended_reason": fp.not_recommended_reason,
+                         "final_band_swap": fp.band_swap.model_dump() if fp.band_swap else None,
+                         "final_vol_retry": fp.vol_retry.model_dump() if fp.vol_retry else None,
+                         "left_plan": [x.model_dump() for x in final.left_plan], "swaps": [x.model_dump() for x in final.swaps],
+                         "new_debates": final.new_debates, "stored_debates": final.stored_debates,
+                         "explanation_source": final.explanation_source,
+                         "explanation_check": ("passed" if det.check.passed else "FAILED: " + "; ".join(det.check.problems)) if det is not None else None,
+                         "explanation_words": len((final.explanation or "").split()), "timings_s": final.timings_s,
+                         "first_plan": i == 0}
+        out.append(row)
     return out
 
 
@@ -310,6 +351,14 @@ def print_run(r: Mapping) -> None:
     print("  variants: " + "; ".join(f"{k} {v['level']} {v['picks']} picks {v['band']} vol {v['vol_pct']}" for k, v in r["variants"].items()))
     for n in r["notes"]:
         print(f"  note: {n}")
+    a = r.get("advice")
+    if a:
+        print(f"  ADVICE ({a['stage']}, plan {a['plan_status']}, same picks as the code plan: {a['same_picks']}, recommended {a['final_recommended']}); "
+              f"explanation {a['explanation_source']} ({a['explanation_words']} words, check {a['explanation_check']}); stage times {a['timings_s']}")
+        for x in a["left_plan"]:
+            print(f"    left_plan {x['ticker']} (rank {x['rank']}): {x['reason']}")
+        if not a["left_plan"]:
+            print("    left_plan: empty")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -323,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", type=Path)
     ap.add_argument("--break-tickers", nargs="*", default=list(BREAK_TICKERS))
     ap.add_argument("--match-days", type=int, default=15)
+    ap.add_argument("--advice", action="store_true", help="B3c: run the route's two stages per request with the debate stage stubbed (no model, no stored runs)")
     ap.add_argument("--warm", action="store_true", help="D49: warm the as_of first (as the trader API does at startup) and time it apart")
     a = ap.parse_args(argv)
     data = database_data(a.snapshot) if a.database else synthetic_data(a.synthetic, a.days)
@@ -333,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         t0 = time.perf_counter()
     book = data.scorebook(a.as_of)
     print(f"scorebook at {a.as_of}: {len(book.universe)} scored, {len(book.excluded)} not scored, {time.perf_counter() - t0:.2f} s")
-    res = run_all(data, requests(a.as_of))
+    res = run_advice_all(data, requests(a.as_of)) if a.advice else run_all(data, requests(a.as_of))
     for r in res:
         print_run(r)
     secs = [r["seconds"] for r in res]

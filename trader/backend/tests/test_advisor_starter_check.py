@@ -88,3 +88,17 @@ def test_break_report_finds_an_injected_split_and_the_item_near_it():
     assert ev and ev[0]["raw_move_pct"] < -40
     assert ev[0]["items_near"] and ev[0]["items_near"][0]["days_from_break"] == 0
     assert ev[0]["items_near"][0]["text_start"].startswith("Bonus issue announced")
+
+
+def test_run_advice_all_stubs_the_debate_stage(data):
+    """B3c: the advice stage runs with no model, no stored run and no new debate; the explanation is the template and passes its check."""
+    from scripts.advisor_starter_check import run_advice_all
+
+    res = run_advice_all(data, requests(date(2026, 12, 8))[:2] if data.market.latest_date() >= date(2026, 12, 8) else requests(data.market.latest_date())[:2])
+    assert len(res) == 2
+    for r in res:
+        a = r["advice"]
+        assert a["stage"] == "final" and a["new_debates"] == 0 and a["stored_debates"] == 0
+        assert a["explanation_source"] == "template" and a["explanation_check"] == "passed"
+        assert isinstance(a["left_plan"], list) and a["timings_s"]["debates"] >= 0
+    assert res[0]["advice"]["first_plan"] and not res[1]["advice"]["first_plan"]
