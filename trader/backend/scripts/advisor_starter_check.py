@@ -12,6 +12,13 @@ with the goals growth, income, stability and preserve) and reports, per run:
   and the seconds `build_starter` took (with its two variants, as the app would call it).
 Nothing is changed: no code, no setting, no threshold. Every number is dated (as_of) and names its source.
 
+Added for decision D48 (after the B3a2 run): two more balanced requests at moderate (PKR 500,000 and 10,000,000; 15 in all, the first 13 as
+before), invested / reserve / unallocated as shares of the amount, the unallocated-cash note, the minimum-position drops (R4_MIN_POSITION), the
+band swap (P6), the time of the first call (it computes the indicators) apart from the others, a comparison of the three levels at PKR 1,000,000
+balanced under P2's first setting (minimum variance, minimum variance, inverse volatility) on the same data in memory, and (P4) the suspected
+bonus / split breaks of named tickers in the last HISTORY_LOOKBACK_DAYS trading days with the snapshot's items of the same ticker dated within
+--match-days of each break (type, date and the first words of the text, printed to the console only, never written to the docs).
+
 Data (one of):
     python scripts/advisor_starter_check.py --database [--snapshot demo-v5] [--json out.json]
     python scripts/advisor_starter_check.py --synthetic 40 --days 400                       # seeded synthetic fixture (tests)
@@ -51,15 +58,20 @@ from app.portfolio.risk import LEVELS  # noqa: E402
 AS_OF = date(2026, 12, 8)
 AMOUNTS = (100_000, 1_000_000, 5_000_000)
 EXTRA_GOALS = ("growth", "income", "stability", "preserve")        # at PKR 1,000,000 moderate
+EXTRA_AMOUNTS = (500_000, 10_000_000)                             # D48: balanced, moderate
+BREAK_TICKERS = ("POL", "AKBL", "BAFL", "NBP")                    # D48 P4: removed by the bonus / split screen in the B3a2 run
+P2_FIRST = {"conservative": "min_variance", "moderate": "min_variance", "aggressive": "inverse_vol"}
 BASE = dict(goal="balanced", horizon="1_3y", experience="beginner")
 REMOVAL_RULES = ("R1_UNIVERSE",) + SCREEN_RULES + ("R1_GOAL_FILTER",)
-SKIP_RULES = ("R2_CORRELATION", "R2_GROUP_CAP", "R4_LOTS")
+SKIP_RULES = ("R2_CORRELATION", "R2_GROUP_CAP", "R4_MIN_POSITION", "R4_LOTS")
 
 
 def requests(as_of: date = AS_OF) -> list[StarterRequest]:
-    """The 9 grid requests (amount x level, goal balanced) and the 4 other goals at PKR 1,000,000 moderate, in that order."""
+    """The 9 grid requests (amount x level, goal balanced), the 4 other goals at PKR 1,000,000 moderate, then (D48) PKR 500,000 and 10,000,000
+    balanced moderate, in that order."""
     out = [StarterRequest(amount_pkr=a, risk_level=lv, as_of=as_of, **BASE) for a in AMOUNTS for lv in LEVELS]
     out += [StarterRequest(amount_pkr=1_000_000, risk_level="moderate", as_of=as_of, **{**BASE, "goal": g}) for g in EXTRA_GOALS]
+    out += [StarterRequest(amount_pkr=a, risk_level="moderate", as_of=as_of, **BASE) for a in EXTRA_AMOUNTS]
     return out
 
 
@@ -103,16 +115,63 @@ def summarize(plan: StarterPlan, debatable: Iterable[str], seconds: float) -> di
             "lots_dropped": _trace_tickers(plan, "R4_LOTS"), "picks": picks, "invested_pkr": plan.invested_pkr, "fees_pkr": plan.total_fees_pkr,
             "cash_left_pkr": plan.cash_left_pkr, "cash_reserve_pkr": plan.cash.reserve_pkr, "cash_caps_pkr": plan.cash.unallocated_by_caps_pkr,
             "cash_rounding_pkr": plan.cash.lot_rounding_pkr, "weights_method": plan.weights_method, "risk": risk, "outcomes": oc,
-            "tranches": len([t for t in plan.tranches if t.kind == "initial"]), "variants": variants, "notes": list(plan.notes)}
+            "tranches": len([t for t in plan.tranches if t.kind == "initial"]), "variants": variants, "notes": list(plan.notes),
+            # added for D48
+            "requested_level": plan.band_swap.requested_level if plan.band_swap else plan.risk_level,
+            "invested_pct": round(100 * plan.invested_pkr / plan.amount_pkr, 2),
+            "reserve_pct": round(100 * plan.cash.reserve_pkr / plan.amount_pkr, 2),
+            "unallocated_pct": round(100 * plan.cash.unallocated_by_caps_pkr / plan.amount_pkr, 2),
+            "rounding_pct": round(100 * plan.cash.lot_rounding_pkr / plan.amount_pkr, 2),
+            "fees_pct": round(100 * plan.total_fees_pkr / plan.amount_pkr, 3),
+            "unallocated_note": plan.cash.unallocated_note,
+            "band_swap": plan.band_swap.model_dump() if plan.band_swap else None,
+            "band_swap_trace": next((t.text for t in plan.trace if t.rule == "R7_BAND_SWAP"), None)}
 
 
-def run_all(data: AdvisorData, reqs: list[StarterRequest]) -> list[dict]:
-    """build_starter for every request (no debate views, variants on), timed. The ScoreBook is built on the first call and cached per as_of."""
+def run_all(data: AdvisorData, reqs: list[StarterRequest], settings: Settings | None = None, variants: bool = True) -> list[dict]:
+    """build_starter for every request (no debate views), timed. The ScoreBook and the AsOfView (indicators, D48 P5) are kept per as_of by
+    AdvisorData, so the first call pays for the indicators and the others reuse them."""
     out = []
     for r in reqs:
         t0 = time.perf_counter()
-        plan = build_starter(r, data)
+        plan = build_starter(r, data, settings=settings, variants=variants)
         out.append(summarize(plan, data.universe.tickers(), time.perf_counter() - t0))
+    return out
+
+
+def compare_p2_first(data: AdvisorData, as_of: date) -> list[dict]:
+    """The three levels at PKR 1,000,000 balanced under P2's first setting (aggressive inverse volatility, the others minimum variance), on the
+    same data in memory (no new read). The scorebook and the indicators are shared; only the weighting differs."""
+    s = data.settings.model_copy(update={"advisor_starter_weights": dict(P2_FIRST)})
+    reqs = [StarterRequest(amount_pkr=1_000_000, risk_level=lv, as_of=as_of, **BASE) for lv in LEVELS]
+    return run_all(data, reqs, settings=s, variants=False)
+
+
+def break_report(data: AdvisorData, tickers: Iterable[str], as_of: date, match_days: int = 15) -> dict:
+    """D48 P4: each ticker's suspected bonus / split breaks in the last HISTORY_LOOKBACK_DAYS trading days to as_of (as the screen sees them),
+    and the snapshot's items of that ticker dated within match_days calendar days of each break (type, date, the first words of the text).
+    Investigation only: the screen is not changed."""
+    from datetime import timedelta
+
+    view = data.as_of_view(as_of)
+    L = data.settings.history_lookback_days
+    out = {}
+    for t in tickers:
+        f = view.frame(t)
+        if f is None or not len(f):
+            out[t] = {"error": "no prices"}
+            continue
+        first = f["date"].iloc[max(0, len(f) - L)]
+        evs = [e for e in view.breaks(t) if e.date >= first]
+        items = [i for i in data._by_ticker.get(t, []) if i.kind != "price" and i.date <= as_of]
+        rows = []
+        for e in evs:
+            near = sorted((i for i in items if abs((i.date - e.date).days) <= match_days), key=lambda i: i.date)
+            rows.append({"date": e.date.isoformat(), "prev_close": e.prev_close, "close": e.close, "raw_move_pct": e.raw_move_pct,
+                         "limit_pct": e.limit_pct, "factor": e.factor, "residual_pct": e.residual_pct, "matched": e.matched, "label": e.label,
+                         "items_near": [{"id": i.id, "kind": i.kind, "mizan_type": (i.details or {}).get("mizan_type"), "date": i.date.isoformat(),
+                                         "days_from_break": (i.date - e.date).days, "text_start": " ".join(i.text.split()[:18])} for i in near]})
+        out[t] = {"window_from": first.isoformat(), "breaks_all_history": len(view.breaks(t)), "breaks_in_window": rows}
     return out
 
 
@@ -212,6 +271,15 @@ def print_run(r: Mapping) -> None:
         print(f"    {p['ticker']:<7} rank {p['rank']:>2} lots {p['lots']:>6} @ {p['price']:>9,.2f}  weight {p['weight_pct']:>5.2f} % "
               f"(target {p['target_weight_pct']:.2f})  cost {p['cost_pkr']:>12,.2f}  fees {p['fees_pkr']:>8,.2f}  {p['evidence_depth']}  "
               f"maxcorr {p['max_corr']}  {p['group']}")
+    if r.get("band_swap"):
+        b = r["band_swap"]
+        print(f"  BAND SWAP: requested {b['requested_level']} (vol {b['requested_volatility_pct']} %, dd {b['requested_drawdown_pct']} %, "
+              f"{b['requested_label']}) -> shown {b['shown_level']} (vol {b['shown_volatility_pct']} %, dd {b['shown_drawdown_pct']} %, "
+              f"{b['shown_label']} for the requested band)")
+    elif r.get("band_swap_trace"):
+        print(f"  band swap: {r['band_swap_trace']}")
+    print(f"  shares of the amount: invested {r['invested_pct']} %, reserve {r['reserve_pct']} %, unallocated {r['unallocated_pct']} %, "
+          f"rounding {r['rounding_pct']} %, fees {r['fees_pct']} %")
     print(f"  invested {r['invested_pkr']:,.2f}; fees {r['fees_pkr']:,.2f}; cash left {r['cash_left_pkr']:,.2f} (reserve {r['cash_reserve_pkr']:,.2f}, "
           f"caps {r['cash_caps_pkr']:,.2f}, rounding {r['cash_rounding_pkr']:,.2f})")
     print(f"  weights: {r['weights_method']}")
@@ -236,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--snapshot", default="demo-v5")
     ap.add_argument("--as-of", type=date.fromisoformat, default=AS_OF)
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--break-tickers", nargs="*", default=list(BREAK_TICKERS))
+    ap.add_argument("--match-days", type=int, default=15)
     a = ap.parse_args(argv)
     data = database_data(a.snapshot) if a.database else synthetic_data(a.synthetic, a.days)
     t0 = time.perf_counter()
@@ -244,8 +314,25 @@ def main(argv: list[str] | None = None) -> int:
     res = run_all(data, requests(a.as_of))
     for r in res:
         print_run(r)
+    secs = [r["seconds"] for r in res]
+    print(f"\ntime per plan (with variants): first {secs[0]:.2f} s (computes the indicators), others {min(secs[1:]):.2f} to {max(secs[1:]):.2f} s "
+          f"(mean {sum(secs[1:]) / len(secs[1:]):.2f} s)")
+    cmp_ = compare_p2_first(data, a.as_of)
+    print("\nP2's first setting (aggressive inverse volatility), PKR 1,000,000 balanced, no variants:")
+    for r in cmp_:
+        k = r["risk"] or {}
+        print(f"  {r['risk_level']:<12} picks {len(r['picks'])} vol {k.get('vol_pct')} % dd {k.get('drawdown_pct')} % {k.get('band')} "
+              f"invested {r['invested_pct']} % unallocated {r['unallocated_pct']} %; {r['weights_method'][:60]}")
+    brk = break_report(data, a.break_tickers, a.as_of, a.match_days) if a.break_tickers else {}
+    for t, b in brk.items():
+        print(f"\nbreaks {t}: " + (b.get("error") or f"{len(b['breaks_in_window'])} in the window from {b['window_from']} "
+                                                  f"({b['breaks_all_history']} in the whole history)"))
+        for e in b.get("breaks_in_window", []):
+            print(f"  {e['label']}")
+            for i in e["items_near"]:
+                print(f"    {i['days_from_break']:+d} d {i['date']} {i['mizan_type'] or i['kind']}: {i['text_start']}")
     if a.json:
-        a.json.write_text(json.dumps({"runs": res}, indent=1, default=str), encoding="utf-8")
+        a.json.write_text(json.dumps({"runs": res, "p2_first": cmp_, "breaks": brk}, indent=1, default=str), encoding="utf-8")
     return 0
 
 

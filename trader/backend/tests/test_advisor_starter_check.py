@@ -4,7 +4,8 @@ from datetime import date
 
 import pytest
 
-from scripts.advisor_starter_check import AMOUNTS, EXTRA_GOALS, REMOVAL_RULES, main, requests, run_all, summarize, synthetic_data
+from scripts.advisor_starter_check import (AMOUNTS, EXTRA_AMOUNTS, EXTRA_GOALS, REMOVAL_RULES, break_report, compare_p2_first, main, requests,
+                                           run_all, summarize, synthetic_data)
 from app.advisor.starter import build_starter
 from app.portfolio.risk import LEVELS
 
@@ -16,9 +17,11 @@ def data():
 
 def test_requests_are_the_task_grid():
     rs = requests(date(2026, 12, 8))
-    assert len(rs) == 13
+    assert len(rs) == 15                                        # the 13 of B3a2, then D48's two amounts
     assert [(r.amount_pkr, r.risk_level, r.goal) for r in rs[:9]] == [(float(a), lv, "balanced") for a in AMOUNTS for lv in LEVELS]
-    assert [(r.amount_pkr, r.risk_level, r.goal) for r in rs[9:]] == [(1_000_000.0, "moderate", g) for g in EXTRA_GOALS]
+    assert [(r.amount_pkr, r.risk_level, r.goal) for r in rs[9:13]] == [(1_000_000.0, "moderate", g) for g in EXTRA_GOALS]
+    assert [(r.amount_pkr, r.risk_level, r.goal) for r in rs[13:]] == [(float(a), "moderate", "balanced") for a in EXTRA_AMOUNTS]
+    assert EXTRA_AMOUNTS == (500_000, 10_000_000)
     assert all(r.horizon == "1_3y" and r.experience == "beginner" and r.as_of == date(2026, 12, 8) for r in rs)
 
 
@@ -34,6 +37,20 @@ def test_summary_counts_add_up(data):
     assert s["cash_left_pkr"] == pytest.approx(s["amount_pkr"] - s["invested_pkr"] - s["fees_pkr"], abs=0.01)
     assert s["status"] == "preliminary" and s["risk"]["band"] in ("below", "fits", "above")
     assert set(s["excluded_debatable_reasons"]) == set(s["excluded_debatable"])
+    shares = s["invested_pct"] + s["fees_pct"] + s["reserve_pct"] + s["unallocated_pct"] + s["rounding_pct"]
+    assert shares == pytest.approx(100, abs=0.05) and s["requested_level"] == "moderate"
+
+
+def test_p2_comparison_and_break_report(data):
+    cmp_ = compare_p2_first(data, date(2026, 12, 8))
+    assert [r["risk_level"] for r in cmp_] == list(LEVELS) and not any(r["variants"] for r in cmp_)
+    assert cmp_[2]["weights_method"].startswith("inverse volatility (the aggressive level's method")
+    assert data.settings.advisor_starter_weights["aggressive"] == "blend"          # the data's own settings are untouched
+    t = sorted(data.universe.tickers())[0]
+    rep = break_report(data, [t, "NOPE"], date(2026, 12, 8))
+    assert rep["NOPE"] == {"error": "no prices"}
+    assert set(rep[t]) == {"window_from", "breaks_all_history", "breaks_in_window"}
+    assert all(e["date"] >= rep[t]["window_from"] for e in rep[t]["breaks_in_window"])
 
 
 def test_run_all_and_main_print_numbers_only(data, capsys, tmp_path):
@@ -43,3 +60,25 @@ def test_run_all_and_main_print_numbers_only(data, capsys, tmp_path):
     assert main(["--synthetic", "30", "--days", "300", "--json", str(out)]) == 0
     text = capsys.readouterr().out
     assert "synthetic fixture" in text and "postgres" not in text.lower() and out.exists()
+    assert "time per plan (with variants): first" in text and "P2's first setting" in text
+
+
+def test_break_report_finds_an_injected_split_and_the_item_near_it():
+    from app.advisor.data import AdvisorData
+    from app.portfolio.market import MarketData
+    from app.schemas import EvidenceItem
+
+    base = synthetic_data(30, 300)
+    t = sorted(base.universe.tickers())[0]
+    f = base.market.frames[t].copy()
+    cols = [c for c in ("open", "high", "low", "close") if c in f]
+    f.loc[f.index[-20:], cols] = f.loc[f.index[-20:], cols] * 0.5          # a 1:2 split 20 rows before the end
+    split_day = f["date"].iloc[-20]
+    item = EvidenceItem(id=f"{t}-ANN-1", ticker=t, source="test", kind="filing", date=split_day, text="Bonus issue announced " * 5)
+    frames = {**base.market.frames, t: f}
+    d = AdvisorData(MarketData(frames, "synthetic", base.settings), [item], base.settings, "synthetic", base.universe, sorted(frames))
+    rep = break_report(d, [t], f["date"].iloc[-1])
+    ev = [e for e in rep[t]["breaks_in_window"] if e["date"] == split_day.isoformat()]
+    assert ev and ev[0]["raw_move_pct"] < -40
+    assert ev[0]["items_near"] and ev[0]["items_near"][0]["days_from_break"] == 0
+    assert ev[0]["items_near"][0]["text_start"].startswith("Bonus issue announced")
