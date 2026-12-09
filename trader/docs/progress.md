@@ -2,6 +2,43 @@
 
 ## Handoff
 
+- **Advisor B5 (step 0 + B5a + B5b): Q3, the portfolio advisor, `POST /advise/portfolio` (2026-12-09, `feature/advisor`).** Decisions **D51**
+  and **D52** in `docs/decisions.md` (every choice made in auto mode is marked for the team to confirm); rules, route and fields in
+  **`docs/advisor/advisor-portfolio.md`**.
+  - Current prompt: B5, done in three commits. **Step 0** (`3ab69aa`): `ADVISOR_STOCK_DEBATABLE_FIRST` true by default (D51). **B5a** (`e04c2c3`):
+    pure code `backend/app/advisor/portfolio.py` (`build_portfolio`) and `portfolio_schemas.py`, 9 `ADVISOR_PORTFOLIO_*` settings. **B5b**
+    (`d75efe3`): `portfolio_service.py`, `portfolio_explain.py`, the routes in `app/api/advisor.py`, the Flutter recorder.
+  - Done:
+    - **Intake:** a missing risk level, goal, horizon, or holdings-and-cash returns `needs_intake` with the questions; no job, no model call.
+    - **T0 by code, every holding:** scorecard id, weight against the cap, risk share, correlated pairs (pairwise cap), sector proxy (labelled
+      proxy, no trade on it), goal fit, stored debate, evidence depth, flags; only flagged holdings need attention. Portfolio against the band.
+    - **Three candidates** (minimal / balanced / goal-focused) under `ADVISOR_PORTFOLIO_TURNOVER_MAX` 0.30 (buys and sales together; rule fixes
+      first). Breach exit, trim to cap, pair cap, uniform trim above the band; half / all of a confident 'down'; 10 % goal moves; buys to new
+      low-correlation candidates (else to holdings) only on a passing debate, never of a non-debatable stock.
+    - **Each candidate:** trades with lots and fees, turnover, cash after, new weights, band label (D49 retry), 80 % range, chance of loss, debate,
+      scorecard ids, evidence depth, breaches left. Do-no-harm recommendation; counterfactual without and with flipped holding debates.
+    - **Route and job:** the holdings' stored L2 runs only (never a new debate to review a holding); the trades largest first, stored first, at
+      most K new (3 interactive, 8 deep); the review again; one checked explanation with a template fallback. `POST /advise/portfolio/{id}/check`
+      ("check these too") with the deep cap. `left_trades`, `not_yet_checked`, `recommendation_changed`; seconds per stage logged.
+    - **Flutter fixtures:** `python -m tests.record_flutter_samples --advisor <folder>` now also writes 11 `portfolio_*.json` files; written to the
+      Flutter repo's `test/fixtures/advisor/` (30 files there now, the folder untracked); nothing committed there.
+  - Tests: `trader/backend` **1,540 passed, 7 skipped, 4 xfailed**; root **550 passed, 2 skipped** (both once, before the B5b code commit;
+    docs-only commits not tested). New: `tests/test_advisor_portfolio.py` (49), `tests/test_advisor_portfolio_api.py` (37), 1 in `test_advisor_stock.py`.
+  - Not done / not checked:
+    - Nothing ran on real prices, the database or a real model (no real-data run allowed). The time of K L2 debates on a real model is unknown;
+      so is how many destinations `demo-v5` leaves for a real portfolio.
+    - Counting new cash in the turnover limit means a large top-up is invested over more than one review (D52 choice, to confirm).
+    - The synthetic prices fall over the last year, so tests use wide bands where they need a recommendation.
+    - Jobs live in memory. Capital-gains tax not modelled. Fees, lot size TO CONFIRM. The Flutter app does not read the fixtures yet.
+  - Files touched: `backend/app/advisor/{portfolio.py, portfolio_schemas.py, portfolio_service.py, portfolio_explain.py}` (new),
+    `backend/app/api/advisor.py`, `backend/app/core/config.py`, `backend/.env.example`, `backend/tests/{test_advisor_portfolio.py,
+    test_advisor_portfolio_api.py}` (new), `backend/tests/{test_advisor_stock.py, record_flutter_samples.py}`, `docs/decisions.md`,
+    `docs/advisor/{advisor-portfolio.md (new), advisor-stock.md}`, this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - Test commands: from `trader/backend`, `../.venv/Scripts/python -m pytest tests/test_advisor_portfolio.py tests/test_advisor_portfolio_api.py`;
+    full: `../.venv/Scripts/python -m pytest`. Root: `venv/Scripts/python -m pytest`.
+  - **Exact next step:** prompt **B6**, the smoke script (`advisor-build-plan.md` B6). Still open: a read-only check of `build_stock` and
+    `build_portfolio` on `demo-v5`, a real-model L2 run for its time, and the team's confirmation of the D49 to D52 choices.
+
 - **Advisor B4 (B4a + B4b): Q2 Analysis as an advisor, `POST /advise/stock` (2026-12-09, `feature/advisor`).** Decision **D50** in
   `docs/decisions.md` (every choice made in auto mode is marked for the team to confirm); rules, route and fields in **`docs/advisor/advisor-stock.md`**.
   - Current prompt: B4, done in two parts like B3. **B4a** (commit `f6a88b9`): pure code `backend/app/advisor/stock.py` (`build_stock`) and

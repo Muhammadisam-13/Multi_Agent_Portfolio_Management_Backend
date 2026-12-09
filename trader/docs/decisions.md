@@ -732,3 +732,46 @@ filtered to debatable stocks (`app/data/universe.json`) **before** the top `ADVI
   (`Q2_CAND_DEBATABLE`).
 - Tests: `test_debatable_first_is_the_default_and_false_restores_the_literal_order` pins the default and checks both orders (synthetic prices).
   Not measured on `demo-v5` (no real-data run in this task).
+
+## D52. Q3, the portfolio advisor: `POST /advise/portfolio` (advisor build plan B5, 2026-12-09; choices made in auto mode, team to confirm)
+B5 was built in two parts: **B5a** pure code (`backend/app/advisor/portfolio.py`, `build_portfolio`) and **B5b** the route, the debates, the
+explanation and the Flutter fixtures (`portfolio_service.py`, `portfolio_explain.py`, `app/api/advisor.py`). Rules, route and fields:
+`docs/advisor/advisor-portfolio.md`. Everything reuses B3 / B4 pieces: the starter's screens, minimum variance and fit-tilted weights
+(`_Planner`), Q2's lots, fees, destination caps, debate rows and band retry (`stock._Advisor`, `row_of`, `RETRY_STEPS`), the shared debate
+rounds (`debate_rounds`) and stored-run reuse rule, the checked explanation (`explain_lines`) and the job pattern.
+Where the plans left a choice open, the most careful option was taken. **Each choice below is for the team to confirm.**
+- **Turnover** = the value of every buy and every sale together, as a share of equity before the trades, at most `ADVISOR_PORTFOLIO_TURNOVER_MAX`
+  (0.30). Investing new cash counts too, so a large new-cash top-up is invested over more than one review. Rule fixes come first (scaled down,
+  with the breach left named, when they alone exceed the limit), then debate sales, goal moves, then buys. *Why:* the limit bounds what one
+  review can change; not counting new cash would let one review move most of a small portfolio.
+- **Holdings are never debated anew to review them.** Only their stored runs are read (the reuse rule: same `bundle_hash`, no question, current
+  templates, L2, 5 days). *Why:* the number of model calls must not grow with the number of holdings (20 or 50 holdings would otherwise mean 20 or
+  50 debates), and a debate sale needs a confident faithful 'down', which a missing run cannot give. A holding without a run keeps the `weak` row
+  and is never sold on a debate. A holding that a candidate would **buy more of** is a buy like any other and is debated as a trade, under K.
+- **K** counts new debates only (stored runs are free): `ADVISOR_PORTFOLIO_K_INTERACTIVE` 3, `ADVISOR_PORTFOLIO_K_DEEP` 8 (request field
+  `review`: `interactive` / `deep`). Trades are debated largest first. "Check these too" (`POST /advise/portfolio/{job_id}/check`) is a new job on
+  the finished review with the deep cap; runs already made are found again through the store.
+- **Debates** at `ADVISOR_PORTFOLIO_DEBATE_LEVEL` L2 over `_HORIZON_DAYS` 5 (as Q2), passing at `ADVISOR_PORTFOLIO_COMPOSITE_MIN` 0.4.
+- **Three candidates:** *minimal* = rule fixes only (liquidity breach sold in full, trims to the weight cap and the pair cap, a uniform trim when
+  above the band); *balanced* = also half of a confident 'down' sold, spare cash to up to 2 new stocks in minimum-variance proportions;
+  *goal-focused* = a confident 'down' sold in full, 10 % (`ADVISOR_STOCK_MOVE_SHARE`) moved out of holdings that fail the goal's filter, spare
+  cash to up to 3 new stocks in fit-tilted proportions (`ADVISOR_PORTFOLIO_NEW_STOCKS`).
+- **Destinations:** new stocks (scoring universe, screens, goal filter, debatable, not held, correlation with every remaining holding at most the
+  level's limit, top `ADVISOR_PORTFOLIO_CANDIDATES` 5 by fit) while the level's `max_stocks` leaves room; otherwise buys add to holdings that are
+  debatable, pass the goal filter and are under the cap. A stock that cannot be debated is never bought or added to (tested at every level and goal).
+- **Pairwise cap is the main guard:** two holdings with correlation above the level's `max_correlation` and together above `pair_max_weight`
+  are trimmed in proportion. The sector proxy (a correlation group) is shown, labelled "proxy", and **no trade is made on it**.
+- **Above the band:** the uniform trim aims at `ADVISOR_STARTER_VOL_RETRY_SHARE` (95 %) of the band's edges; if that does not fit the turnover
+  limit no such trim is made and the candidate stays above (not recommended). Buys that push a candidate above the band are retried once,
+  scaled down (D49's steps).
+- **Flags** needing attention: over the cap, illiquid, correlated pair over the pair cap, risk share above `ADVISOR_PORTFOLIO_RISK_SHARE_MULT`
+  (2.0) x the weight cap, fails the goal filter, not scored, stale price, stored debate down. Shown but not needing attention: not debatable,
+  proxy group over the sector cap.
+- **Outcomes:** one block-bootstrap column for the whole portfolio at constant mix (the stock part at today's weights each day), fees included.
+  *Why:* a per-stock bootstrap with 50 holdings needs about 200 MB per call.
+- **Recommendation (do no harm):** among candidates not above the band and with measurable risk: fewest rule breaches left, then the highest goal
+  fit, then the smallest turnover; none when every one is above. Trades waiting for a debate are left out of every candidate.
+- **Intake:** a missing risk level, goal, horizon, or holdings-and-cash returns 200 with `needs_intake` and the questions; no job, no model call.
+  A holding with no price at all is a 422; a stale one is flagged and never traded.
+- **Not checked:** anything on real prices, the database or a real model (no real-data run in this task); the time of K L2 debates on a real
+  model; how many destinations `demo-v5` leaves.

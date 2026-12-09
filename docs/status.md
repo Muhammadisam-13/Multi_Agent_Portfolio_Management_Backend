@@ -263,6 +263,29 @@ template explanation.
 - **Not checked:** anything on real prices, the database or a real model; the L2 debate's time on a real model; how many destinations the literal
   candidate order leaves on `demo-v5`.
 
+**Advisor B5 (2026-12-09, branch `feature/advisor`): Q3, the portfolio advisor, `POST /advise/portfolio`; code and fakes only.** D51 and D52 in
+`trader/docs/decisions.md`; rules and route in `trader/docs/advisor/advisor-portfolio.md`.
+- **Step 0 (D51).** `ADVISOR_STOCK_DEBATABLE_FIRST` is now true by default: Q2's candidates are filtered to debatable stocks before the top 5.
+- **B5a, pure code (`build_portfolio`).** Every holding is checked by code: weight against the cap, share of the portfolio's risk, correlated
+  pairs (the pairwise cap is the main guard; the sector proxy is shown as a proxy only), goal fit, stored debate, evidence depth. Only flagged
+  holdings need attention.
+  - Three candidate portfolios (minimal change, balanced, goal-focused) under a turnover limit of 30 % of equity, buys and sales together.
+  - A stock is bought only on a passing debate and never if it cannot be debated. A full sale needs a confident faithful 'down' or a rule breach.
+  - Trades still waiting for a debate are ranked by size, marked "not yet fully checked" and left out.
+  - Each candidate shows trades, fees, new weights, the band label (with D49's retry), the 80 % range, the chance of a loss and the ids.
+  - The recommendation does no harm; a counterfactual rebuilds it without the holdings' debates and with them flipped.
+- **B5b, the route.** With an intake field missing, the questions come back with no job and no model call. Otherwise the code answer comes at once,
+  plus a job:
+  - the holdings' stored runs only (a holding is never debated anew to review it);
+  - then at most K new debates of the trades, largest first, stored runs first (K = 3 interactive, 8 deep);
+  - then the review again and one checked explanation with a template fallback.
+  `POST /advise/portfolio/{id}/check` ("check these too") debates the rest with the deep cap. Seconds per stage are logged. 11 Flutter fixtures were
+  recorded with a scripted fake model and written to the Flutter repo (not committed there).
+- **Measured (synthetic):** code answer about 0.2 s for 3 and for 50 holdings; 5 and 50 holdings both needed exactly K = 3 new debates.
+- **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,540 passed, 7 skipped, 4 xfailed.
+- **Not checked:** anything on real prices, the database or a real model; the time of K L2 debates on a real model. Counting new cash in the
+  turnover limit (so a large top-up is invested over more than one review) is a D52 choice to confirm.
+
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
 
