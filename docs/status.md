@@ -286,6 +286,16 @@ template explanation.
 - **Not checked:** anything on real prices, the database or a real model; the time of K L2 debates on a real model. Counting new cash in the
   turnover limit (so a large top-up is invested over more than one review) is a D52 choice to confirm.
 
+**Advisor B6 (2026-12-09, branch `feature/advisor`): the smoke script `trader/backend/scripts/advisor_smoke.py`; synthetic data and fakes only.**
+- Runs the starter, Q2 and Q3 through the real routes (TestClient) with `FakeLLM` on the synthetic snapshot; prints seconds per stage, a PASS / FAIL / SKIP
+  line per rule (no look-ahead, ticker isolation, a stock that can't be debated is never bought, do no harm, the debate cap, turnover, a plan above its band
+  never recommended, the explanation check and its template fallback, risk ordering) and one summary line; exit 1 on any failure. Synthetic run: 9 pass, 0 fail,
+  12 to 15 s.
+- Found: risk ordering is **not** ordered on the 14-stock snapshot (13.71 / 12.98 / 16.13 %), the known P2 limit (D48, D49); the script checks it on the
+  40-stock fixture (ordered) and prints the 14-stock result as a note. The "above its band" rule prints SKIP when no plan is above its band.
+- Not checked: `--database` (built, read-only, code stages only, **not run**); anything on real prices, the database or a real model.
+- Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,542 passed, 7 skipped, 4 xfailed.
+
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
 

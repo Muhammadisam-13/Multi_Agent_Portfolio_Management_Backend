@@ -2,6 +2,34 @@
 
 ## Handoff
 
+- **Advisor B6: the smoke script `backend/scripts/advisor_smoke.py` (2026-12-09, `feature/advisor`).**
+  - Current prompt: B6, one code commit (`c8c5ff1`). The script starts nothing external. It runs the starter, Q2 and Q3 through the real routes
+    (TestClient) with the scripted `FakeLLM` of `tests/record_flutter_samples.py` on the synthetic advisor snapshot, prints seconds per stage, one
+    PASS / FAIL / SKIP line per rule and one SUMMARY line, and exits 1 on any FAIL.
+  - Rules: no look-ahead (date fields, the future item's id, as_of after the data gives 422, bundle), ticker isolation (bundles of the stocks used),
+    a stock that can't be debated is never bought (KEL and PAEL), do no harm, the debate cap, turnover under the limit, a plan above its band is
+    never recommended, the explanation check and its template fallback, risk ordering conservative <= moderate <= aggressive.
+  - Run: synthetic run 12 to 15 s, 9 PASS, 0 FAIL. `--database [--snapshot demo-v5]` is built (code stages only, read-only, reuses
+    `advisor_starter_check.database_data`) but **was not run** (no real-data run allowed in this task).
+  - Found while building it (not changed):
+    - **Risk ordering is not ordered on the 14-stock snapshot**: volatility 13.71 / 12.98 / 16.13 % (conservative / moderate / aggressive). This is the
+      known P2 limit (strict xfails in `test_advisor_starter_d48.py`; D48, D49). The script therefore checks the rule on the 40-stock realistic fixture
+      (seed 7: 7.09 / 10.39 / 15.84, ordered) and prints the 14-stock result as a NOTE. I did not loosen the rule.
+    - "a plan above its band is never recommended" is **not exercised** when no plan is above its band; the script then prints SKIP, not PASS (on the
+      synthetic snapshot none was above, so it prints SKIP; the unit tests cover the rule).
+    - "Do no harm" for Q3 means a recommended candidate holds no trade that is still waiting for its debate; trades still waiting are listed in
+      `pending_trades` and left out, by design (D52).
+  - Tests: `trader/backend` **1,542 passed, 7 skipped, 4 xfailed**; root **550 passed, 2 skipped** (both once, before the code commit; docs-only commits
+    not tested). New: `tests/test_advisor_smoke.py` (2: the synthetic run exits 0 with a line per rule; a failing rule exits 1).
+  - Not checked: anything on real prices, the database or a real model; the HTTP server over a real socket (TestClient only); the Flutter app.
+  - Files touched: `backend/scripts/advisor_smoke.py`, `backend/tests/test_advisor_smoke.py` (new), this file, `docs/ai_usage_log.md`, `../docs/status.md`,
+    `../docs/ai_usage_log.md`.
+  - Test commands: from `trader/backend`, `../.venv/Scripts/python -m pytest tests/test_advisor_smoke.py`; the script: `../.venv/Scripts/python
+    scripts/advisor_smoke.py`. Full: `../.venv/Scripts/python -m pytest`. Root: `venv/Scripts/python -m pytest`.
+  - **Exact next step:** prompt **F1** (Flutter): read `test/fixtures/advisor/` (30 files) in the Flutter repo and build the advisor screens against
+    the three routes. Still open: a read-only check of `build_stock` and `build_portfolio` on `demo-v5` (`advisor_smoke.py --database` can do it),
+    a real-model L2 run for its time, and the team's confirmation of the D49 to D52 choices.
+
 - **Advisor B5 (step 0 + B5a + B5b): Q3, the portfolio advisor, `POST /advise/portfolio` (2026-12-09, `feature/advisor`).** Decisions **D51**
   and **D52** in `docs/decisions.md` (every choice made in auto mode is marked for the team to confirm); rules, route and fields in
   **`docs/advisor/advisor-portfolio.md`**.
