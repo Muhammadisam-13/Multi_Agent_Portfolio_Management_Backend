@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agents.schemas import DebateRun
-from app.api.portfolio import get_market, get_store_factory, get_suggest_llm
+from app.api.portfolio import get_evidence_key, get_market, get_store_factory, get_suggest_llm
 from app.core.config import get_settings
 from app.llm import FakeLLM
 from app.main import create_app
@@ -32,6 +32,7 @@ def api(tmp_path):
     holder = {"llm": None}
     app.dependency_overrides[get_suggest_llm] = lambda: holder["llm"]
     app.dependency_overrides[get_store_factory] = lambda: (lambda: object())
+    app.dependency_overrides[get_evidence_key] = lambda: None          # evidence of stored runs not checked here (tests/test_suggest_evidence.py)
     c = TestClient(app)
     c.s, c.m, c.holder, c.app = s, m, holder, app
     return c

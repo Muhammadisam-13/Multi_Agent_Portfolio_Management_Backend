@@ -1,8 +1,10 @@
 """Debates for a suggestion: a stored run first, the model only if needed and allowed (Prompt 8, D38).
 
 `DebateSource.get(ticker, as_of, horizon, level)`:
-  1. a stored run with status ok, the same ticker, as_of and horizon (never another horizon), a faithfulness report at the same level, and the CURRENT
-     bull / bear / judge template versions; the newest one wins;
+  1. a stored run with status ok, the same ticker, as_of and horizon (never another horizon), a faithfulness report at the same level, the CURRENT
+     bull / bear / judge template versions and, when an `evidence_key` is given (the API always gives one), the SAME EVIDENCE: the run's `bundle_hash`
+     must equal the hash of the bundle the debate would read now. A run made on another snapshot whose bundle differs (demo-v3 vs demo-v5), or stored
+     without a hash, is not reused, and the reason says so. The newest matching run wins;
   2. only with SUGGEST_ACCEPT_OLDER_TEMPLATES (or `accept_older=True`): the same, made with older templates; the pick then says which versions it used;
   3. otherwise, when a model is given and model calls are allowed: the faithful debate (`run_faithful_debate`) is run and stored;
   4. otherwise: no debate ("no stored debate and model calls are off").
@@ -14,12 +16,14 @@ The run's `outcome` (set later by the outcome tracker) is never read here.
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Callable
 
-from app.agents.debate import DebateInputError
+from app.agents.debate import DebateInputError, build_debate_context
 from app.agents.schemas import DebateRun, JudgeDecision, prediction_from
 from app.agents.storage import DebateRepository
 from app.agents.templates import load_template
 from app.core.config import Settings
+from app.evidence.store import EvidenceStoreError
 from app.faithfulness.pipeline import effective_direction, run_faithful_debate
 from app.faithfulness.report import HOLD_REASON
 from app.llm.base import LLM
@@ -27,6 +31,26 @@ from app.portfolio.schemas import DebateSummary
 from app.schemas import Prediction
 
 MODEL_ERRORS = {"quota_exhausted", "rate_limited", "provider_unreachable", "auth_error", "model_not_found", "unavailable"}
+
+
+# (ticker, as_of, horizon) -> the bundle_hash a debate would record now; raises DebateInputError / EvidenceStoreError when it cannot be computed.
+EvidenceKey = Callable[[str, date, int], str]
+
+
+def bundle_key(store_factory, settings: Settings) -> EvidenceKey:
+    """The evidence key from a store: the debate's own `build_debate_context(...).bundle_hash` (the same code that stamps a new run), so a stored run
+    matches only when its bundle holds exactly the same items. The store is loaded on first use; each key is computed once per suggestion."""
+    cache: dict[tuple, str] = {}
+
+    def key(ticker: str, as_of: date, horizon: int) -> str:
+        k = (ticker.strip().upper(), as_of, horizon)
+        if k not in cache:
+            store = store_factory() if store_factory else None
+            if store is None:
+                raise EvidenceStoreError("no evidence store is configured")
+            cache[k] = build_debate_context(store, k[0], as_of, horizon, settings).bundle_hash
+        return cache[k]
+    return key
 
 
 def current_templates() -> dict[str, str]:
@@ -130,8 +154,11 @@ def summarize(lk: Lookup) -> DebateSummary:
 
 class DebateSource:
     def __init__(self, repo: DebateRepository, settings: Settings, llm: LLM | None = None, store_factory=None, stored_only: bool | None = None,
-                 accept_older: bool | None = None, off_reason: str = ""):
+                 accept_older: bool | None = None, off_reason: str = "", evidence_key: EvidenceKey | None = None):
         self.repo, self.settings = repo, settings
+        self.evidence_key = evidence_key                      # None: the evidence of a stored run is not checked (model-free unit tests, verify.py)
+        self.not_reused: dict[tuple, str] = {}                # (ticker, as_of, horizon, level) -> why matching stored runs were not reused
+        self.rejected_other_evidence = 0                      # stored runs skipped because their evidence differs from the current one
         self.llm = _Recording(llm) if llm is not None else None
         self.store_factory = store_factory                    # () -> EvidenceStore, only needed for a new debate
         self.stored_only = settings.suggest_stored_only if stored_only is None else stored_only
@@ -152,6 +179,23 @@ class DebateSource:
                 and r.final_prediction is not None]
         if not runs:
             return None
+        if self.evidence_key is not None:
+            try:
+                expected = self.evidence_key(ticker, as_of, horizon)
+            except (DebateInputError, EvidenceStoreError) as exc:
+                self.not_reused[(ticker, as_of, horizon, level)] = (f"{len(runs)} stored run(s) not used: the current evidence could not be read to "
+                                                                    f"check them ({exc})")
+                return None
+            same = [r for r in runs if r.bundle_hash and r.bundle_hash == expected]
+            other = [r for r in runs if r not in same]
+            if other:
+                self.rejected_other_evidence += len(other)
+                snaps = ", ".join(sorted({r.snapshot or "unknown" for r in other}))
+                self.not_reused[(ticker, as_of, horizon, level)] = (f"{len(other)} stored run(s) not used: made on other evidence (snapshot {snaps}; "
+                                                                    f"their bundle differs from the current one or has no hash)")
+            runs = same
+            if not runs:
+                return None
         now = current_templates()
         exact = [r for r in runs if {k: v.version for k, v in r.templates.items()} == now]
         pick = exact or (runs if self.accept_older else [])
@@ -169,9 +213,11 @@ class DebateSource:
         hit = self.stored(ticker, as_of, horizon, level)
         if hit is not None:
             return hit
+        skipped = self.not_reused.get((ticker, as_of, horizon, level))
         if self.llm is None or self.stored_only:
             why = self.off_reason or ("SUGGEST_STORED_ONLY is set" if self.stored_only else "no model is configured")
-            return Lookup(None, "none", f"no stored debate for {ticker} as of {as_of} at {horizon} days and level {level}, and model calls are off ({why})")
+            return Lookup(None, "none", f"no stored debate for {ticker} as of {as_of} at {horizon} days and level {level}, and model calls are off ({why})"
+                          + (f"; {skipped}" if skipped else ""))
         if self.stopped:
             return Lookup(None, "none", f"not debated: model calls were stopped earlier in this suggestion ({self.stopped})", error_kind=self.stopped_kind)
         try:
@@ -188,7 +234,7 @@ class DebateSource:
                 self.stopped, self.stopped_kind = run.error or run.error_kind, run.error_kind
                 self.resets_at = getattr(self.llm.last_error, "resets_at", None) or None
             return Lookup(None, "none", f"the debate failed ({run.error_kind}): {run.error}; run {run.run_id} is stored", error_kind=run.error_kind)
-        return Lookup(run, "new", f"new debate run {run.run_id}")
+        return Lookup(run, "new", f"new debate run {run.run_id}" + (f"; {skipped}" if skipped else ""))
 
 
 def hold_text() -> str:
