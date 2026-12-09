@@ -2,6 +2,29 @@
 
 ## Handoff
 
+- **Advisor B3c: one read-only real-data check of the B3b route's code, debate stage stubbed (2026-12-09, `feature/advisor`).** Results in
+  **`docs/advisor/advisor-starter-real.md` section 8**. No code behind the route, setting or threshold changed.
+  - Current prompt: B3c. `advisor_starter_check.py --database --snapshot demo-v5 --warm --advice` once: 15 requests (the 13 usual plus 500k and 10m
+    balanced moderate), no model, no stored runs, no new debate, template explanation.
+  - Done (commit `c66b653`: the script's `--advice` option, 1 test):
+    - **Time:** warm-up 11.11 s; first plan after it 0.16 s; the others 0.14 to 1.17 s (mean 0.84); none over 3 s.
+    - **Retry:** one plan above its band (1m moderate stability, 22.79 %), retried at scale 0.855, fits (19.47 %), 13.08 % held in cash. No plan was
+      not recommended, none needed a safer-plan promotion, none was above its band without a retry.
+    - **`left_plan`:** empty in all 15 (expected: no views, so the plan built again is the same plan; this does not test the rule).
+    - **Money:** conservative invests about 60 % at 1m and 5m (20 % reserve, 20 % unallocated), moderate about 90 %, aggressive about 95 %; the
+      full table is in section 8.4.
+    - The template explanation passed its check in all 15.
+  - Tests: `trader/backend` **1,381 passed, 7 skipped, 4 xfailed**; root **550 passed, 2 skipped** (both once, before the code commit; docs-only
+    commits were not tested).
+  - Not checked: the HTTP route and job manager on real data (functions called directly); any debate view (so no swap, no real `left_plan`, no
+    promotion or "not recommended" on real prices); a real model; other dates; the lab machine's warm-up; Flutter against the route.
+  - Files touched: `backend/scripts/advisor_starter_check.py`, `backend/tests/test_advisor_starter_check.py`, `docs/advisor/advisor-starter-real.md`,
+    this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`. Read-only: one database connection, counted and set read-only;
+    no URL or setting printed; the full output stayed in a scratch folder.
+  - **Exact next step:** prompt **B4**: `POST /advise/stock` (Q2 analysis as an advisor, `advisor-build-plan.md` B4). Still open from B3b: a run of
+    the route with stored debate views (to see swaps, `left_plan` and the promotion on real prices) and the team's confirmation of the D49
+    interpretations.
+
 - **Advisor B3b: `POST /advise/starter` with debates and a checked explanation; D49 step 0 (2026-12-09, `feature/advisor`).** Decision **D49**
   in `docs/decisions.md`; route and fields in **`docs/advisor/advisor-starter-api.md`**; rules in `docs/advisor/advisor-starter.md`.
   - Current prompt: B3b. Step 0 (D49): P2 default, the band rule at every level, the warm-up. Steps 1-5: route as a job, debates (stored first,

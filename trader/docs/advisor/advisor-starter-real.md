@@ -448,3 +448,90 @@ Items near BAFL's break:
   back to P2 alone (ordered on 44 of 60 synthetic cases; all three levels fit on 2026-12-08). Both are settings:
   - `ADVISOR_STARTER_WEIGHTS`;
   - `ADVISOR_STARTER_MV_SHARE`.
+
+## 8. After B3b and D49 (third read-only run, B3c, 2026-12-09)
+
+One run of `python scripts/advisor_starter_check.py --database --snapshot demo-v5 --warm --advice` (from `trader/backend`), at as_of 2026-12-08. No
+model call; no code, setting or threshold changed.
+
+- **Data.** Prices from `evidence.prices` to 2026-12-08 (100 tickers, 7.9 s) and the `demo-v5` items (19,754, hash checked, 2.9 s), on **one** database
+  connection set read-only. Nothing was written. Only counts, tickers and numbers were printed; the full output stayed in a scratch folder.
+- **What ran.** The 15 requests of section 7 (the 13 usual plus PKR 500,000 and 10,000,000 balanced moderate). For each, `build_starter` with its
+  variants (timed as `POST /advise/starter` times its first answer), then `run_debates_and_explain` unchanged, with the debate stage stubbed: a
+  repository with no stored runs, no model, no new debate (`new_debates` 0, `stored_debates` 0 in all 15), and the template explanation.
+  `--advice` is new in the script (one test).
+
+### 8.1 Time
+
+| What | Seconds |
+|---|---|
+| Warm-up (scorebook 0.52 s, then the indicators of 100 stocks) | 11.11 |
+| First plan after the warm-up (PKR 100,000 conservative) | 0.16 |
+| Later plans (with variants), 14 plans | 0.14 to 1.17, mean 0.84 |
+| Longest plan: PKR 10,000,000 moderate | 1.17 |
+| The job's stage 2 (rebuild with no views, template) | 0.14 to 1.18; the template itself about 0.001 |
+
+- No plan took over 3 s after the warm-up. The first plan after the warm-up was fast; that request is a small one (3 picks), so it says little about
+  the first big plan. The first big plan (PKR 1,000,000 conservative, run 4) took 0.76 s, also after the warm-up and with the indicators in place.
+- The warm-up (11.1 s) is longer than the 3.1 s measured on synthetic prices (section 5 of `advisor-starter-api.md`). It runs in the background at
+  startup; a request waits at most `ADVISOR_WARM_WAIT_S` = 120 s.
+
+### 8.2 Plans above their band: the retry
+
+- **No requested plan was above its band after the retry, and none was above its band without being retried.** 14 plans fit or were below
+  their band on the first build; 1 was above and was retried.
+- **Run 12, PKR 1,000,000 moderate stability: retried, fits afterwards.** Volatility 22.79 % was above the stability limit; the same picks at scale
+  0.8546 gave 19.47 % volatility and 18.23 % drawdown, which fits. 13.08 % of the amount is held in cash for volatility (and said so). It is recommended,
+  and there was no promotion of a safer plan, because none was needed. **Not recommended: 0 plans. Safer plan promoted: 0 plans.**
+- **Runs 1 to 3, PKR 100,000, are below their band** (7.84, 10.72, 18.12 % volatility; 3 picks each). Below the band is not retried and not flagged;
+  the amount allows three positions at the cap (section 7.2).
+- The retry's "not recommended" and promotion paths therefore **did not occur** on this date; they are still tested on synthetic prices only.
+
+### 8.3 `left_plan`
+
+- **Empty for all 15 plans.** This is expected here and should not be read as a check of the rule: with no debate views the plan built again is the
+  same plan (same picks in all 15), so no pick can leave it without a swap. The `left_plan` logic on real data needs a run with views (it needs
+  stored or new debates), which this task did not allow.
+
+### 8.4 Money: invested, reserve, unallocated (% of the amount)
+
+| Run | Request | Picks | Invested | Reserve | Unallocated | Held for vol. | Vol % / band |
+|---|---|---|---|---|---|---|---|
+| 1 | 100k conservative | 3 | 29.53 | 20.0 | 50.0 | 0 | 7.84 below |
+| 2 | 100k moderate | 3 | 43.91 | 10.0 | 45.0 | 0 | 10.72 below |
+| 3 | 100k aggressive | 3 | 74.10 | 5.0 | 20.0 | 0 | 18.12 below |
+| 4 | 1m conservative | 6 | 59.76 | 20.0 | 20.0 | 0 | 15.85 fits |
+| 5 | 1m moderate | 6 | 89.73 | 10.0 | 0.0 | 0 | 22.04 fits |
+| 6 | 1m aggressive | 10 | 94.64 | 5.0 | 0.0 | 0 | 24.54 fits |
+| 7 | 5m conservative | 6 | 59.84 | 20.0 | 20.0 | 0 | 15.87 fits |
+| 8 | 5m moderate | 7 | 89.78 | 10.0 | 0.0 | 0 | 22.05 fits |
+| 9 | 5m aggressive | 10 | 94.76 | 5.0 | 0.0 | 0 | 24.57 fits |
+| 10 | 1m moderate growth | 6 | 89.73 | 10.0 | 0.0 | 0 | 22.04 fits |
+| 11 | 1m moderate income | 6 | 89.74 | 10.0 | 0.0 | 0 | 22.95 fits |
+| 12 | 1m moderate stability | 6 | 76.67 | 10.0 | 0.0 | 13.08 | 19.47 fits (after retry) |
+| 13 | 1m moderate preserve | 8 | 89.70 | 10.0 | 0.0 | 0 | 22.80 fits |
+| 14 | 500k moderate | 6 | 89.58 | 10.0 | 0.0 | 0 | 22.00 fits |
+| 15 | 10m moderate | 7 | 89.79 | 10.0 | 0.0 | 0 | 22.05 fits |
+
+Invested includes the lots' cost only; fees are 0.06 to 0.20 % and lot rounding 0.02 to 1.0 %, which make up the rest of each row to 100 %.
+- **Conservative** invests about 60 % at PKR 1m and 5m (reserve 20 %, unallocated 20 %: 6 stocks at the 10 % cap); **moderate** about 90 %; **aggressive**
+  about 95 %. At PKR 100,000 the cash share is large at every level (section 7.2).
+- Volatility is ordered by level at every amount (1m: 15.85 / 22.04 / 24.54 %).
+- With the debate stage stubbed, the explanation is the template in all 15 runs, and it passes the code's check in all 15.
+- The blend (D48), on the same data and in memory: conservative 15.85 %, moderate 22.32 % (8 picks), aggressive 24.88 %, all fit. Not used.
+
+### 8.5 Something clearly wrong?
+
+No: nothing above its band without a retry, no stock dropped without a reason (`left_plan` empty, and `exclusions` / `skips` carry the reasons), no
+time over 3 s after the warm-up. So nothing was changed beyond the check script's `--advice` option.
+
+### 8.6 What was checked and what was not
+
+- **Checked:** the 15 requests above on 2026-12-08 data, read-only, with the debate stage stubbed; the route's code stage and the job's stage 2 as
+  functions (the same ones the route calls), the template explanation and its check; time after a warm-up. Both full suites once, before the code
+  commit (synthetic prices and fakes only): `trader/backend` 1,381 passed, 7 skipped, 4 xfailed; root 550 passed, 2 skipped.
+- **Not checked:**
+  - the HTTP route itself and the job manager on real data (the functions were called directly);
+  - any debate views, so the swaps, `left_plan` with real content, the promotion of a safer plan and the "not recommended" path on real prices;
+  - a model's explanation or a model debate;
+  - other as_of dates; the warm-up on the lab machine; the Flutter app against the route.

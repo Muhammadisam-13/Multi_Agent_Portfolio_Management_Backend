@@ -231,6 +231,20 @@ in `trader/docs/advisor/advisor-starter-api.md`.
 - **Not checked:** anything on real prices, the database or a real model (no read was allowed); the warm-up time on real data.
 - **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,380 passed, 7 skipped, 4 xfailed.
 
+**Advisor B3c (2026-12-09, branch `feature/advisor`): one read-only check of the B3b starter code on real prices; the debate stage stubbed.**
+`trader/backend/scripts/advisor_starter_check.py --database --snapshot demo-v5 --warm --advice` ran 15 requests at 2026-12-08 (the 13 usual plus
+PKR 500,000 and 10,000,000 balanced moderate) through the route's two stages as functions, with no model, no stored runs, no new debate and the
+template explanation.
+- Data: prices from `evidence.prices` to 2026-12-08 and the `demo-v5` items (hash checked), one database connection set read-only; counts and
+  numbers only were printed.
+- Time: warm-up 11.11 s; first plan after it 0.16 s; later plans 0.14 to 1.17 s; none over 3 s.
+- Retry: one plan was above its band (1m moderate stability, 22.79 %), retried to 19.47 % (fits, 13.08 % held in cash). None was not recommended, none
+  was promoted to a safer plan, none was above its band without a retry. `left_plan` empty in all 15 (no debate views, so it tests nothing).
+- Invested: conservative about 60 % at 1m and 5m, moderate about 90 %, aggressive about 95 %. The template explanation passed its check in 15 of 15.
+- Changed: only the script's `--advice` option (1 test). Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,381 passed, 7 skipped,
+  4 xfailed. Details: `trader/docs/advisor/advisor-starter-real.md` section 8.
+- Not checked: the HTTP route and job manager on real data, any debate views (swaps, a real `left_plan`, promotion), a real model, other dates.
+
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
 
