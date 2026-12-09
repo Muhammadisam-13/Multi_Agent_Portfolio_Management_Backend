@@ -99,3 +99,34 @@ def test_too_small_names_the_weighting_method_and_the_amount(data):
     assert [k.ticker for k in out] == ["A", "B"]
     assert out[0].reason.startswith("minimum variance gave it no weight (0 % of the amount)")
     assert out[1].reason.startswith("minimum variance gave it 1.20% of the amount (PKR 12,000)") and "PKR 25,000" in out[1].reason
+
+
+# --- P2: aggressive uses inverse volatility; planned volatility is ordered by level -----------------------------------------------------------
+def test_weighting_method_per_level(data):
+    m = {lv: build_starter(rreq(risk_level=lv), data, variants=False).weights_method for lv in ("moderate", "aggressive")}
+    assert m["moderate"].startswith("minimum variance")
+    assert m["aggressive"].startswith("inverse volatility (the aggressive level's method, D48)")
+
+
+@pytest.mark.parametrize("seed", [7, 23, 99])
+@pytest.mark.parametrize("amount", [100_000, 500_000, 1_000_000, 5_000_000])
+def test_planned_volatility_is_ordered_conservative_moderate_aggressive(seed, amount):
+    d = _DATA.get(seed) or _DATA.setdefault(seed, rdata(seed=seed))
+    vols = [build_starter(rreq(amount_pkr=amount, risk_level=lv), d, variants=False).risk.volatility_pct for lv in ("conservative", "moderate", "aggressive")]
+    assert vols[0] <= vols[1] <= vols[2], vols
+
+
+_DATA: dict[int, AdvisorData] = {}
+
+
+def test_weight_methods_setting_is_validated():
+    from pydantic import ValidationError
+
+    s = Settings(_env_file=None)
+    assert s.advisor_starter_weights == {"conservative": "min_variance", "moderate": "min_variance", "aggressive": "inverse_vol"}
+    for bad in ({"conservative": "min_variance", "moderate": "min_variance"}, {"conservative": "min_variance", "moderate": "equal",
+                                                                               "aggressive": "inverse_vol"}):
+        with pytest.raises(ValidationError, match="ADVISOR_STARTER_WEIGHTS"):
+            Settings(_env_file=None, advisor_starter_weights=bad)
+    all_mv = Settings(_env_file=None, advisor_starter_weights={k: "min_variance" for k in LEVELS})
+    assert build_starter(rreq(risk_level="aggressive"), rdata(all_mv), variants=False).weights_method.startswith("minimum variance")

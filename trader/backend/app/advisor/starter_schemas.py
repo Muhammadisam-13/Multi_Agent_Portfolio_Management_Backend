@@ -38,7 +38,9 @@ RULES: dict[str, str] = {
     "R3_POSITIONS": "number of stocks = min(level's max_stocks, floor(investable amount / minimum sensible position)), at least 1",
     "R3_SMALL_AMOUNT": "a small amount gives few stocks, said plainly",
     "R4_CASH_RESERVE": "the level's cash reserve stays in cash",
-    "R4_WEIGHTS": "weights by minimum variance on up to HISTORY_LOOKBACK_DAYS of joint returns; inverse volatility when the covariance is unstable",
+    "R4_WEIGHTS": ("weights by the level's method (ADVISOR_STARTER_WEIGHTS, D48: minimum variance at conservative and moderate, inverse volatility "
+                   "at aggressive) on up to HISTORY_LOOKBACK_DAYS of joint returns; minimum variance falls back to inverse volatility when the "
+                   "covariance is unstable"),
     "R4_WEIGHT_CAP": "no stock above the level's max_weight of the amount; what the caps cannot place stays in cash",
     "R4_MIN_POSITION": ("after weighting, a pick whose budget is under the minimum position (ADVISOR_STARTER_MIN_POSITION_PKR, or the weight cap "
                         "of the amount if smaller) is dropped with the cause named (for example 'minimum variance gave it no weight'), the next "

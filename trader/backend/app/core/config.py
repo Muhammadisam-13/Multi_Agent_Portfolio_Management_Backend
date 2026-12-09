@@ -249,6 +249,10 @@ class Settings(BaseSettings):
     advisor_starter_not_debated_shown: int = Field(10, ge=0)               # how many "scored by code, not debated" stocks are listed
     # Trading days simulated per horizon; at most the history used (HISTORY_LOOKBACK_DAYS), so 1-3 years and 3+ years simulate one year and say so.
     advisor_starter_horizon_days: dict[str, int] = Field(default_factory=lambda: {"under_1y": 125, "1_3y": 250, "3y_plus": 250})
+    # Weighting method per risk level (D48 P2): minimum variance concentrates in the calmest picks, which made aggressive plans calmer than moderate
+    # ones on real prices, so aggressive uses inverse volatility. Each method is capped at the level's max_weight.
+    advisor_starter_weights: dict[str, str] = Field(default_factory=lambda: {"conservative": "min_variance", "moderate": "min_variance",
+                                                                             "aggressive": "inverse_vol"})
 
     @field_validator("advisor_goal_weights")
     @classmethod
@@ -270,6 +274,13 @@ class Settings(BaseSettings):
         from app.advisor.starter import validate_horizon_days
 
         return validate_horizon_days(v)
+
+    @field_validator("advisor_starter_weights")
+    @classmethod
+    def _starter_weights_ok(cls, v):
+        from app.advisor.starter import validate_weight_methods
+
+        return validate_weight_methods(v)
 
     @field_validator("advisor_risk_bands")
     @classmethod

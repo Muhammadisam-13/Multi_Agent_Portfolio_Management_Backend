@@ -64,6 +64,19 @@ def validate_horizon_days(v: Mapping[str, int]) -> dict[str, int]:
     return out
 
 
+WEIGHT_METHODS = {"min_variance": "minimum variance", "inverse_vol": "inverse volatility"}
+
+
+def validate_weight_methods(v: Mapping[str, str]) -> dict[str, str]:
+    """ADVISOR_STARTER_WEIGHTS (D48 P2): exactly the three risk levels, each min_variance or inverse_vol."""
+    if set(v) != set(LEVEL_ORDER):
+        raise ValueError(f"ADVISOR_STARTER_WEIGHTS needs exactly {', '.join(LEVEL_ORDER)}; got {', '.join(sorted(v))}")
+    bad = {k: x for k, x in v.items() if x not in WEIGHT_METHODS}
+    if bad:
+        raise ValueError(f"ADVISOR_STARTER_WEIGHTS: unknown method(s) {bad}; use {' or '.join(WEIGHT_METHODS)}")
+    return dict(v)
+
+
 def _paisa(x: float) -> int:
     return int(round(x * 100))
 
@@ -396,7 +409,18 @@ class _Planner:
         return taken, skips + dropped, swaps, w, method, dropped
 
     def _sleeve(self, r: pd.DataFrame, taken: list[str], cap: float) -> tuple[np.ndarray, str, str]:
+        """Weights inside the invested part. The level's method comes from ADVISOR_STARTER_WEIGHTS (D48 P2): minimum variance (inverse volatility
+        when the covariance is unstable or too short), or inverse volatility; equal weights when even that has too few returns."""
         cols = sorted(taken)
+        if self.s.advisor_starter_weights[self.level] == "inverse_vol":
+            if len(r) >= 2 and all(t in r for t in cols):
+                w = project_capped_simplex(inverse_vol(r[cols].to_numpy(dtype=float)), cap)
+                return (self._reorder(w, cols, taken), f"inverse volatility (the {self.level} level's method, D48) on {len(r)} joint daily returns "
+                                                       f"({r.index[0]} to {r.index[-1]}), capped at {cap:.2%} of the invested part",
+                        "inverse volatility")
+            w = project_capped_simplex(np.full(len(cols), 1 / len(cols)), cap)
+            return (self._reorder(w, cols, taken), f"equal weights (fallback: only {len(r)} joint daily returns, too few for inverse volatility)",
+                    "equal weights")
         if len(r) >= self.s.advisor_starter_min_joint_days and all(t in r for t in cols):
             m = r[cols].to_numpy(dtype=float)
             cov = np.cov(m, rowvar=False, ddof=1)
