@@ -2,6 +2,15 @@
 
 ## Handoff
 
+- **Question gap closed in `/suggest`'s reuse (2026-12-09, `feature/advisor`), done with fakes.** `app/portfolio/debates.py` `DebateSource.stored`:
+  a stored run made with a question (`POST /debate` with `question`; blank counts as none) is never reused, with or without an evidence key, because
+  its context was ranked for that question and a suggestion runs the plain debate. The skip reason says so ("made with a question ... plain debate"),
+  and both reasons appear when runs are skipped for a question and for other evidence. Counter `rejected_question`. No change to debate or faithfulness
+  code. Tests: 3 more in `tests/test_suggest_evidence.py` (same-hash run with a question not reused, one without reused even when older, blank
+  question, rule without an evidence key, both reasons). `trader/backend` **1,140 passed, 7 skipped**; root 550 passed, 2 skipped.
+  Read-only count on the configured debate database: of the 29 stored runs reusable before, **3 were made with a question** (now skipped), 26 without.
+  **Exact next step:** prompt B2.
+
 - **B1 follow-up: `/suggest` debates on the Mizan evidence, reuse only on the same evidence (2026-12-09, `feature/advisor`), done with fakes.**
   - `get_store_factory` (`app/api/portfolio.py`): with `EVIDENCE_SOURCE=mizan` a new debate started by `/suggest` reads the same Mizan store as
     `POST /debate` (demo-v5 in database mode); an unloadable store raises `EvidenceStoreError` with the reason. Commit `5578f82`.
@@ -16,8 +25,7 @@
   - Affected stored runs (read-only count on the configured debate database and demo-v5): 31 runs, all made on `mizan:demo-v3` (29 ok, 2 failed);
     29 reusable under the old rule, all with a bundle_hash; under demo-v5 **29 have the same evidence, 0 other, 0 uncheckable**, so none is
     blocked today. Control: one trading day later the hash differs for 29 of 29.
-  - Known: reuse still ignores a debate's question (a `/debate` run with a question has the same bundle_hash but another context); unchanged.
-    `/suggest` now loads the store even when only stored runs are used (warm at startup in Mizan mode).
+  - Known: (the question gap is closed, see the entry above.) `/suggest` now loads the store even when only stored runs are used (warm at startup in Mizan mode).
   - **Exact next step:** prompt B2.
 
 - **Advisor B1, data access and the two universes (2026-12-09, branch `feature/advisor`), done with fakes; one read-only run on the configured data.**
