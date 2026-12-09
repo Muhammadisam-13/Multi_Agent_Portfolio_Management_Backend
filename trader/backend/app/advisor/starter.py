@@ -247,16 +247,21 @@ class _Planner:
                               f"and most of the amount stays in cash.")
         return n, by_amount
 
-    def walk(self, cands: list[_Cand], n: int) -> tuple[list[_Cand], list[Skip], list[Swap]]:
-        """Rule 2 (and rule 6 when views are given). A swapped stock's replacement is the stock that entered the plan because of the swaps: the
-        walk is also run without the views, and the stocks taken only with them are paired, in rank order, with the swapped stocks."""
-        taken, skips, swaps = self._walk(cands, n, self.views)
+    def walk(self, cands: list[_Cand], n: int, exclude: frozenset[str] = frozenset()) -> tuple[list[_Cand], list[Skip], list[Swap]]:
+        """Rule 2 (and rule 6 when views are given), without writing the trace (`trace_walk` does, once). A swapped stock's replacement is the
+        stock that entered the plan because of the swaps: the walk is also run without the views, and the stocks taken only with them are
+        paired, in rank order, with the swapped stocks. `exclude`: picks dropped by the minimum-position rule (D48 P1), passed over silently
+        (they are recorded as R4_MIN_POSITION skips)."""
+        taken, skips, swaps = self._walk(cands, n, self.views, exclude)
         out_swaps = swaps
         if swaps:
-            without, _, _ = self._walk(cands, n, {})
+            without, _, _ = self._walk(cands, n, {}, exclude)
             before = {c.ticker for c in without}
             newcomers = [c.ticker for c in taken if c.ticker not in before]
             out_swaps = [sw.model_copy(update={"replaced_by": newcomers[i] if i < len(newcomers) else None}) for i, sw in enumerate(swaps)]
+        return taken, skips, out_swaps
+
+    def trace_walk(self, taken: list[_Cand], skips: list[Skip], out_swaps: list[Swap], n: int) -> None:
         mc, cap_g = self.risk.max_correlation, self.s.advisor_starter_max_per_group
         self.t("R2_CORRELATION", f"correlation limit {mc:g} ({self.level}, app/portfolio/risk.py) on raw daily returns, last {self.L} trading days "
                                  f"to {self.d}: {sum(s.rule == 'R2_CORRELATION' for s in skips)} candidate(s) skipped.",
@@ -270,9 +275,9 @@ class _Planner:
                    [sw.ticker] + ([sw.replaced_by] if sw.replaced_by else []))
         if len(taken) < n:
             self.notes.append(f"Only {len(taken)} of the {n} stocks the amount allows passed every rule on {self.d}; the rest stays in cash.")
-        return taken, skips, out_swaps
 
-    def _walk(self, cands: list[_Cand], n: int, views: Mapping[str, DebateView]) -> tuple[list[_Cand], list[Skip], list[Swap]]:
+    def _walk(self, cands: list[_Cand], n: int, views: Mapping[str, DebateView],
+              exclude: frozenset[str] = frozenset()) -> tuple[list[_Cand], list[Skip], list[Swap]]:
         taken: list[_Cand] = []
         skips: list[Skip] = []
         swaps: list[Swap] = []
@@ -281,6 +286,8 @@ class _Planner:
         for c in cands:
             if len(taken) >= n:
                 break
+            if c.ticker in exclude:
+                continue
             same = [p.ticker for p in taken if c.group is not None and p.group == c.group]
             if len(same) >= cap_g:
                 skips.append(Skip(ticker=c.ticker, rank=c.rank, rule="R2_GROUP_CAP",
@@ -317,28 +324,78 @@ class _Planner:
         return taken, skips, swaps
 
     # --- rule 4 --------------------------------------------------------------------------------------------------------------------------
-    def weights(self, taken: list[str]) -> tuple[dict[str, float], str]:
-        """Target weights as shares of the amount (sum <= 1 - cash reserve, each <= max_weight)."""
+    def weights(self, taken: list[str]) -> tuple[dict[str, float], str, str]:
+        """Target weights as shares of the amount (sum <= 1 - cash reserve, each <= max_weight), the method in words and its short name
+        (`kind`, used to name the cause when a pick gets too little money). Writes no trace (`trace_weights` does, once)."""
         k, risk = len(taken), self.risk
         sleeve = 1 - risk.cash_reserve
         cap = min(1.0, risk.max_weight / sleeve)                    # the cap inside the invested part
-        self.t("R4_CASH_RESERVE", f"cash reserve {risk.cash_reserve:.0%} of the amount ({self.level}, app/portfolio/risk.py).")
         if k == 0:
-            return {}, "none (no pick)"
-        r = self.view.daily_returns(taken, self.L)
+            return {}, "none (no pick)", "none"
         if k * cap <= 1 + 1e-12:
             w = {t: min(risk.max_weight, sleeve) for t in taken}
             method = (f"every pick at the {risk.max_weight:.0%} weight cap: {k} stock(s) x {risk.max_weight:.0%} cannot reach the "
                       f"{sleeve:.0%} that could be invested")
-        else:
-            x, method = self._sleeve(r, taken, cap)
-            w = {t: float(x[i]) * sleeve for i, t in enumerate(taken)}
+            return w, method, "the weight cap"
+        r = self.view.daily_returns(taken, self.L)
+        x, method, kind = self._sleeve(r, taken, cap)
+        return {t: float(x[i]) * sleeve for i, t in enumerate(taken)}, method, kind
+
+    def trace_weights(self, w: dict[str, float], method: str, taken: list[str]) -> None:
+        risk = self.risk
+        self.t("R4_CASH_RESERVE", f"cash reserve {risk.cash_reserve:.0%} of the amount ({self.level}, app/portfolio/risk.py).")
+        if not taken:
+            return
         self.t("R4_WEIGHTS", f"weights: {method}.", list(taken))
         self.t("R4_WEIGHT_CAP", f"no stock above {risk.max_weight:.0%} of the amount; invested share before lots {sum(w.values()):.2%} "
                                 f"(cash reserve {risk.cash_reserve:.0%}).")
-        return w, method
 
-    def _sleeve(self, r: pd.DataFrame, taken: list[str], cap: float) -> tuple[np.ndarray, str]:
+    def min_position_floor(self) -> float:
+        """D48 P1: a pick's budget must reach the minimum position, or the weight cap of the amount if that is smaller (a pick AT the cap can get
+        no more, so it is never dropped for being small; the small-amount cash is shown instead, P3)."""
+        return min(self.s.advisor_starter_min_position_pkr, self.risk.max_weight * self.amount)
+
+    def too_small(self, taken: list[_Cand], w: dict[str, float], kind: str) -> list[Skip]:
+        """Picks whose budget is under `min_position_floor`, each with the cause named (D48 P1)."""
+        floor = self.min_position_floor()
+        out = []
+        for c in taken:
+            budget = w[c.ticker] * self.amount
+            if budget >= floor - 0.005:
+                continue
+            if budget < 0.005:
+                why = f"{kind} gave it no weight (0 % of the amount)"
+            else:
+                why = f"{kind} gave it {w[c.ticker]:.2%} of the amount (PKR {budget:,.0f})"
+            out.append(Skip(ticker=c.ticker, rank=c.rank, rule="R4_MIN_POSITION",
+                            reason=f"{why}, under the minimum position of PKR {floor:,.0f}; dropped, the next candidate taken and the weights "
+                                   f"recomputed"))
+        return out
+
+    def choose(self, cands: list[_Cand], n: int) -> tuple[list[_Cand], list[Skip], list[Swap], dict[str, float], str, list[Skip]]:
+        """Rules 2, 4 and 6 together (D48 P1): walk, weight, and while a pick's budget is under the minimum position, drop it, walk on to the
+        next candidate and weight again. Ends because every round drops at least one more candidate, and a set whose picks all sit at the cap
+        drops nothing."""
+        dropped: list[Skip] = []
+        exclude: frozenset[str] = frozenset()
+        for _ in range(len(cands) + 1):
+            taken, skips, swaps = self.walk(cands, n, exclude)
+            w, method, kind = self.weights([c.ticker for c in taken])
+            small = self.too_small(taken, w, kind)
+            if not small:
+                break
+            dropped += small
+            exclude = exclude | {x.ticker for x in small}
+        self.trace_walk(taken, skips, swaps, n)
+        self.trace_weights(w, method, [c.ticker for c in taken])
+        floor = self.min_position_floor()
+        self.t("R4_MIN_POSITION", (f"after weighting, {len(dropped)} pick(s) had a budget under PKR {floor:,.0f} and were replaced by the next "
+                                   f"candidates: " + "; ".join(f"{x.ticker} ({x.reason.split(', under')[0]})" for x in dropped) + ".")
+               if dropped else f"every pick's budget reaches PKR {floor:,.0f} (the minimum position, or the weight cap if smaller).",
+               [x.ticker for x in dropped])
+        return taken, skips + dropped, swaps, w, method, dropped
+
+    def _sleeve(self, r: pd.DataFrame, taken: list[str], cap: float) -> tuple[np.ndarray, str, str]:
         cols = sorted(taken)
         if len(r) >= self.s.advisor_starter_min_joint_days and all(t in r for t in cols):
             m = r[cols].to_numpy(dtype=float)
@@ -348,15 +405,17 @@ class _Planner:
             if cond <= self.s.advisor_starter_max_cov_condition:
                 w = min_variance(cov, cap)
                 why = f"minimum variance on {len(r)} joint daily returns ({r.index[0]} to {r.index[-1]}), cap {cap:.2%} of the invested part"
-                return self._reorder(w, cols, taken), why
+                return self._reorder(w, cols, taken), why, "minimum variance"
             reason = f"the covariance is unstable (condition number {cond:.3g} above {self.s.advisor_starter_max_cov_condition:g})"
         else:
             reason = f"only {len(r)} joint daily returns (fewer than {self.s.advisor_starter_min_joint_days})"
         if len(r) >= 2 and all(t in r for t in cols):
             w = project_capped_simplex(inverse_vol(r[cols].to_numpy(dtype=float)), cap)
-            return self._reorder(w, cols, taken), f"inverse volatility (fallback: {reason}), capped at {cap:.2%} of the invested part"
+            return (self._reorder(w, cols, taken), f"inverse volatility (fallback: {reason}), capped at {cap:.2%} of the invested part",
+                    "inverse volatility")
         w = project_capped_simplex(np.full(len(cols), 1 / len(cols)), cap)
-        return self._reorder(w, cols, taken), f"equal weights (fallback: {reason}; too few returns even for inverse volatility)"
+        return (self._reorder(w, cols, taken), f"equal weights (fallback: {reason}; too few returns even for inverse volatility)",
+                "equal weights")
 
     @staticmethod
     def _reorder(w: np.ndarray, cols: list[str], taken: list[str]) -> np.ndarray:
@@ -504,8 +563,7 @@ class _Planner:
         ranking = rank(self.book, self.level, req.goal, s)
         cands, exclusions, shown, n_not_deb = self.candidates(ranking)
         n, _ = self.n_positions()
-        taken, skips, swaps = self.walk(cands, n)
-        w, method = self.weights([c.ticker for c in taken])
+        taken, skips, swaps, w, method, _ = self.choose(cands, n)
         pos, _ = self.lots(taken, w)
 
         amount_p = _paisa(self.amount)
@@ -531,7 +589,7 @@ class _Planner:
             corr = [self.corr(c.ticker, o) for o in others if o != c.ticker]
             corr = [x for x in corr if x is not None]
             rules = ["R1_UNIVERSE", "R1_AVOID", "R1_STALE", "R1_LIMIT", "R1_BREAK", "R1_LIQUIDITY", "R1_ORDER_SIZE", "R1_FEES", "R1_GOAL_FILTER",
-                     "R1_DEBATABLE", "R2_RANK", "R2_CORRELATION", "R2_GROUP_CAP", "R4_WEIGHTS", "R4_WEIGHT_CAP", "R4_LOTS"]
+                     "R1_DEBATABLE", "R2_RANK", "R2_CORRELATION", "R2_GROUP_CAP", "R4_WEIGHTS", "R4_WEIGHT_CAP", "R4_MIN_POSITION", "R4_LOTS"]
             if req.experience == "beginner":
                 rules.insert(11, "R5_BEGINNER_TIEBREAK")
             rules.append("R6_DEBATED" if v is not None else "R6_NOT_DEBATED")

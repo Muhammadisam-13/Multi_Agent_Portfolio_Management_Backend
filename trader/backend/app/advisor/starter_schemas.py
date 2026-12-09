@@ -40,6 +40,9 @@ RULES: dict[str, str] = {
     "R4_CASH_RESERVE": "the level's cash reserve stays in cash",
     "R4_WEIGHTS": "weights by minimum variance on up to HISTORY_LOOKBACK_DAYS of joint returns; inverse volatility when the covariance is unstable",
     "R4_WEIGHT_CAP": "no stock above the level's max_weight of the amount; what the caps cannot place stays in cash",
+    "R4_MIN_POSITION": ("after weighting, a pick whose budget is under the minimum position (ADVISOR_STARTER_MIN_POSITION_PKR, or the weight cap "
+                        "of the amount if smaller) is dropped with the cause named (for example 'minimum variance gave it no weight'), the next "
+                        "candidate is taken and the weights are recomputed (D48)"),
     "R4_LOTS": "positions are rounded DOWN to whole lots, fees included; a pick that cannot buy one lot is dropped",
     "R5_BEGINNER_TIEBREAK": "beginners: equal fit scores (at 0.1) are ordered by lower volatility, then higher liquidity",
     "R5_TRANCHES": "beginners: a suggestion to buy in tranches a few weeks apart (not executed)",
