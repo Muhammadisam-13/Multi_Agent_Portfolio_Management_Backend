@@ -12,7 +12,7 @@ import app.portfolio.market as market_mod
 from app.advisor.data import AdvisorData
 from app.advisor.explain import ExplanationReply
 from app.advisor.starter import build_starter
-from app.advisor.starter_schemas import SOME_PICKS_WILL_LOSE, StarterRequest
+from app.advisor.starter_schemas import SOME_PICKS_WILL_LOSE, DebateView, StarterRequest
 from app.agents.schemas import DebateRun
 from app.api.advisor import get_advisor_data, get_explain_llm, start_warm, wait_for_warm, warm_advisor
 from app.api.portfolio import get_evidence_key, get_store_factory, get_suggest_llm
@@ -251,6 +251,19 @@ def test_the_replacement_is_debated_in_the_next_round_under_the_same_cap(api, mo
     assert f["plan"]["status"] == "final" and calls[1] in f["debated_picks"]
 
 
+def test_a_code_pick_that_leaves_the_final_plan_without_a_swap_is_listed_with_its_reason():
+    from app.advisor.starter_service import left_plan
+    d = shared_data()
+    req = StarterRequest(amount_pkr=1_000_000, risk_level="moderate", goal="balanced", horizon="1_3y", experience="beginner", as_of=END)
+    code = build_starter(req, d)
+    for t in code.picks:                                           # swap out each pick in turn: whatever leaves besides it must be explained
+        final = build_starter(req, d, {t.ticker: DebateView(direction="down", composite=0.8, run_id="d" * 32, as_of=END)})
+        gone = {p.ticker for p in code.picks} - {p.ticker for p in final.picks} - {s.ticker for s in final.swaps}
+        left = left_plan(code, final)
+        assert {x.ticker for x in left} == gone and all(x.reason and "built again with the debate views" in x.reason for x in left)
+    assert left_plan(code, code) == []
+
+
 def test_a_stored_run_made_with_a_question_or_on_other_evidence_is_not_reused(api):
     picks = code_picks()
     stored(api, picks[0], question="Will the dividend rise?")
@@ -399,3 +412,27 @@ def test_the_warm_up_can_be_switched_off(tmp_path):
     app = create_app(s)
     assert start_warm(app, s) is None and app.state.__dict__.get("advisor_warm_event") is None
     wait_for_warm(app, 0.01)                                       # nothing to wait for
+
+
+# --- step 4: the Flutter fixtures ---------------------------------------------------------------------------------------------------------
+def test_the_flutter_fixtures_are_recorded_from_the_real_service(tmp_path):
+    import json
+
+    from tests.advisor_fixtures import ADVISOR_FUTURE_ID
+    from tests.record_flutter_samples import record_advisor
+
+    cases = record_advisor(tmp_path)
+    assert set(cases) == {"advise_status", "advise_status_warm", "starter_started", "starter_running", "starter_finished", "starter_template_fallback",
+                          "starter_failed", "starter_bad_input", "starter_as_of_after_data", "starter_unknown_job"}
+    files = {c: json.loads((tmp_path / f"{c}.json").read_text(encoding="utf-8")) for c in cases}
+    for c, f in files.items():
+        assert {"case", "method", "path", "request", "status", "body"} <= set(f) and ADVISOR_FUTURE_ID not in json.dumps(f)
+        assert not banned_hits(f["body"])
+        if f["status"] == 200:
+            assert f["body"]["warning"] == WARNING
+    assert files["starter_started"]["body"]["advice"]["stage"] == "code" and files["starter_running"]["body"]["job"]["status"] == "running"
+    fin = files["starter_finished"]["body"]["advice"]
+    assert fin["explanation_source"] == "model" and fin["swaps"] and fin["stored_debates"] >= 1
+    assert files["starter_template_fallback"]["body"]["advice"]["explanation_source"] == "template"
+    assert files["starter_failed"]["body"]["job"]["status"] == "failed" and files["starter_unknown_job"]["status"] == 404
+    assert files["advise_status_warm"]["body"]["warm_up"]["status"] == "done"

@@ -57,6 +57,14 @@ class NotDebated(BaseModel):
     reason: str
 
 
+class LeftPlan(BaseModel):
+    """A pick of the code plan that is not in the final plan and was not swapped out by rule 6: the plan built again with the debate views gave it
+    no place (after a swap the weights change, so the minimum-position rule and the number of places can choose other stocks)."""
+    ticker: str
+    rank: int | None                              # its rank among the debatable candidates of the final plan
+    reason: str
+
+
 class StarterAdvice(BaseModel):
     advice_id: str                                # the job id
     stage: Literal["code", "final"]               # code: the plan from code only (debates and explanation still running); final: done
@@ -67,6 +75,7 @@ class StarterAdvice(BaseModel):
     debated_picks: list[str] = Field(default_factory=list)
     not_debated_picks: list[NotDebated] = Field(default_factory=list)
     swaps: list[Swap] = Field(default_factory=list)       # every rule-6 swap of the final plan, with its reason
+    left_plan: list[LeftPlan] = Field(default_factory=list)   # picks of the code plan that left the final plan for another reason
     new_debates: int = 0
     stored_debates: int = 0
     max_new_debates: int
@@ -152,6 +161,35 @@ def debate_picks(req: StarterRequest, data: AdvisorData, plan: StarterPlan, sour
     return plan, views, records, started
 
 
+def left_plan(code: StarterPlan, final: StarterPlan) -> list[LeftPlan]:
+    """Every pick of the code plan that is not in the final plan and is not one of its rule-6 swaps, with the reason read from the final plan."""
+    finals = [p.ticker for p in final.picks]
+    swapped = {s.ticker for s in final.swaps}
+    ranked = next((e.tickers for e in final.trace if e.rule == "R1_DEBATABLE"), [])
+    swap_txt = ", ".join(s.ticker for s in final.swaps)
+    out = []
+    for p in code.picks:
+        t = p.ticker
+        if t in finals or t in swapped:
+            continue
+        rank = ranked.index(t) + 1 if t in ranked else None
+        skip = next((s for s in final.skips if s.ticker == t), None)
+        excl = next((e for e in final.exclusions if e.ticker == t), None)
+        if skip is not None:
+            why = f"in the plan built again with the debate views, rule {skip.rule}: {skip.reason}"
+        elif excl is not None:
+            why = f"in the plan built again with the debate views rule {excl.rule} excluded it: {excl.reason}"
+        else:
+            above = [x for x in finals if x not in {q.ticker for q in code.picks} and t in ranked and x in ranked and ranked.index(x) < ranked.index(t)]
+            why = (f"ranked {rank} of {len(ranked)} candidates; in the plan built again with the debate views"
+                   + (f" (after {swap_txt} was swapped out by rule 6)" if swap_txt else "")
+                   + (f", the weights changed and {', '.join(above)}, ranked higher, now passed the minimum position, so the "
+                      f"{final.n_positions_target} places were filled before it" if above else
+                      f", the {final.n_positions_target} places were filled by other picks"))
+        out.append(LeftPlan(ticker=t, rank=rank, reason=why))
+    return out
+
+
 def summary_lists(plan: StarterPlan, records: dict[str, PickDebate]) -> tuple[list[str], list[NotDebated]]:
     debated = [p.ticker for p in plan.picks if p.status == "debated"]
     waiting = [NotDebated(ticker=p.ticker, reason=records[p.ticker].reason if p.ticker in records else "not looked up")
@@ -187,7 +225,8 @@ def run_debates_and_explain(advice: StarterAdvice, data: AdvisorData, source: De
     stored = sum(1 for r in records.values() if r.source == "stored")
     return advice.model_copy(update={
         "stage": "final", "plan": plan, "debates": sorted(records.values(), key=lambda r: (not r.in_plan, r.ticker)),
-        "debated_picks": debated, "not_debated_picks": waiting, "swaps": list(plan.swaps), "new_debates": started, "stored_debates": stored,
+        "debated_picks": debated, "not_debated_picks": waiting, "swaps": list(plan.swaps), "left_plan": left_plan(advice.plan, plan),
+        "new_debates": started, "stored_debates": stored,
         "model_note": note, "explanation": ex.text, "explanation_source": ex.source, "explanation_detail": ex,
         "timings_s": {**advice.timings_s, "debates": round(t1 - t0, 3), "explanation": round(t2 - t1, 3)}})
 

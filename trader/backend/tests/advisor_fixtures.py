@@ -39,3 +39,33 @@ def realistic_frames(n_stocks: int = 40, days: int = 600, end: date = END, seed:
 def realistic_universe(frames: dict[str, pd.DataFrame], n_debatable: int = 25) -> Universe:
     tickers = sorted(frames)[:n_debatable]
     return Universe(tuple(TickerInfo(t, f"{t} (synthetic)", (t,), "synthetic") for t in tickers), (IndexInfo("KSE100", "KSE-100", "benchmark"),))
+
+
+# --- a synthetic Mizan snapshot for the advisor route (B3b): the real service reads it end to end (recorder, route tests) ---------------------------
+ADVISOR_SNAPSHOT_TICKERS = ("OGDC", "PPL", "MARI", "PSO", "HUBC", "LUCK", "FFC", "EFERT", "MCB", "UBL", "SYS", "MEBL")   # in universe.json
+ADVISOR_SNAPSHOT_FILLERS = ("KEL", "PAEL")                                                                       # scored, never debatable
+ADVISOR_FUTURE_ID = "OGDC-ANN-2026-12-10-future"
+
+
+def write_advisor_mizan_snapshot(root, name: str = "advisor-test", days: int = 420, seed: int = 11):
+    """Mizan's own writer: realistic synthetic prices (ADVISOR_SNAPSHOT_TICKERS are debatable, the fillers are not), one announcement per stock
+    before the last price, and one OGDC item dated after it (never in a bundle or a plan as of the last price). Prices end on END."""
+    from pathlib import Path
+
+    from tests.mizan_bridge_helpers import MIZAN_ROOT  # noqa: F401  (makes mizan importable)
+    from mizan.data.prices import prices_to_items
+    from mizan.data.snapshot import write_snapshot
+    from mizan.schemas import EvidenceItem as MizanItem
+
+    tickers = ADVISOR_SNAPSHOT_TICKERS + ADVISOR_SNAPSHOT_FILLERS
+    fr = realistic_frames(len(tickers), days, seed=seed)
+    items = []
+    for t, (_, f) in zip(tickers, sorted(fr.items())):
+        df = f.copy()
+        df["is_anomaly"] = False
+        items += prices_to_items(t, df)
+        items.append(MizanItem(f"{t}-ANN-2026-11-20-a1", t, "psx_announcement", "announcement", date(2026, 11, 20),
+                               f"{t} board meeting to consider the quarterly accounts (synthetic test item)."))
+    items.append(MizanItem(ADVISOR_FUTURE_ID, "OGDC", "psx_announcement", "announcement", date(2026, 12, 10),
+                           "FUTURE ITEM: must never appear in a bundle or a plan as of 2026-12-08."))
+    return write_snapshot(items, Path(root) / name)
