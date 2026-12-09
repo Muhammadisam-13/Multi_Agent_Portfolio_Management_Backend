@@ -11,6 +11,7 @@ debate runs are used and a stock without one is NO ACTION with that reason.
 
 import hashlib
 import json
+import time
 from datetime import date
 from typing import Literal
 
@@ -25,7 +26,6 @@ from app.core.config import Settings, get_settings
 from app.data.tickers import load_universe
 from app.db import database_url, make_engine
 from app.eval.outcomes import OutcomeNotReady, resolve, summary
-from app.evidence.reader import SnapshotReader
 from app.faithfulness.report import Level
 from app.llm.backends import settings_for_backend
 from app.llm import get_llm
@@ -33,11 +33,13 @@ from app.llm.base import LLM, LLMUnavailable
 from app.portfolio.builder import build_suggestion
 from app.portfolio.debates import DebateSource
 from app.portfolio.jobs import Job, JobFailed, JobManager, Reporter
-from app.portfolio.market import MarketData
+from app.portfolio.market import MarketData, MarketDataError
+from app.portfolio.prices_db import DbPriceFrames, PriceDbError, prices_from_database
 from app.portfolio.paper import PaperBook, PaperError
 from app.portfolio.risk import params_for, questions_out, score
 from app.portfolio.schemas import NOTICE, SHARIAH_MESSAGE, Holding, PortfolioSuggestion, Profile
 from app.portfolio.tables import PortfolioRepository
+from app.schemas import MACRO
 
 router = APIRouter(tags=["portfolio"])
 SECTORS = sorted({s.sector for s in load_universe().stocks})
@@ -51,12 +53,39 @@ def get_portfolio_repo(request: Request, settings: Settings = Depends(get_settin
     return cache[key]
 
 
-def get_market(request: Request, reader: SnapshotReader = Depends(get_reader), settings: Settings = Depends(get_settings)) -> MarketData:
+def get_market(request: Request, settings: Settings = Depends(get_settings)) -> MarketData:
+    """Prices for /suggest, the paper portfolio and the outcomes. With the database settings (EVIDENCE_SOURCE=mizan, MIZAN_EVIDENCE_SOURCE=database,
+    MIZAN_DATABASE_URL) they come from evidence.prices for every ticker of the Mizan snapshot plus universe.json; otherwise from our own snapshot files.
+    The builder still only proposes universe.json stocks (and held or named ones), and it only ever sees the frames cut at as_of."""
+    if prices_from_database(settings):
+        return _db_market(request, settings)
+    reader = get_reader(request, settings)
     cache = request.app.state.__dict__.setdefault("market_cache", {})
     key = (reader.folder, id(reader))
     if cache.get("key") != key:
         cache.clear()
         cache.update(key=key, market=MarketData.from_reader(reader, load_universe().tickers(), settings))
+    return cache["market"]
+
+
+def _db_market(request: Request, settings: Settings) -> MarketData:
+    """MarketData from evidence.prices, rebuilt when older than MIZAN_PRICE_CACHE_TTL_S (so newly loaded prices show). 503 when unreadable."""
+    from app.api.evidence import _mizan_store
+    store = _mizan_store(request.app, settings)                  # 503 itself when the snapshot cannot be read
+    state = request.app.state.__dict__
+    cache = state.setdefault("db_market_cache", {})
+    key = (settings.mizan_database_url, settings.mizan_snapshot_name, store.snapshot_name)
+    now = time.monotonic()
+    if cache.get("key") != key or now - cache.get("at", 0.0) >= settings.mizan_price_cache_ttl_s:
+        if state.get("db_price_frames_key") != key:
+            state["db_price_frames"] = DbPriceFrames.from_settings(settings)
+            state["db_price_frames_key"] = key
+        tickers = sorted((store.index.tickers() - {MACRO}) | set(load_universe().tickers()))
+        try:
+            market = MarketData.from_database(state["db_price_frames"], tickers, settings, store.index.ids())
+        except (PriceDbError, MarketDataError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        cache.update(key=key, at=now, market=market)
     return cache["market"]
 
 

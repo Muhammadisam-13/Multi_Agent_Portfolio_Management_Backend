@@ -140,6 +140,7 @@ class Settings(BaseSettings):
     mizan_snapshot_name: str = ""                        # Mizan snapshot in that folder; empty = the newest one
     mizan_evidence_source: str = "files"                 # files or database (D23): where the Mizan snapshot is read from, as in the Mizan API
     mizan_database_url: str = ""                         # Postgres URL for mizan_evidence_source=database (the reader URL is enough)
+    mizan_price_cache_ttl_s: float = Field(3600.0, gt=0)  # seconds evidence.prices histories stay in memory (as MIZAN_PRICE_CACHE_TTL_S in the Mizan API)
     debate_question_ranker: Literal["plain", "mizan_normalized"] = "plain"   # how a debate question ranks qualitative items: our plain BM25 or Mizan's stemmed BM25 (D15 there)
 
     @field_validator("mizan_root", mode="before")
@@ -196,6 +197,9 @@ class Settings(BaseSettings):
     target_unlikely_share: float = Field(0.3, ge=0, le=1)    # a target reached (before the stop) in fewer past windows than this is "unlikely historically"
     suggest_stored_only: bool = False                        # true: /suggest never calls a model; only stored debate runs are used
     suggest_accept_older_templates: bool = False             # true: a stored run made with OLDER prompt templates may be used (the pick says so)
+
+    # --- advisor data (B1, docs/advisor-data-map.md); defaults to confirm ---
+    scoring_min_days: int = Field(250, ge=1)                 # a ticker is in the SCORING universe with at least this many trading days of prices up to as_of
 
     @field_validator("price_limit_schedule")
     @classmethod
