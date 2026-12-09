@@ -42,7 +42,12 @@ NON_SECRET_DEFAULTS = {"LOCAL_LLM_PROVIDER": "ollama", "CLAUDE_LLM_PROVIDER": "c
                        "ADVISOR_STABILITY_BAND_POINT": "0.5", "ADVISOR_CLUSTER_MIN_CORR": "0.3", "ADVISOR_CLUSTER_MIN_OVERLAP": "120",
                        "ADVISOR_LOW_VOLUME_FRACTION": "0.2", "ADVISOR_STALE_DAYS": "5", "ADVISOR_GAP_DAYS": "10",
                        # advisor filters and proxy cap (B2c, D46)
-                       "ADVISOR_CLUSTER_MAX_SHARE": "0.2", "ADVISOR_CLUSTER_CAP_STEP": "0.01"}
+                       "ADVISOR_CLUSTER_MAX_SHARE": "0.2", "ADVISOR_CLUSTER_CAP_STEP": "0.01",
+                       # advisor starter portfolio (B3a, D47)
+                       "ADVISOR_STARTER_MAX_FEE_SHARE_PCT": "1.0", "ADVISOR_STARTER_MIN_POSITION_PKR": "25000", "ADVISOR_STARTER_MAX_PER_GROUP": "2",
+                       "ADVISOR_STARTER_MIN_JOINT_DAYS": "120", "ADVISOR_STARTER_MAX_COV_CONDITION": "1000000",
+                       "ADVISOR_STARTER_COMPOSITE_MIN": "0.4", "ADVISOR_STARTER_TRANCHES": "3", "ADVISOR_STARTER_TRANCHE_WEEKS": "2",
+                       "ADVISOR_STARTER_TOPUP_MONTHS": "3", "ADVISOR_STARTER_SIM_DRAWS": "2000", "ADVISOR_STARTER_NOT_DEBATED_SHOWN": "10"}
 
 
 def read_example() -> dict[str, str]:

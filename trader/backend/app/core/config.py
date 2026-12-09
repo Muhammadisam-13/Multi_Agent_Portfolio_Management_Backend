@@ -235,6 +235,21 @@ class Settings(BaseSettings):
     advisor_stale_days: int = Field(5, ge=0)                       # stale price: the last trade is more than this many calendar days before as_of
     advisor_gap_days: int = Field(10, ge=1)                        # a gap: two consecutive price rows more than this many calendar days apart
 
+    # --- advisor starter portfolio (B3a, docs/advisor/advisor-starter.md, D47); every value is a starting value, TEAM TO CONFIRM ---
+    advisor_starter_max_fee_share_pct: float = Field(1.0, gt=0, le=100)   # a stock whose round-trip fees exceed this % of the position's value is too costly
+    advisor_starter_min_position_pkr: float = Field(25_000, gt=0)          # smallest sensible position (the fee schedule has no fixed per-order part)
+    advisor_starter_max_per_group: int = Field(2, ge=1)                    # most picks from one sector-proxy group (a proxy, not a sector)
+    advisor_starter_min_joint_days: int = Field(120, ge=20)                # fewer common return days: correlation unknown (skip), covariance unstable
+    advisor_starter_max_cov_condition: float = Field(1e6, gt=1)            # covariance condition number above this: unstable, inverse volatility instead
+    advisor_starter_composite_min: float = Field(0.4, ge=0, le=1)          # a pick whose debate composite is below this is swapped for the next candidate
+    advisor_starter_tranches: int = Field(3, ge=2, le=3)                   # beginners: buy in this many tranches (a suggestion, not executed)
+    advisor_starter_tranche_weeks: int = Field(2, ge=1)                    # weeks between two tranches
+    advisor_starter_topup_months: int = Field(3, ge=0, le=12)              # a monthly top-up is shown as this many extra monthly tranches
+    advisor_starter_sim_draws: int = Field(2000, ge=100)                   # bootstrap draws (memory grows with draws x days x stocks)
+    advisor_starter_not_debated_shown: int = Field(10, ge=0)               # how many "scored by code, not debated" stocks are listed
+    # Trading days simulated per horizon; at most the history used (HISTORY_LOOKBACK_DAYS), so 1-3 years and 3+ years simulate one year and say so.
+    advisor_starter_horizon_days: dict[str, int] = Field(default_factory=lambda: {"under_1y": 125, "1_3y": 250, "3y_plus": 250})
+
     @field_validator("advisor_goal_weights")
     @classmethod
     def _goal_weights_ok(cls, v):
@@ -248,6 +263,13 @@ class Settings(BaseSettings):
         from app.advisor.goals import validate_keep_share
 
         return validate_keep_share(v)
+
+    @field_validator("advisor_starter_horizon_days")
+    @classmethod
+    def _starter_horizons_ok(cls, v):
+        from app.advisor.starter import validate_horizon_days
+
+        return validate_horizon_days(v)
 
     @field_validator("advisor_risk_bands")
     @classmethod
