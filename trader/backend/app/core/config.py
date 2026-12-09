@@ -263,6 +263,15 @@ class Settings(BaseSettings):
     # (volatility and worst drawdown); the rest stays in cash. False: no retry (the plan is marked not recommended at once). Team to confirm.
     advisor_starter_vol_retry: bool = True
     advisor_starter_vol_retry_share: float = Field(0.95, gt=0, lt=1)
+    # Advisor B3b (D49): the route POST /advise/starter. Warm the newest as_of in the background when the API starts (a failure never stops startup);
+    # a request waits at most ADVISOR_WARM_WAIT_S for a warm-up still running. New debates per starter plan (stored runs do not count), their level
+    # and horizon (a debate looks 1, 2 or 5 trading days ahead; the starter's horizon is longer, and the reply says so). Team to confirm.
+    advisor_warm_on_start: bool = True
+    advisor_warm_wait_s: float = Field(120.0, ge=0)
+    advisor_starter_max_new_debates: int = Field(3, ge=0, le=10)
+    advisor_starter_debate_level: Literal["L0", "L1", "L2"] = "L1"
+    advisor_starter_debate_horizon_days: Literal[1, 2, 5] = 5
+    advisor_explain_max_words: int = Field(120, ge=30, le=400)     # the checked explanation (one short model call)
 
     @field_validator("advisor_goal_weights")
     @classmethod

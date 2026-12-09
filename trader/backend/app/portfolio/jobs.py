@@ -96,7 +96,8 @@ class JobManager:
         self._update(job_id, status="running", stage="starting", progress="starting")
         try:
             sid = fn(Reporter(self, job_id))
-            self._update(job_id, status="done", stage="done", progress="suggestion built", suggestion_id=sid)
+            done = "suggestion built" if self.get(job_id).kind == "suggest" else f"{self.get(job_id).kind} advice built"
+            self._update(job_id, status="done", stage="done", progress=done, suggestion_id=sid)
         except JobFailed as exc:
             self._update(job_id, status="failed", stage="failed", progress="stopped", error=str(exc), error_kind=exc.kind,
                          suggestion_id=exc.suggestion_id, resets_at=exc.resets_at)

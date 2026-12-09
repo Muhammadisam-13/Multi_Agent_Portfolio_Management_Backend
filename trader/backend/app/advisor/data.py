@@ -15,6 +15,8 @@ Nothing here fetches anything or calls a model. Every result says the date it is
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Iterable, Literal
@@ -171,6 +173,7 @@ class AdvisorData:
         self.candidates = tuple(sorted({c.strip().upper() for c in candidates})) if candidates is not None else tuple(market.tickers())
         self._books: dict[date, object] = {}     # as_of -> ScoreBook (B2), kept in memory for the life of this object
         self._views: dict[date, AsOfView] = {}   # as_of -> AsOfView (D48 P5): indicators and breaks computed once per ticker
+        self._lock = threading.RLock()            # D49: the warm-up thread and a request never build two books or views for one as_of
 
     @classmethod
     def from_store(cls, market: MarketData, store, settings: Settings, universe: Universe | None = None) -> "AdvisorData":
@@ -200,18 +203,33 @@ class AdvisorData:
         Takes no risk level or goal: those only weight and filter the book (scorecard.scorecard, scorecard.rank)."""
         from app.advisor.scorecard import build_scorebook
 
-        if as_of not in self._books:
-            frames = {t: self.market.frames.get(t) for t in self.candidates}
-            self._books[as_of] = build_scorebook(frames, as_of, self.settings, self.market.name)
-        return self._books[as_of]
+        with self._lock:
+            if as_of not in self._books:
+                frames = {t: self.market.frames.get(t) for t in self.candidates}
+                self._books[as_of] = build_scorebook(frames, as_of, self.settings, self.market.name)
+            return self._books[as_of]
 
     def as_of_view(self, as_of: date) -> AsOfView:
         """The prices cut at as_of as one `AsOfView`, made once per as_of and kept in memory here (like the scorebook). Its indicators,
         bonus / split breaks and the screens built on them are then computed once per ticker for every plan, level and goal at that as_of
         (D48 P5). The view refuses any row dated after as_of, and its frames are copies, so nothing outside can change them."""
-        if as_of not in self._views:
-            self._views[as_of] = self.market.as_of(as_of)
-        return self._views[as_of]
+        with self._lock:
+            if as_of not in self._views:
+                self._views[as_of] = self.market.as_of(as_of)
+            return self._views[as_of]
+
+    def warm(self, as_of: date) -> dict:
+        """D49: compute, ahead of the first request, what the first starter plan at as_of would compute: the scorebook and, for every stock of
+        the scoring universe, the as_of view's indicators and breaks (`AsOfView.state`, about 86 % of a first call's time on 10-year histories).
+        Returns what was done and how long it took; reads nothing but the prices already in memory."""
+        started = time.perf_counter()
+        book = self.scorebook(as_of)
+        t_book = time.perf_counter() - started
+        view = self.as_of_view(as_of)
+        for t in book.universe:
+            view.state(t, self.settings.history_lookback_days)
+        return {"as_of": as_of.isoformat(), "stocks": len(book.universe), "scorebook_s": round(t_book, 3),
+                "seconds": round(time.perf_counter() - started, 3), "price_source": self.market.name}
 
     def evidence_depth(self, ticker: str, as_of: date) -> EvidenceDepth:
         t = ticker.strip().upper()
