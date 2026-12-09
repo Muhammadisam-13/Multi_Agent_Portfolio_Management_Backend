@@ -169,6 +169,7 @@ class AdvisorData:
             self._by_ticker.setdefault(i.ticker, []).append(i)
         # Candidates for scoring: the given list (the Mizan snapshot's tickers in database mode), else every ticker with prices.
         self.candidates = tuple(sorted({c.strip().upper() for c in candidates})) if candidates is not None else tuple(market.tickers())
+        self._books: dict[date, object] = {}     # as_of -> ScoreBook (B2), kept in memory for the life of this object
 
     @classmethod
     def from_store(cls, market: MarketData, store, settings: Settings, universe: Universe | None = None) -> "AdvisorData":
@@ -192,6 +193,16 @@ class AdvisorData:
 
     def can_debate(self, ticker: str) -> bool:
         return can_debate(ticker, self.universe)
+
+    def scorebook(self, as_of: date):
+        """The B2 scorecards of every scoring-universe stock at as_of (app/advisor/scorecard.py), computed once per as_of and kept in memory here.
+        Takes no risk level or goal: those only weight and filter the book (scorecard.scorecard, scorecard.rank)."""
+        from app.advisor.scorecard import build_scorebook
+
+        if as_of not in self._books:
+            frames = {t: self.market.frames.get(t) for t in self.candidates}
+            self._books[as_of] = build_scorebook(frames, as_of, self.settings, self.market.name)
+        return self._books[as_of]
 
     def evidence_depth(self, ticker: str, as_of: date) -> EvidenceDepth:
         t = ticker.strip().upper()
