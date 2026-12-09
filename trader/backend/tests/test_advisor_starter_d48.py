@@ -222,3 +222,53 @@ def test_max_stocks_setting_is_validated():
             Settings(_env_file=None, advisor_starter_max_stocks=bad)
     five = Settings(_env_file=None, advisor_starter_max_stocks={})
     assert build_starter(rreq(risk_level="conservative"), rdata(five), variants=False).n_positions_target == 5
+
+
+# --- P6: stability and preserve: a plan above its band is replaced by the safer plan when that fits the requested band -----------------------
+# bands set so that, on this fixture (seed 7, preserve, PKR 1m), the moderate plan (about 14.8 % / 35.6 %) is above the moderate band and the
+# conservative plan (about 13.5 % / 30.2 %) fits it; the default bands never trigger a swap here (both plans are above, see the next test)
+SWAP_BANDS = {"conservative": {"vol_low": 5.0, "vol_high": 10.0, "drawdown_low": 3.0, "drawdown_high": 20.0},
+              "moderate": {"vol_low": 10.0, "vol_high": 14.0, "drawdown_low": 20.0, "drawdown_high": 33.0},
+              "aggressive": {"vol_low": 14.0, "vol_high": 20.0, "drawdown_low": 33.0, "drawdown_high": 45.0}}
+
+
+@pytest.fixture(scope="module")
+def swapdata():
+    return rdata(Settings(_env_file=None, advisor_risk_bands=SWAP_BANDS))
+
+
+@pytest.mark.parametrize("variants", [True, False])
+def test_preserve_above_its_band_shows_the_safer_plan_that_fits_and_names_the_swap(swapdata, variants):
+    p = build_starter(rreq(goal="preserve"), swapdata, variants=variants)
+    sw = p.band_swap
+    assert sw is not None and p.risk_level == "conservative"
+    assert (sw.requested_level, sw.shown_level, sw.requested_label, sw.shown_label) == ("moderate", "conservative", "above", "fits")
+    assert sw.shown_volatility_pct == p.risk.volatility_pct and sw.shown_volatility_pct <= SWAP_BANDS["moderate"]["vol_high"]
+    assert sw.requested_volatility_pct > SWAP_BANDS["moderate"]["vol_high"] and sw.band["vol_high"] == SWAP_BANDS["moderate"]["vol_high"]
+    assert p.notes[0] == sw.reason and "shown instead" in sw.reason and "(D48)" in sw.reason
+    assert next(t for t in p.trace if t.rule == "R7_BAND_SWAP").text == sw.reason
+    if variants:
+        assert p.variants["riskier"].risk_level == "moderate" and p.variants["riskier"].risk.band["label"] == "above"
+        assert "safer" not in p.variants and p.variant_notes == ["No safer variant: conservative is the safest level."]
+        assert p.variants["riskier"].band_swap is None
+
+
+def test_the_honest_above_label_stays_when_the_safer_plan_does_not_fit(data):
+    p = build_starter(rreq(goal="stability"), data)                                   # default bands: both plans above
+    assert p.band_swap is None and p.risk_level == "moderate" and p.risk.band["label"] == "above"
+    tr = next(t for t in p.trace if t.rule == "R7_BAND_SWAP").text
+    assert "the conservative plan was tried" in tr and "keeps its honest 'above' label" in tr
+    assert set(p.variants) == {"safer", "riskier"}
+
+
+def test_conservative_above_has_no_safer_plan_to_try(data):
+    p = build_starter(rreq(goal="preserve", risk_level="conservative"), data, variants=False)
+    assert p.band_swap is None and p.risk.band["label"] == "above"
+    assert "no safer level than conservative exists" in next(t for t in p.trace if t.rule == "R7_BAND_SWAP").text
+
+
+@pytest.mark.parametrize("goal", ["balanced", "growth", "income"])
+def test_other_goals_never_swap(swapdata, goal):
+    p = build_starter(rreq(goal=goal), swapdata, variants=False)
+    assert p.band_swap is None and p.risk_level == "moderate"
+    assert not [t for t in p.trace if t.rule == "R7_BAND_SWAP"]

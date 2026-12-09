@@ -37,7 +37,7 @@ import pandas as pd
 from app.advisor.data import AdvisorData
 from app.advisor.riskband import band_label, limits_for_level, to_risk_level
 from app.advisor.scorecard import Ranking, ScoreBook, rank
-from app.advisor.starter_schemas import (HORIZON_TEXT, HORIZONS, RULES, CashBreakdown, DebateView, Exclusion, NotDebated, Outcomes, Pick, PortfolioRisk,
+from app.advisor.starter_schemas import (HORIZON_TEXT, HORIZONS, RULES, BandSwap, CashBreakdown, DebateView, Exclusion, NotDebated, Outcomes, Pick, PortfolioRisk,
                                          Skip, StarterInputError, StarterPlan, StarterRequest, Swap, TraceEntry, Tranche, TrancheItem, Why)
 from app.advisor.weights import ann_vol, inverse_vol, max_drawdown, min_variance, project_capped_simplex
 from app.core.config import Settings
@@ -767,20 +767,68 @@ def build_starter(req: StarterRequest, data: AdvisorData, debate_views: Mapping[
     level = to_risk_level(req.risk_level)
     book = data.scorebook(req.as_of)
     view = data.as_of_view(req.as_of)                 # one view per as_of, kept by AdvisorData (D48 P5)
-    plan = _Planner(req, level, data, views, s, book, view).build()
+    built: dict[str, StarterPlan] = {}
+
+    def at(lv: str) -> StarterPlan:                   # each level's plan is built once
+        if lv not in built:
+            built[lv] = _Planner(req, lv, data, views, s, book, view).build()
+        return built[lv]
+
+    plan = at(level)
+    plan, shown = _band_swap(plan, req, level, at, s)
     if not variants:
         return plan
-    i = LEVEL_ORDER.index(level)
+    i = LEVEL_ORDER.index(shown)
     out, notes = {}, []
     if i > 0:
-        out["safer"] = _Planner(req, LEVEL_ORDER[i - 1], data, views, s, book, view).build()
+        out["safer"] = at(LEVEL_ORDER[i - 1])
     else:
-        notes.append(f"No safer variant: {level} is the safest level.")
+        notes.append(f"No safer variant: {shown} is the safest level.")
     if i < len(LEVEL_ORDER) - 1:
-        out["riskier"] = _Planner(req, LEVEL_ORDER[i + 1], data, views, s, book, view).build()
+        out["riskier"] = at(LEVEL_ORDER[i + 1])
     else:
-        notes.append(f"No riskier variant: {level} is the riskiest level.")
+        notes.append(f"No riskier variant: {shown} is the riskiest level.")
     labels = {k: (v.risk.band["label"] if v.risk else "no picks") for k, v in out.items()}
     plan.trace.append(TraceEntry(rule="R7_VARIANTS", text="variants with the same rules: " + (
         ", ".join(f"{k} at {v.risk_level} ({labels[k]} for {v.risk_level})" for k, v in out.items()) or "none") + ". " + " ".join(notes)))
     return plan.model_copy(update={"variants": out, "variant_notes": notes})
+
+
+BAND_SWAP_GOALS = ("stability", "preserve")
+
+
+def _band_swap(plan: StarterPlan, req: StarterRequest, level: str, at, s: Settings) -> tuple[StarterPlan, str]:
+    """D48 P6. For stability and preserve, a plan above its band is replaced by the plan one level safer when that plan fits the REQUESTED
+    level's band; the swap is recorded (band_swap, the first note, the trace). Otherwise the plan keeps its 'above' label and the trace says what
+    was tried. Returns the plan to show and its level."""
+    if req.goal not in BAND_SWAP_GOALS or plan.risk is None or plan.risk.band["label"] != "above":
+        return plan, level
+    i = LEVEL_ORDER.index(level)
+    if i == 0:
+        plan.trace.append(TraceEntry(rule="R7_BAND_SWAP", text=f"the plan is above its band; no safer level than {level} exists, so it keeps the "
+                                                              f"'above' label."))
+        return plan, level
+    lower = LEVEL_ORDER[i - 1]
+    alt = at(lower)
+    if alt.risk is None:
+        plan.trace.append(TraceEntry(rule="R7_BAND_SWAP", text=f"the plan is above its band; the {lower} plan has no picks, so the plan keeps the "
+                                                              f"'above' label."))
+        return plan, level
+    res = band_label(alt.risk.volatility_pct, alt.risk.worst_drawdown_1y_pct, level, req.goal, s)
+    if res.label != "fits":
+        plan.trace.append(TraceEntry(rule="R7_BAND_SWAP", text=(
+            f"the plan is above its band; the {lower} plan was tried: volatility {alt.risk.volatility_pct:.2f} %, worst drawdown "
+            f"{alt.risk.worst_drawdown_1y_pct:.2f} %, '{res.label}' for the {level} {req.goal} band ({res.reason}), so it is not used and the plan "
+            f"keeps its honest 'above' label.")))
+        return plan, level
+    r0 = plan.risk
+    reason = (f"The {level} plan for {req.goal} was above its risk band (volatility {r0.volatility_pct:.2f} %, worst drawdown "
+              f"{r0.worst_drawdown_1y_pct:.2f} %: {r0.band['reason']}). The plan one level safer ({lower}) fits the {level} band "
+              f"({res.reason}), so it is shown instead; the {level} plan is the riskier variant (D48).")
+    swap = BandSwap(requested_level=level, shown_level=lower, requested_volatility_pct=r0.volatility_pct,
+                    requested_drawdown_pct=r0.worst_drawdown_1y_pct, requested_label=r0.band["label"],
+                    shown_volatility_pct=alt.risk.volatility_pct, shown_drawdown_pct=alt.risk.worst_drawdown_1y_pct, shown_label=res.label,
+                    band=res.band.as_dict(), reason=reason)
+    shown = alt.model_copy(update={"band_swap": swap, "notes": [reason] + list(alt.notes),
+                                   "trace": list(alt.trace) + [TraceEntry(rule="R7_BAND_SWAP", text=reason)]})
+    return shown, lower

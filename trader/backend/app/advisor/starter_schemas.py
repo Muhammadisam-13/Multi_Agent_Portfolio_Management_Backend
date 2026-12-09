@@ -55,6 +55,8 @@ RULES: dict[str, str] = {
     "R7_RISK_BAND": "portfolio volatility and worst 1-year drawdown from history, labelled against the level's risk band",
     "R7_OUTCOMES": "80 % bootstrap range of outcomes over the horizon, fees included, and the share of draws with a loss (app/portfolio/simulate.py)",
     "R7_VARIANTS": "the same rules at one risk level safer and one riskier",
+    "R7_BAND_SWAP": ("stability and preserve only (D48): when the plan is above its risk band, the plan one level safer is built; if it fits the "
+                     "requested level's band it is shown instead, with the swap named, otherwise the plan keeps its honest 'above' label"),
 }
 
 
@@ -258,6 +260,22 @@ class Outcomes(BaseModel):
     note: str
 
 
+class BandSwap(BaseModel):
+    """D48 P6: the plan shown was built one level safer than requested, because the requested level's plan was above its band."""
+    model_config = ConfigDict(extra="forbid")
+
+    requested_level: str
+    shown_level: str
+    requested_volatility_pct: float
+    requested_drawdown_pct: float
+    requested_label: str          # the requested plan against its own band: "above"
+    shown_volatility_pct: float
+    shown_drawdown_pct: float
+    shown_label: str              # the plan shown, against the REQUESTED level's band: "fits"
+    band: dict                    # the requested level's band
+    reason: str
+
+
 class StarterPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -297,6 +315,7 @@ class StarterPlan(BaseModel):
     rules: dict[str, str] = Field(default_factory=lambda: dict(RULES))
     variants: dict[str, "StarterPlan"] = Field(default_factory=dict)
     variant_notes: list[str] = Field(default_factory=list)
+    band_swap: BandSwap | None = None   # D48 P6: set when the plan shown is the safer plan (stability and preserve only)
 
 
 StarterPlan.model_rebuild()
