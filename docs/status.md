@@ -146,8 +146,9 @@ possible confound.
 now reads daily prices from `evidence.prices` (all 100 `demo-v5` tickers plus `universe.json`) through `DbPrices` and its memory cache; files stay the
 default. New: scoring universe (>= 250 trading days up to as_of), debate universe (the trader's 25), `can_debate`, `evidence_depth`, lot size marked
 "assumed". Mizan gained `DbPrices.has()` (1 test). Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,128 passed, 7 skipped. One read-only
-run on `demo-v5`: scoring universe 100, of the 25 debatable stocks 10 have document text and 15 titles only. Not done: `/suggest`'s new debates still
-read the trader's own snapshot. Map and limits: `trader/docs/advisor/advisor-data-map.md`.
+run on `demo-v5`: scoring universe 100, of the 25 debatable stocks 10 have document text and 15 titles only. Follow-up the same day: `/suggest`'s new
+debates read the Mizan store, and a stored debate run is reused only when its `bundle_hash` matches the current evidence (`trader/backend` 1,137 passed,
+7 skipped); the 29 reusable stored runs (made on `demo-v3`) all match under `demo-v5`. Map and limits: `trader/docs/advisor/advisor-data-map.md`.
 
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.

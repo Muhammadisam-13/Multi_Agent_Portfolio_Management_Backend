@@ -10,7 +10,7 @@ branch `feature/advisor` after the B1 commits, and with one read-only run on the
 |---|---|---|---|---|
 | Debate `POST /debate`, faithfulness, lookup `POST /lookup`, evidence `GET /bundle`, `GET /evidence/{id}` | `app/api/debate.py`, `app/api/search.py`, `app/api/evidence.py` -> `get_evidence_store` | our own snapshot (`SNAPSHOT_NAME`) | the Mizan snapshot through the bridge (`app/bridge/mizan.py`): `demo-v5` items plus indicator and base-rate items computed from its price items | **yes** (78,413 items with the derived ones). The debate still accepts only the 25 `universe.json` tickers (`_known`). |
 | Portfolio builder `POST /suggest`: prices | `app/api/portfolio.py get_market` -> `app/portfolio/market.py MarketData` | our own snapshot's price files (`get_reader`) | **new in B1:** `evidence.prices` for every ticker of the Mizan snapshot plus `universe.json`, through Mizan's `DbPrices` memory cache (`MIZAN_PRICE_CACHE_TTL_S`, 3600 s) | **yes, prices** (100 tickers, to 2026-12-08). The builder still proposes only `universe.json` stocks plus held or named ones; it reads prices only through `MarketData.as_of(d)`, cut at as_of. |
-| Portfolio builder `POST /suggest`: a NEW debate inside a suggestion | `get_store_factory` -> `EvidenceStore.load(settings)` | our own snapshot | **still our own snapshot** (not changed in B1) | **no.** Stored runs are reused; a new debate started by `/suggest` reads our snapshot, which on this machine is manifest-only. Needed for B3: point the factory at `_mizan_store` when `EVIDENCE_SOURCE=mizan` (data access only, no debate code). |
+| Portfolio builder `POST /suggest`: a NEW debate inside a suggestion | `get_store_factory` -> `EvidenceStore.load(settings)` | our own snapshot | **the Mizan store** (follow-up, commit `5578f82`) | **yes.** A stored run is reused only if its `bundle_hash` equals the current bundle's (commit `07a894a`). |
 | Paper portfolio, outcome tracker (`/paper/*`, `/outcomes/*`) | `get_market` | as `/suggest` | as `/suggest` (they need the days after a suggestion, through `bars_after` / `frame_through` with an explicit date) | yes, prices |
 | Quant and qual pages (`/prices`, `/indicators`, `/market/context`, `/qual/*`, `/flows`) | `app/api/quant.py`, `app/api/qual.py` -> `get_reader` | our own snapshot | **our own snapshot** (unchanged) | no. Not used by the advisor plan. |
 | Universe | `app/data/universe.json` (25 stocks, checked on 2026-11-11) | the debate and the builder's pool | same | all 25 are KSE-100 members (`data/kse100_names.json`). |
@@ -60,6 +60,7 @@ the snapshot and the prices only.
 - The scoring universe does not check freshness: a stock that stopped trading but has 250 old days would count. B3's "no stale price" screen covers
   it (B1 reports each ticker's last price date).
 - Depth counts every item from the snapshot's start; it does not apply the debate's 30-day bundle window.
-- `/suggest`'s new debates still read our own snapshot (section 1). Proposed for B3.
+- Fixed after B1: `/suggest`'s new debates read the Mizan store, and stored runs are reused only on the same evidence (bundle_hash). On the configured
+  data, all 29 reusable stored runs (made on demo-v3) have the same evidence under demo-v5.
 - Lot size and fees remain TO CONFIRM (D38).
 - Tests: `tests/test_advisor_data.py` (14), `tests/test_prices_db_market.py` (10), Mizan `tests/test_prices_db.py` (+1). Fake database only.
