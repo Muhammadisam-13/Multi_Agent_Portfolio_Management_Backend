@@ -179,6 +179,21 @@ no route, no debate): screens, goal filter, debatable stocks only, a correlation
 (minimum position PKR 25,000, team to confirm), minimum-variance weights with the level's cap and cash reserve, whole lots with fees (cash exact
 in paisa), beginner tranches, debate-view swaps, risk band, an 80 % bootstrap range and safer / riskier variants. Not run on `demo-v5` or the
 database. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,269 passed, 7 skipped. Rules: `trader/docs/advisor/advisor-starter.md`.
+**Advisor B3a2 (2026-12-09, branch `feature/advisor`): one read-only check of the starter on real prices; no code, setting or threshold changed.**
+`trader/backend/scripts/advisor_starter_check.py` ran `build_starter` for 13 requests at as_of 2026-12-08 with no debate views: PKR 100,000 /
+1,000,000 / 5,000,000 at each level for the balanced goal, plus growth, income, stability and preserve at 1,000,000 moderate.
+- Data: prices from `evidence.prices` to 2026-12-08 and the `demo-v5` items (hash checked), read on one database connection, counted and set
+  read-only. Only counts and numbers were printed.
+- No plan was empty or had one stock; the smallest has 3 stocks at PKR 100,000. Candidates: 19 to 21 of the 25 debatable stocks (14 for
+  stability and preserve).
+- Found:
+  - The bonus / split screen removes POL and three banks.
+  - In 7 runs, minimum variance gives some picks zero weight (shown as "one lot does not fit").
+  - Aggressive plans come out less risky than moderate ones and below their band.
+  - Conservative invests at most half the amount.
+  - About 10.5 s per plan, mostly indicators recomputed over 10-year histories.
+- Proposals only. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,272 passed, 7 skipped. Results:
+  `trader/docs/advisor/advisor-starter-real.md`.
 
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.

@@ -1,0 +1,275 @@
+# Starter portfolio on real prices: one read-only check (advisor build plan task B3a2, 2026-12-09)
+
+A read-only run of the B3a `build_starter` (rules: `advisor-starter.md`, D47) on real PSX prices. The aim was to see whether the plans are sensible
+before B3b builds on them. **No code, setting or threshold was changed.** Where a rule looks too strict or gives odd results, section 5 lists
+proposals with the numbers. **Everything here is an in-sample description of one data set on one date. It is not a forecast and not an accuracy
+claim** (trader rule 10).
+
+**How it was run.** From `trader/backend`, once, on 2026-12-09:
+`python scripts/advisor_starter_check.py --database --json <scratch file>`. The script is documented in its header and tested on synthetic
+fixtures in `tests/test_advisor_starter_check.py`.
+- Data: prices for 100 tickers came from `evidence.prices` (newest row 2026-12-08), and the items of `demo-v5` from `evidence.items`
+  (19,754 items, checked against the stored count and sha256). The script reused `scripts/advisor_calibration.py`'s loading (`load_names`,
+  `database_frames`). Both SELECTs ran on Mizan's pooled engine for the existing reader settings. The script counted the connections the engine
+  opened (**1**) and set that connection read-only (`transaction_read_only` read back as `on`).
+- Read times: prices 8.4 s, items 2.8 s (read and converted). Nothing was written to any database, and the JSON output stayed in a scratch folder
+  outside the repo. Only counts, tickers and numbers were printed.
+- Candidates and universes: the 100 KSE-100 tickers of `data/kse100_names.json`, all scored (at least 250 trading days to as_of); the debatable
+  stocks are the 25 of `app/data/universe.json`. Scorebook at 2026-12-08: 100 scored, 0 not scored, built in 0.47 s.
+- Requests: as_of **2026-12-08**, horizon 1-3 years, experience beginner, no top-up, no avoid list, **no debate views** (so every plan is
+  `preliminary`). Runs 1-9: goal balanced, at PKR 100,000 / 1,000,000 / 5,000,000 x conservative / moderate / aggressive. Runs 10-13: PKR
+  1,000,000 moderate with the goals growth, income, stability and preserve.
+- Settings: the defaults on `feature/advisor` at commit `f20ae01`. These are the `ADVISOR_STARTER_*` starting values, the D45 bands, the D46
+  filters and the sector-proxy threshold 0.3. Lot size is 1 share (assumed) and the fee rates are TO CONFIRM (D38).
+- Every number below is **as of 2026-12-08**. The source is `evidence.prices to 2026-12-08`; evidence depth comes from `mizan:demo-v5`.
+
+## 1. What each screen removed (of the 100 scored stocks)
+
+Counts are by the **first** rule that removed a stock (the plan's `exclusions`). Brackets show every stock the rule would have removed, where that
+differs. "Debatable" counts only the 25 stocks of `universe.json`.
+
+| Run | Amount PKR | Level | Goal | Avoid | Stale | Limit | Bonus / split | Liquidity | Order size | Fees | Goal filter | Not debatable | **Candidates** | Correlation skips | Group-cap skips | Target n | Dropped at lots | **Picks** |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 100,000 | conservative | balanced | 0 | 0 | 1 | 11 (12) | 66 (74) | 0 | 0 (2) | 0 | 3 | **19** | 5 | 0 | 3 | 0 | **3** |
+| 2 | 100,000 | moderate | balanced | 0 | 0 | 1 | 11 (12) | 53 (60) | 0 | 0 (2) | 0 | 14 | **21** | 0 | 0 | 3 | 0 | **3** |
+| 3 | 100,000 | aggressive | balanced | 0 | 0 | 1 | 11 (12) | 39 (42) | 0 | 0 (2) | 0 | 28 | **21** | 0 | 0 | 3 | 0 | **3** |
+| 4 | 1,000,000 | conservative | balanced | 0 | 0 | 1 | 11 (12) | 66 (74) | 0 | 0 (2) | 0 | 3 | **19** | 12 | 0 | 5 | 0 | **5** |
+| 5 | 1,000,000 | moderate | balanced | 0 | 0 | 1 | 11 (12) | 53 (60) | 0 | 0 (2) | 0 | 14 | **21** | 5 | 0 | 8 | 1 | **7** |
+| 6 | 1,000,000 | aggressive | balanced | 0 | 0 | 1 | 11 (12) | 39 (42) | 0 | 0 (2) | 0 | 28 | **21** | 0 | 0 | 10 | 4 | **6** |
+| 7 | 5,000,000 | conservative | balanced | 0 | 0 | 1 | 11 (12) | 66 (74) | 0 | 0 (2) | 0 | 3 | **19** | 12 | 0 | 5 | 0 | **5** |
+| 8 | 5,000,000 | moderate | balanced | 0 | 0 | 1 | 11 (12) | 53 (60) | 0 | 0 (2) | 0 | 14 | **21** | 5 | 0 | 8 | 1 | **7** |
+| 9 | 5,000,000 | aggressive | balanced | 0 | 0 | 1 | 11 (12) | 39 (42) | 1 | 0 (2) | 0 | 27 | **21** | 0 | 0 | 10 | 4 | **6** |
+| 10 | 1,000,000 | moderate | growth | 0 | 0 | 1 | 11 (12) | 53 (60) | 0 | 0 (2) | 0 | 14 | **21** | 6 | 0 | 8 | 1 | **7** |
+| 11 | 1,000,000 | moderate | income | 0 | 0 | 1 | 11 (12) | 53 (60) | 0 | 0 (2) | 0 | 14 | **21** | 7 | 0 | 8 | 2 | **6** |
+| 12 | 1,000,000 | moderate | stability | 0 | 0 | 1 | 11 (12) | 53 (60) | 0 | 0 (2) | 20 | 1 | **14** | 6 | 0 | 8 | 1 | **7** |
+| 13 | 1,000,000 | moderate | preserve | 0 | 0 | 1 | 11 (12) | 53 (60) | 0 | 0 (2) | 20 | 1 | **14** | 6 | 0 | 8 | 0 | **8** |
+
+How to read the table:
+- **Debatable stocks removed:**
+  - Bonus / split removed **AKBL, BAFL, NBP and POL** in every run. POL has the highest fit score for every goal (`advisor-calibration.md`
+    section 5).
+  - Liquidity removed **MCB and TRG** at conservative only (minimum PKR 100 million).
+  - The goal filter removed 7 debatable stocks for stability (ATRL, DGKC, FATIMA, FCCL, MLCF, TRG, UBL) and 7 for preserve (DGKC, FCCL, MLCF,
+    PSO, SYS, TRG, UBL). No other screen removed a debatable stock.
+- **The candidates** are what is left of the 25 debatable stocks: 19 at conservative, 21 at moderate and aggressive, 14 for stability and
+  preserve.
+- **The walk's skips (correlation and group cap)** stop once the target number is reached, so they count only the candidates it visited.
+- **The group cap never bound.** It skipped 0 stocks in all 13 runs, and in every plan each pick is in a different proxy group. The pairwise
+  correlation limit (0.6 / 0.7 / 0.8) did all the diversifying. At conservative it skipped 12 of the first 17 candidates (FFC, MEBL, ENGROH,
+  HUBC, OGDC, PSO, HBL, LUCK, FCCL, PPL, MLCF, DGKC). The picks were ranks 1, 2, 8, 16 and 17.
+- **"Dropped at lots"** means the weights gave a pick so little money that it could not buy one share. Section 5, P1 explains why: minimum
+  variance gave these picks a weight of zero.
+- **No stale prices.** The limit screen removed 1 stock (not debatable); the order-size screen removed 1 (not debatable, at PKR 5,000,000
+  aggressive). The fee screen was never the first rule: the 2 stocks it would have removed were already removed by liquidity.
+
+## 2. The picks
+
+Columns: lots (1 share each, assumed), weight (% of the amount), cost (value plus buy fees, PKR) and evidence depth in `demo-v5`. The prices are
+the closes of 2026-12-08. **Every plan is preliminary: no pick has been debated.**
+
+**Runs 1-3, PKR 100,000 (target 3 stocks).** The amount, not the level, sets 3 stocks: investable / 25,000 = 3.2 / 3.6 / 3.8. Every pick sits
+at the level's weight cap.
+- Run 1, conservative: EFERT 45 lots, 9.80 %, 9,824.08, titles_only. MARI 14 lots, 9.77 %, 9,792.77, titles_only. FATIMA 65 lots, 9.95 %,
+  9,972.65, titles_only.
+- Run 2, moderate: EFERT 68 lots, 14.81 %, 14,845.28, titles_only. MARI 21 lots, 14.66 %, 14,689.15, titles_only. FFC 25 lots, 14.44 %,
+  14,468.43, full_text.
+- Run 3, aggressive: EFERT 114 lots, 24.83 %, 24,887.67, titles_only. MARI 35 lots, 24.43 %, 24,481.91, titles_only. FFC 43 lots, 24.83 %,
+  24,885.70, full_text.
+
+**Runs 4 and 7, conservative, PKR 1,000,000 and 5,000,000 (target 5).** The same five picks, each at the 10 % cap:
+
+| Ticker | Rank | Depth | Run 4 lots / weight / cost | Run 7 lots / weight / cost |
+|---|---|---|---|---|
+| EFERT | 1 | titles_only | 458 / 9.98 % / 99,987.32 | 2,290 / 9.98 % / 499,936.61 |
+| MARI | 2 | titles_only | 142 / 9.91 % / 99,326.62 | 714 / 9.97 % / 499,431.04 |
+| FATIMA | 8 | titles_only | 651 / 9.97 % / 99,879.89 | 3,258 / 9.98 % / 499,859.75 |
+| ATRL | 16 | titles_only | 112 / 9.97 % / 99,904.17 | 560 / 9.97 % / 499,520.83 |
+| SYS | 17 | full_text | 853 / 9.98 % / 99,961.79 | 4,266 / 9.98 % / 499,926.13 |
+
+**Runs 5 and 8, moderate, PKR 1,000,000 and 5,000,000 (target 8, 7 picks).** FCCL (rank 11) was dropped at lots: its minimum-variance weight
+was 0.
+
+| Ticker | Rank | Depth | Run 5 lots / weight / cost | Run 8 lots / weight / cost |
+|---|---|---|---|---|
+| EFERT | 1 | titles_only | 687 / 14.97 % / 149,980.98 | 3,435 / 14.97 % / 749,904.92 |
+| MARI | 2 | titles_only | 214 / 14.94 % / 149,689.42 | 1,072 / 14.97 % / 749,846.04 |
+| FFC | 3 | full_text | 259 / 14.96 % / 149,892.94 | 1,295 / 14.96 % / 749,464.69 |
+| MEBL | 4 | full_text | 275 / 14.96 % / 149,879.32 | 1,376 / 14.97 % / 749,941.61 |
+| ENGROH | 5 | full_text | 251 / 7.55 % / 75,668.79 | 1,256 / 7.56 % / 378,645.40 |
+| FATIMA | 9 | titles_only | 483 / 7.39 % / 74,104.44 | 2,419 / 7.41 % / 371,135.89 |
+| PSO | 10 | titles_only | 426 / 14.97 % / 149,976.08 | 2,130 / 14.97 % / 749,880.42 |
+
+**Runs 6 and 9, aggressive, PKR 1,000,000 and 5,000,000 (target 10, 6 picks).** ENGROH, HUBC, FATIMA and PSO were dropped at lots, each with a
+minimum-variance weight of 0.
+
+| Ticker | Rank | Depth | Run 6 lots / weight / cost | Run 9 lots / weight / cost |
+|---|---|---|---|---|
+| EFERT | 1 | titles_only | 1,145 / 24.94 % / 249,968.31 | 5,725 / 24.94 % / 1,249,841.53 |
+| MARI | 2 | titles_only | 357 / 24.92 % / 249,715.52 | 1,787 / 24.95 % / 1,249,976.57 |
+| FFC | 3 | full_text | 118 / 6.81 % / 68,290.99 | 592 / 6.84 % / 342,612.43 |
+| MEBL | 4 | full_text | 54 / 2.94 % / 29,430.85 | 274 / 2.98 % / 149,334.30 |
+| OGDC | 7 | full_text | 344 / 10.10 % / 101,247.49 | 1,723 / 10.12 % / 507,120.45 |
+| MCB | 8 | titles_only | 651 / 24.94 % / 249,954.17 | 3,255 / 24.94 % / 1,249,770.83 |
+
+**Runs 10-13, PKR 1,000,000 moderate, other goals (target 8).**
+- **Run 10, growth.** The same 7 stocks as run 5, with identical lots, weights and costs; only the rank order differs: EFERT 1, ENGROH 2,
+  MARI 3, FFC 4, MEBL 5, FATIMA 7, PSO 14. FCCL was dropped at lots.
+- **Run 11, income: 6 picks.** ENGROH and SNGP were dropped at lots.
+  - OGDC: 509 lots, 14.95 %, 149,810.97, full_text.
+  - EFERT: 687 lots, 14.97 %, 149,980.98, titles_only.
+  - MEBL: 275 lots, 14.96 %, 149,879.32, full_text.
+  - FFC: 259 lots, 14.96 %, 149,892.94, full_text.
+  - SYS: 1,279 lots, 14.96 %, 149,884.09, full_text.
+  - ATRL: 168 lots, 14.95 %, 149,856.25, titles_only.
+- **Run 12, stability: 7 picks.** ENGROH was dropped at lots. SNGP is the only position below the PKR 25,000 minimum position in runs 4-13.
+  - EFERT: 687 lots, 14.97 %, 149,980.98, titles_only.
+  - FFC: 259 lots, 14.96 %, 149,892.94, full_text.
+  - MARI: 214 lots, 14.94 %, 149,689.42, titles_only.
+  - MEBL: 275 lots, 14.96 %, 149,879.32, full_text.
+  - PSO: 426 lots, 14.97 %, 149,976.08, titles_only.
+  - SYS: 1,171 lots, 13.69 %, 137,227.73, full_text.
+  - SNGP: 145 lots, **1.26 %, 12,653.43**, full_text.
+- **Run 13, preserve: 8 picks.** Nothing was dropped.
+  - OGDC: 509 lots, 14.95 %, 149,810.97, full_text.
+  - EFERT: 687 lots, 14.97 %, 149,980.98, titles_only.
+  - MCB: 390 lots, 14.94 %, 149,742.13, titles_only.
+  - FFC: 259 lots, 14.96 %, 149,892.94, full_text.
+  - ENGROH: 174 lots, 5.23 %, 52,455.65, full_text.
+  - SNGP: 757 lots, 6.59 %, 66,059.64, full_text.
+  - ATRL: 168 lots, 14.95 %, 149,856.25, titles_only.
+  - FATIMA: 203 lots, 3.11 %, 31,145.34, titles_only.
+
+**Evidence depth.** Across all 13 plans, 12 different stocks were picked:
+- titles_only (6): EFERT, MARI, FATIMA, PSO, MCB, ATRL.
+- full_text (6): FFC, MEBL, ENGROH, OGDC, SYS, SNGP.
+
+The two picks with the highest fit score in every balanced, growth and stability plan, EFERT and MARI, are **titles_only**. Their debates would see
+announcement titles and results rows, but no document text.
+
+## 3. Money, risk and the range of outcomes
+
+Cash left is split into the reserve, what the weight caps could not place, and lot rounding. Volatility and worst drawdown are those of the plan's
+weights (cash at 0 %) over the 250 joint trading days from 2025-12-05 to 2026-12-08. The band label is `band_label` for the level and goal (D45
+bands). The 80 % range, median and loss share come from the block bootstrap: 2,000 draws, 250 trading days simulated (1-3 years asks for 250),
+P&L of the whole amount after buy and sell fees, capital-gains tax not included. Time is one `build_starter` call, including its two variants.
+
+| Run | Request | Invested PKR | Fees PKR | Cash left PKR (reserve / caps / rounding) | Vol % / drawdown % | Band | 80 % range % | Median % | Draws with a loss | Seconds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 100k cons. | 29,526.75 | 62.75 | 70,410.50 (20,000 / 50,000 / 410.50) | 7.84 / 7.52 | below | -7.06 to 9.99 | 0.55 | 46.3 % | 10.57 |
+| 2 | 100k mod. | 43,909.55 | 93.31 | 55,997.14 (10,000 / 45,000 / 997.14) | 10.72 / 11.18 | below | -9.53 to 12.90 | 0.50 | 47.6 % | 10.52 |
+| 3 | 100k aggr. | 74,097.83 | 157.45 | 25,744.72 (5,000 / 20,000 / 744.72) | 18.12 / 18.27 | below | -16.07 to 21.81 | 0.80 | 47.7 % | 10.16 |
+| 4 | 1m cons. | 498,001.54 | 1,058.25 | 500,940.21 (200,000 / 300,000 / 940.21) | 12.76 / 11.84 | fits | -10.23 to 17.87 | 2.58 | 40.9 % | 10.57 |
+| 5 | 1m mod. | 897,285.23 | 1,906.74 | 100,808.03 (100,000 / 0 / 808.03) | 23.35 / 19.74 | fits | -16.85 to 30.65 | 4.24 | 40.5 % | 10.98 |
+| 6 | 1m aggr. | 946,595.81 | 2,011.52 | 51,392.67 (50,000 / 0 / 1,392.67) | 21.97 / 20.34 | below | -16.92 to 32.75 | 4.92 | 39.8 % | 10.77 |
+| 7 | 5m cons. | 2,493,375.94 | 5,298.42 | 2,501,325.64 (1,000,000 / 1,500,000 / 1,325.64) | 12.77 / 11.86 | fits | -10.23 to 17.89 | 2.58 | 40.9 % | 10.44 |
+| 8 | 5m mod. | 4,489,279.24 | 9,539.73 | 501,181.03 (500,000 / 0 / 1,181.03) | 23.36 / 19.75 | fits | -16.85 to 30.67 | 4.25 | 40.5 % | 11.03 |
+| 9 | 5m aggr. | 4,738,586.61 | 10,069.50 | 251,343.89 (250,000 / 0 / 1,343.89) | 21.99 / 20.36 | below | -16.93 to 32.80 | 4.93 | 39.8 % | 10.69 |
+| 10 | 1m mod. growth | 897,285.23 | 1,906.74 | 100,808.03 (100,000 / 0 / 808.03) | 23.35 / 19.74 | fits | -16.85 to 30.65 | 4.24 | 40.5 % | 11.06 |
+| 11 | 1m mod. income | 897,397.58 | 1,906.97 | 100,695.45 (100,000 / 0 / 695.45) | 22.95 / 19.65 | fits | -13.58 to 37.00 | 8.43 | 31.4 % | 10.96 |
+| 12 | 1m mod. stability | 897,392.94 | 1,906.96 | 100,700.10 (100,000 / 0 / 700.10) | 22.78 / 21.04 | **above** | -21.37 to 20.27 | -2.90 | 56.2 % | 10.94 |
+| 13 | 1m mod. preserve | 897,037.70 | 1,906.20 | 101,056.10 (100,000 / 0 / 1,056.10) | 22.80 / 18.90 | fits | -12.38 to 41.84 | 10.09 | 29.3 % | 11.00 |
+
+Variants (same rules, one level each side; picks, band label, volatility %):
+- Runs 1 and 4: riskier moderate, 3 / 7 picks.
+- Run 2: safer conservative 3 below 7.84; riskier aggressive 3 below 18.12.
+- Runs 5 and 10: safer conservative 5 fits 12.76; riskier aggressive 6 below 21.97.
+- Run 11: safer conservative 4 picks, fits, 10.97; riskier aggressive 7 picks, below, 21.94.
+- Run 12: safer conservative **2 picks**, below, 4.68; riskier aggressive 6 picks.
+- Run 13: safer conservative 3 picks, below, 7.97.
+- Every aggressive plan and variant is **below** its band (21.9 to 22.0 % against 23.5 to 29 %).
+
+How to read this table:
+- The bootstrap resamples the one year from 2025-12-05 to 2026-12-08. That year was one of the most volatile in the data
+  (`advisor-calibration.md` section 3), so the ranges describe that year resampled, not the future. The loss shares of 29 to 56 % say plainly
+  that a one-year holding lost money in many resampled paths.
+- The median and the loss share differ by goal (run 12: median -2.90 %, run 13: +10.09 %) only because the picks differ. Nothing was tuned on
+  returns.
+
+## 4. Empty or one-stock plans
+
+**None of the 13 runs gave an empty or a one-stock plan.** The smallest plans have 3 stocks (runs 1-3). That number comes from rule 3, not from a
+screen: PKR 100,000 x (1 - reserve) / PKR 25,000 = 3.2 / 3.6 / 3.8, rounded down to 3, and at least 19 candidates were available.
+
+One variant came close: the conservative variant of run 12 (stability) has **2 picks**. The script kept only the variants' counts, so which
+screens or skips caused it was not recorded. From the numbers that were recorded, these rules applied at conservative:
+- the stability filter keeps 34 of 100 stocks and 10 of the 25 debatable (B2c, at 2026-12-08);
+- the liquidity minimum of PKR 100 million removes MCB and TRG;
+- the bonus / split screen removes AKBL, BAFL, NBP and POL;
+- the correlation limit is 0.6.
+
+Which of these left only 2 was not measured. A later run can call `build_starter` at conservative / stability directly.
+
+## 5. Proposals (none implemented; each needs the team's choice)
+
+**P1. Minimum variance gives some picks zero weight, and the plan blames the lot size.**
+- What happened: in 7 of the 13 runs (5, 6, 8, 9, 10, 11, 12), 1 to 4 picks got a minimum-variance weight of 0. The other picks' target weights
+  add up to exactly the invested share (90 % moderate, 95 % aggressive). R4_LOTS then drops each of them and the note says "one lot does not fit
+  the share the weights gave it". The real cause is the optimiser's corner solution.
+- Effect at aggressive: 4 of the 10 picks the walk took are dropped. The plan holds 6 stocks, three of them at the 25 % cap (EFERT, MARI, MCB:
+  75 % of the amount), plus MEBL at 2.9 %. Small positions also appear: SNGP 1.26 % (PKR 12,653, under the PKR 25,000 minimum position) in
+  run 12, FATIMA 3.11 % in run 13.
+- Options:
+  - (a) name the cause in the skip ("minimum variance gave it no weight");
+  - (b) after weighting, remove any pick whose budget is under `ADVISOR_STARTER_MIN_POSITION_PKR` and walk on to the next candidate, then
+    re-weight;
+  - (c) give every pick a weight floor;
+  - (d) use inverse volatility, a risk parity, at aggressive.
+
+  (a) and (b) keep the method. (c) and (d) change it.
+
+**P2. The risk levels are inverted.** Moderate plans (23.35 % volatility) are riskier than aggressive ones (21.97 %), and every aggressive plan is
+labelled **below** its band (23.5 to 29 %). This follows from P1: with a 25 % cap, minimum variance concentrates in the three calmest picks.
+Moderate keeps 7 stocks, 5 of them at the 15 % cap. Fixing P1 (b) or (d) would probably raise aggressive risk; this was not measured. The band
+label already tells the user the result, so this is a quality problem, not a safety one.
+
+**P3. Conservative invests half the amount at most, at every size.** 5 stocks x the 10 % cap = 50 %. The 20 % reserve stays in cash, and so does
+**30 % "unallocated by the caps"**: PKR 300,000 of 1,000,000 and PKR 1,500,000 of 5,000,000. The conservative plans "fit" their band (12.76 %)
+only because half the money is cash. At PKR 100,000 the caps leave 50,000 / 45,000 / 20,000 unallocated, and every position (PKR 9,800 to
+24,900) is below the PKR 25,000 minimum position (the plan's own note says so at conservative and moderate). D47 chose "caps never relaxed" on purpose. Options:
+- (a) keep it, and show the unallocated cash prominently;
+- (b) for the starter only, a conservative max_stocks of 8 (8 x 10 % = 80 % = the investable part);
+- (c) relax the cap to investable / n when the amount limits n.
+
+None was measured.
+
+**P4. The bonus / split screen removes POL and three banks.**
+- What it removed: 11 of 100 stocks (12 would be hit), including AKBL, BAFL, NBP and POL. POL is the top fit score for every goal.
+- How the screen works: it flags a close-to-close move beyond the day's price limit plus 1 point (`JUMP_TOLERANCE_PCT`) in the last 250 trading
+  days.
+- What is not known: the reason texts (the label and date of each break) were not kept in this run's output. The script now records them (added
+  after the run). So it is not known whether these are real bonus or split events or, for example, large ex-dividend drops.
+- Proposal: in the next read-only run, print the four labels and check them against the `demo-v5` announcements before changing anything.
+
+**P5. Time: about 10 s per plan.** A `build_starter` call with its two variants took **10.2 to 11.1 s** on these prices (all in memory; database
+time not included). B3a measured 1.9 s on 800-day synthetic stocks, but the real histories are up to 2,479 rows (10 years).
+- Profiled on a synthetic fixture of the same shape (100 stocks x 2,479 days, no database): 3.2 s per call, about 86 % of it in
+  `AsOfView.state` -> `compute_indicators` over each stock's full history. That runs once per level (3 per call), because `build_starter`
+  makes a new `AsOfView` on every call.
+- Not explained: the rest of the gap between 3.2 s (synthetic) and 10.5 s (real). Real data was not profiled.
+- Proposals for B3b, which wants a route: keep one `AsOfView` per as_of in `AdvisorData` (as the `ScoreBook` is), or compute the screens'
+  indicators on the last `HISTORY_LOOKBACK_DAYS` rows plus warm-up only. Then measure again.
+
+**P6. The stability plan is "above" its own band.** Run 12's volatility of 22.78 % is above the stability cap at moderate (17.5 + 0.5 x 6 =
+20.5 %). The stability filter is a per-stock percentile, but the portfolio of the 7 picks is still more volatile than the goal's cap. It has the
+lowest median (-2.90 %) and the highest loss share (56.2 %) of the 13 runs. Options:
+- (a) keep it: the label is honest;
+- (b) for stability and preserve, try the safer variant first when the plan is "above";
+- (c) a tighter correlation limit for stability.
+
+Not measured.
+
+**P7. Kept as they are, by the numbers:**
+- The group cap never bound; correlation does the work. The proxy at 0.3 still puts each pick in its own group.
+- The fee screen never acted first.
+- The conservative PKR 100 million liquidity minimum removes 66 of 100 stocks but only 2 debatable ones, so the open question in
+  `advisor-starter.md` section 7 ("may leave few candidates") is answered: **19 candidates** at conservative.
+
+## 6. Limits of this check
+
+- **Scope:** one as_of, one data set, one machine (dev laptop), in-sample, no model, no debate views, so every plan is preliminary.
+- **Survivorship:** the candidates are today's KSE-100.
+- **Assumptions:** lot size is assumed to be 1 share; fees are TO CONFIRM; capital-gains tax is not modelled.
+- **Only one year is simulated:** the horizon is 1-3 years, but only 250 days are simulated (the plan's note says so).
+- **Not kept:** the variants' screen counts, and the reason texts of the exclusions (P4); the script now records the latter for later runs.
+- **The script is a check, not part of the app.** It imports Mizan's private `_engine` and `_pooled_query` so that both reads share one
+  connection.

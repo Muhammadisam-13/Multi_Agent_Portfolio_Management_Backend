@@ -2,6 +2,44 @@
 
 ## Handoff
 
+- **Advisor B3a2: one read-only check of `build_starter` on real prices (2026-12-09, `feature/advisor`); no code, setting or threshold
+  changed.** Results and proposals: **`docs/advisor/advisor-starter-real.md`**.
+  - Current prompt: B3a2. 13 runs at as_of 2026-12-08 with no debate views: PKR 100k / 1m / 5m x 3 levels for the balanced goal, plus growth,
+    income, stability and preserve at 1m moderate. All are beginner, 1-3 years. Reported: screen counts, candidates, picks, cash, fees, risk vs
+    band, the 80 % range, the loss share and the time.
+  - Done:
+    - `backend/scripts/advisor_starter_check.py` (documented; reuses `advisor_calibration.py`'s loading) and
+      `backend/tests/test_advisor_starter_check.py` (3 tests, synthetic).
+    - Ran once with `--database`. Prices (`evidence.prices to 2026-12-08`, 100 tickers, 8.4 s) and the `demo-v5` items (19,754, hash checked,
+      2.8 s) were read on **one** pooled connection: counted, set read-only, `transaction_read_only` = on. Only counts, tickers and numbers
+      were printed. The JSON stayed outside the repo.
+  - Key findings:
+    - No empty or one-stock plan; the smallest is 3 stocks at PKR 100k, set by rule 3.
+    - Candidates: 19 at conservative, 21 at moderate and aggressive, 14 for stability and preserve.
+    - The bonus / split screen removes POL (the top fit score) and AKBL, BAFL, NBP in every run.
+    - The group cap never bound; the correlation limit did the diversifying.
+    - In 7 runs, minimum variance gives 1 to 4 picks a weight of 0 and R4_LOTS reports them as "one lot does not fit". At aggressive only 6 of
+      10 remain, 3 of them at the 25 % cap.
+    - Aggressive plans (21.97 % volatility, band "below") are less risky than moderate ones (23.35 %, "fits").
+    - Conservative invests at most 50 % at any amount (30 % left unallocated by the caps).
+    - The stability plan is "above" its band (22.78 % vs 20.5 %).
+    - The top picks EFERT and MARI are titles_only.
+    - About 10.5 s per call with its variants. On synthetic data of the same shape, 86 % of the time goes to recomputing indicators over
+      10-year histories in a fresh `AsOfView` for each level.
+    - Proposals P1-P7 are in the doc; none is implemented.
+  - Tests: `python -m pytest` in `trader/backend`: **1,272 passed, 7 skipped**; root: **550 passed, 2 skipped** (both run before the commit).
+    Test commands are unchanged.
+  - Not done / known:
+    - The exclusion reason texts (the break labels for POL and the three banks) were not kept in the run's output; the script now records them,
+      but this was added after the run.
+    - The 2-pick conservative variant of the stability plan was not analysed.
+    - Real data was not profiled.
+  - Files touched: `backend/scripts/advisor_starter_check.py` (new), `backend/tests/test_advisor_starter_check.py` (new),
+    `docs/advisor/advisor-starter-real.md` (new), this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt B3b: `POST /advise/starter` (job pattern), `DebateView`s from stored and new debate runs of `to_debate`, a second
+    `build_starter` call with them, the checked explanation with a template fallback, and Flutter fixtures. Before or with B3b, the team decides
+    P1 (zero-weight picks) and P5 (one `AsOfView` per as_of, for the route's latency); P2-P4 and P6 can follow.
+
 - **Proxy threshold 0.3 and Advisor B3a: the starter portfolio as pure code (2026-12-09, `feature/advisor`), synthetic prices only.** Rules:
   **`docs/advisor/advisor-starter.md`**; decision D47 (and the D46 follow-up for the threshold).
   - Current prompt: Step 0 (set `ADVISOR_CLUSTER_MIN_CORR` to 0.3, settings only) + B3a (starter logic, no model, no route; B3b adds those).
