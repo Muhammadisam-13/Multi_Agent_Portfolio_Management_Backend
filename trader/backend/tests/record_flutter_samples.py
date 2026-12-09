@@ -8,8 +8,9 @@ It writes one JSON file per case: {"case", "request", "status", "body"} for POST
 `prompts` and `templates` fields of a run (the full prompt texts, tens of kilobytes) and the raw model outputs inside `calls` are cut to keep the files
 small; every other field is exactly what the API sent. The Flutter app does not read the cut fields.
 
-Advisor B3b (D49): `python -m tests.record_flutter_samples --advisor <folder>` records only the starter route's replies (`record_advisor`): the
-real service on a synthetic Mizan snapshot of 14 stocks (tests/advisor_fixtures.py) with a scripted fake model (`AdvisorScript`); bodies uncut."""
+Advisor B3b (D49) and B4b (D50): `python -m tests.record_flutter_samples --advisor <folder>` records only the advisor routes' replies
+(`record_advisor`: the starter; `record_advisor_stock`: Q2 stock advice): the real service on a synthetic Mizan snapshot of 14 stocks
+(tests/advisor_fixtures.py) with a scripted fake model (`AdvisorScript`); bodies uncut."""
 
 import json
 import sys
@@ -125,8 +126,9 @@ class AdvisorScript:
     `gate` / `entered`: the first debate call waits (to record a running job); `quota`: every debate call fails with a used-up quota;
     `explanation`: "ok" (passes the code check) or "bad" (a made-up number: the template is used)."""
 
-    def __init__(self, store, settings, as_of, horizon, down=(), gate=None, entered=None, quota=False, explanation="ok"):
+    def __init__(self, store, settings, as_of, horizon, down=(), gate=None, entered=None, quota=False, explanation="ok", down_confidence=None):
         self.store, self.settings, self.as_of, self.horizon = store, settings, as_of, horizon
+        self.down_confidence = down_confidence           # B4b: a confident "down" (the default 0.55 is below SELL_CONFIDENCE_MIN)
         self.down, self.gate, self.entered, self.quota, self.explanation = set(down), gate, entered, quota, explanation
         self.ctx, self.first = {}, True
 
@@ -139,6 +141,16 @@ class AdvisorScript:
 
         from tests.debate_helpers import bear_arg, bull_arg, judge_dec
         from tests.faith_helpers import SupportScript
+        if schema.__name__ == "ExplanationReply" and "QUESTION:" in user:          # B4b: the stock advice's facts sheet
+            from app.advisor.explain import ExplanationReply
+            eq = re.search(r"equity PKR ([\d.,]+)", user).group(1)
+            sid = re.search(r"scorecard (\S+-SCORE-\d{4}-\d{2}-\d{2})", user).group(1)
+            rec = re.search(r"OPTION (\w+) RECOMMENDED", user)
+            text = (f"Your portfolio is worth PKR {eq}. The rules recommend the option {rec.group(1) if rec else 'none'}; other options are shown. "
+                    f"Some picks will lose money, and the range of outcomes includes losses.")
+            if self.explanation == "bad":
+                text += " Last year this mix made 37.5 %."
+            return ExplanationReply(text=text, cited_ids=[sid])
         if schema.__name__ == "ExplanationReply":
             from app.advisor.explain import ExplanationReply
             pick = re.search(r"PICK (\S+) \(.*?\): (\d+) lots, ([\d.,]+) % of the amount", user)
@@ -167,7 +179,8 @@ class AdvisorScript:
             return bull_arg(ctx) if "BULL analyst" in system else bear_arg(ctx)
         if n == "JudgeDecision":
             if t in self.down:
-                return judge_dec(ctx, direction="down", expected_move_pct=-0.5, bull_score=4.0, bear_score=6.0)
+                extra = {"confidence": self.down_confidence} if self.down_confidence is not None else {}
+                return judge_dec(ctx, direction="down", expected_move_pct=-0.5, bull_score=4.0, bear_score=6.0, **extra)
             return judge_dec(ctx)
         if n == "ClaimAnalysisBatch":
             return SupportScript({c: "supported" for c in ("B1", "B2", "R1", "R2")})(system, user, schema)
@@ -272,9 +285,124 @@ def record_advisor(out: Path) -> list[str]:
     return written
 
 
+def record_advisor_stock(out: Path) -> list[str]:
+    """B4b (D50): POST /advise/stock and GET /advise/jobs/{id} from the real service (real advisor data path, real L2 debate pipeline and store,
+    real evidence check of stored runs) with the scripted fake model on the synthetic advisor snapshot: started, running, finished with a confident
+    "down" (a stored run reused, new debates, a checked model explanation), a weak row with no model, the same question at another risk level
+    (every run stored, so no model call), a template fallback, a failed job, bad input and a stock that is not held. Bodies exactly as sent."""
+    import threading
+
+    from app.advisor.stock import build_stock
+    from app.advisor.stock_schemas import StockRequest
+    from app.api.advisor import advisor_data_for, get_explain_llm
+    from app.api.evidence import _mizan_store
+    from app.api.portfolio import get_suggest_llm
+    from tests.advisor_fixtures import write_advisor_mizan_snapshot
+
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="flutter-advisor-stock-"))
+    write_advisor_mizan_snapshot(tmp / "snaps", "advisor")
+    st = bsettings(tmp, tmp / "snaps", mizan_snapshot_name="advisor", advisor_warm_on_start=False)
+    app = create_app(st)
+    app.dependency_overrides[get_settings] = lambda: st
+    client = TestClient(app)
+    store = _mizan_store(app, st)
+    data = advisor_data_for(app, st)
+    as_of = data.market.latest_date()
+    h, level = st.advisor_stock_debate_horizon_days, st.advisor_stock_debate_level
+    holder = {"llm": None, "explain": None}
+    app.dependency_overrides[get_suggest_llm] = lambda: holder["llm"]
+    app.dependency_overrides[get_explain_llm] = lambda: (lambda backend: (holder["explain"], "" if holder["explain"] else "no model"))
+    written: list[str] = []
+
+    def save(case, method, path, request, r, status):
+        assert r.status_code == status, (case, r.status_code, r.text)
+        (out / f"{case}.json").write_text(json.dumps({"case": case, "method": method, "path": path, "request": request, "status": r.status_code,
+                                                      "body": r.json()}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        written.append(case)
+        return r.json()
+
+    def script(**kw):
+        return AdvisorScript(store, st, as_of, h, down_confidence=0.7, **kw)
+
+    def finish(job_id):
+        app.state.advice_jobs.wait(job_id, 300)
+        return client.get(f"/advise/jobs/{job_id}")
+
+    X = "OGDC"
+    hold = [{"ticker": "OGDC", "lots": 800, "avg_cost_pkr": 120.0}, {"ticker": "HUBC", "lots": 300, "avg_cost_pkr": 90.0},
+            {"ticker": "KEL", "lots": 2000, "avg_cost_pkr": 5.0}]
+    body = {"ticker": X, "horizon": "1_3y", "risk_level": "Balanced", "goal": "balanced", "holdings": hold, "cash_pkr": 50_000,
+            "new_cash_pkr": 100_000}
+    req = StockRequest(**{**{k: v for k, v in body.items()}, "as_of": as_of})
+    first = build_stock(req, data)
+    # a stored L2 run of the first candidate, made by POST /debate with no question: the stock job reuses it (same evidence, level and horizon)
+    cand = first.to_debate[1]
+    app.dependency_overrides[get_debate_llm] = lambda: FakeLLM([script()] * 40)
+    r = client.post("/debate", json={"ticker": cand, "as_of": str(as_of), "horizon_days": h, "faithful": True, "level": level})
+    assert r.status_code == 200 and r.json()["run"]["status"] == "ok", r.text
+
+    gate, entered = threading.Event(), threading.Event()
+    holder["llm"] = FakeLLM([script(down={X}, gate=gate, entered=entered)] * 400)
+    holder["explain"] = FakeLLM([script(explanation="ok")])
+    started = save("stock_started", "POST", "/advise/stock", body, client.post("/advise/stock", json=body), 200)
+    job = started["job"]["job_id"]
+    assert entered.wait(60)
+    running = save("stock_running", "GET", f"/advise/jobs/{job}", None, client.get(f"/advise/jobs/{job}"), 200)
+    assert running["job"]["status"] == "running" and running["advice"]["stage"] == "code"
+    gate.set()
+    done = save("stock_finished_down", "GET", f"/advise/jobs/{job}", body, finish(job), 200)
+    a = done["advice"]
+    assert done["job"]["status"] == "done" and a["plan"]["debate"]["row"] == "down_confident", a["plan"]["debate"]
+    assert a["explanation_source"] == "model" and a["stored_debates"] >= 1 and a["new_debates"] >= 1
+
+    # the same question at another risk level: every debatable stock gets a stored L2 run first, so the job calls no model at all
+    for t in sorted(data.universe.tickers()):
+        if t in data.candidates:
+            app.dependency_overrides[get_debate_llm] = lambda: FakeLLM([script(down={X})] * 40)
+            client.post("/debate", json={"ticker": t, "as_of": str(as_of), "horizon_days": h, "faithful": True, "level": level})
+    holder["llm"] = FakeLLM([])                                               # any model call would fail the job
+    holder["explain"] = None
+    body2 = {**body, "risk_level": "Growth"}
+    r = client.post("/advise/stock", json=body2)
+    assert r.status_code == 200, r.text
+    ov = save("stock_risk_override", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body2, finish(r.json()["job"]["job_id"]), 200)
+    assert ov["job"]["status"] == "done" and ov["advice"]["new_debates"] == 0 and ov["advice"]["plan"]["risk_level"] == "aggressive"
+
+    holder["llm"] = FakeLLM([script(down={X})] * 400)
+    holder["explain"] = FakeLLM([script(explanation="bad")])
+    body3 = {**body, "new_cash_pkr": 200_000}
+    r = client.post("/advise/stock", json=body3)
+    assert r.status_code == 200, r.text
+    tpl = save("stock_template_fallback", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body3, finish(r.json()["job"]["job_id"]), 200)
+    assert tpl["advice"]["explanation_source"] == "template" and not tpl["advice"]["explanation_detail"]["model_check"]["passed"]
+
+    days = sorted(data.market.frames[X]["date"])
+    body4 = {**body, "as_of": str(days[-2])}                                  # the day before: no stored run, so a new debate is needed
+    holder["llm"] = FakeLLM([script(quota=True)] * 20)
+    holder["explain"] = None
+    r = client.post("/advise/stock", json=body4)
+    assert r.status_code == 200, r.text
+    failed = save("stock_failed", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body4, finish(r.json()["job"]["job_id"]), 200)
+    assert failed["job"]["status"] == "failed" and failed["job"]["error_kind"] == "quota_exhausted"
+
+    holder["llm"] = None                                                      # no model: no debate, the weak row, the template
+    body5 = {**body, "ticker": "HUBC", "as_of": str(days[-3])}
+    r = client.post("/advise/stock", json=body5)
+    weak = save("stock_finished_weak", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body5, finish(r.json()["job"]["job_id"]), 200)
+    assert weak["advice"]["plan"]["debate"]["row"] == "weak" and weak["advice"]["explanation_source"] == "template"
+    body6 = {**body, "ticker": "LUCK", "as_of": str(days[-3])}
+    r = client.post("/advise/stock", json=body6)
+    nh = save("stock_not_held", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body6, finish(r.json()["job"]["job_id"]), 200)
+    assert not nh["advice"]["plan"]["position"]["held"]
+    bad = {**body, "holdings": hold + [hold[0]]}
+    save("stock_bad_input", "POST", "/advise/stock", bad, client.post("/advise/stock", json=bad), 422)
+    return written
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "--advisor":                  # only the advisor replies (B3b): python -m tests.record_flutter_samples --advisor <folder>
+    if len(sys.argv) > 1 and sys.argv[1] == "--advisor":                  # the advisor replies (B3b, B4b): python -m tests.record_flutter_samples --advisor <folder>
         out = Path(sys.argv[2] if len(sys.argv) > 2 else "flutter-samples-advisor")
-        print(f"wrote {len(record_advisor(out))} advisor files to {out}")
+        print(f"wrote {len(record_advisor(out)) + len(record_advisor_stock(out))} advisor files to {out}")
     else:
         main(Path(sys.argv[1] if len(sys.argv) > 1 else "flutter-samples"))

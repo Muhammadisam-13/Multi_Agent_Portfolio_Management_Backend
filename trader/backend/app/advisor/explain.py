@@ -215,26 +215,32 @@ def prompt(lines: list[str]) -> str:
 
 def explain(plan: StarterPlan, llm: LLM | None, max_words: int = 120, no_model_reason: str = "") -> Explanation:
     """One model call (when `llm` is given), checked by code; the template otherwise or when the call or the check fails."""
-    lines = facts(plan)
     t_text, t_ids = template(plan)
+    return explain_lines(facts(plan), t_text, t_ids, llm, SYSTEM, max_words, no_model_reason, "plan")
+
+
+def explain_lines(lines: list[str], t_text: str, t_ids: list[str], llm: LLM | None, system: str, max_words: int = 120, no_model_reason: str = "",
+                  what: str = "plan") -> Explanation:
+    """The shared core (B3b starter, B4b stock advice): one model call on the FACTS lines, checked by code against them; the template (built from
+    the same numbers, so it passes the same check) when there is no model, the call fails or the check fails."""
     t_check = check(t_text, t_ids, lines, max(max_words, len(t_text.split())))
     if llm is None:
         return Explanation(text=t_text, source="template", cited_ids=t_ids, check=t_check, model_error=no_model_reason or "no model is configured",
-                           note="Template explanation built by code from the plan (no model was asked).")
+                           note=f"Template explanation built by code from the {what} (no model was asked).")
     started = time.perf_counter()
     try:
-        res = llm.complete_json_with_meta(SYSTEM.format(max_words=max_words), prompt(lines), ExplanationReply)
+        res = llm.complete_json_with_meta(system.format(max_words=max_words), prompt(lines), ExplanationReply)
     except LLMError as exc:
         return Explanation(text=t_text, source="template", cited_ids=t_ids, check=t_check, model_error=f"the model call failed: {exc}",
                            provider=getattr(llm, "provider", None), model=getattr(llm, "model", None),
-                           note="Template explanation built by code from the plan: the model call failed.")
+                           note=f"Template explanation built by code from the {what}: the model call failed.")
     latency = round((time.perf_counter() - started) * 1000, 1)
     reply = res.parsed
     m_check = check(reply.text, list(reply.cited_ids), lines, max_words)
     meta = dict(provider=res.meta.provider, model=res.meta.model, latency_ms=latency)
     if not m_check.passed:
         return Explanation(text=t_text, source="template", cited_ids=t_ids, check=t_check, model_check=m_check, **meta,
-                           note="Template explanation built by code from the plan: the model's text failed the check ("
+                           note=f"Template explanation built by code from the {what}: the model's text failed the check ("
                                 + "; ".join(m_check.problems) + ").")
     return Explanation(text=reply.text.strip(), source="model", cited_ids=list(reply.cited_ids), check=m_check, model_check=m_check, **meta,
-                       note="Written by the model from the plan's facts; every number, date and id in it was checked by code against the plan.")
+                       note=f"Written by the model from the {what}'s facts; every number, date and id in it was checked by code against the {what}.")

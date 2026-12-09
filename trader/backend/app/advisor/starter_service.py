@@ -66,6 +66,7 @@ class LeftPlan(BaseModel):
 
 
 class StarterAdvice(BaseModel):
+    kind: Literal["starter"] = "starter"          # which advice this is (GET /advise/jobs/{id} serves starter and stock advice)
     advice_id: str                                # the job id
     stage: Literal["code", "final"]               # code: the plan from code only (debates and explanation still running); final: done
     request: StarterRequest
@@ -115,46 +116,60 @@ def _record(t: str, lk: Lookup | None, reason: str, level: str, horizon: int, th
                       passed=why is None, problem=why, link=f"/debate/{v.run_id}")
 
 
-def debate_picks(req: StarterRequest, data: AdvisorData, plan: StarterPlan, source: DebateSource, s: Settings,
-                 progress: Progress | None = None) -> tuple[StarterPlan, dict[str, DebateView], dict[str, PickDebate], int]:
-    """Rounds of: debate the plan's `to_debate` (stored first, then new up to the cap), rebuild with every view known. Returns the final plan, the
-    views, a record per stock looked at, and the number of new debates started."""
-    level, horizon, cap = s.advisor_starter_debate_level, s.advisor_starter_debate_horizon_days, s.advisor_starter_max_new_debates
-    thr = s.advisor_starter_composite_min
+def debate_rounds(as_of: date, to_debate: list[str], rebuild: Callable[[dict[str, DebateView]], object], source: DebateSource, level: str,
+                  horizon: int, cap: int, threshold: float, cap_name: str, progress: Progress | None = None
+                  ) -> tuple[object, dict[str, DebateView], dict[str, PickDebate], int]:
+    """The rounds shared by the starter (B3b) and the stock advice (B4b): debate every ticker of `to_debate` not yet looked at (a stored run with
+    /suggest's reuse rule first, then a new debate while fewer than `cap` were started and a model may be called), then `rebuild(views)`; repeat
+    with the rebuilt plan's `to_debate` until nothing is left to look at. Returns the last plan, the views, a record per ticker, the new debates."""
     views: dict[str, DebateView] = {}
     records: dict[str, PickDebate] = {}
     started = 0
     model_ok = source.llm is not None and not source.stored_only
     rounds = 0
+    plan = None
     while True:
-        todo = [t for t in plan.to_debate if t not in records]
+        todo = [t for t in to_debate if t not in records]
         if not todo:
             break
         rounds += 1
         for i, t in enumerate(todo, start=1):
             if progress:
                 progress("debates", f"round {rounds}: debate of {t} ({i} of {len(todo)}); new debates so far {started} of at most {cap}", i, len(todo))
-            lk = source.stored(t, req.as_of, horizon, level)
+            lk = source.stored(t, as_of, horizon, level)
             reason = ""
             if lk is None:
-                skipped = source.not_reused.get((t, req.as_of, horizon, level))
+                skipped = source.not_reused.get((t, as_of, horizon, level))
                 if model_ok and started < cap and not source.stopped:
                     before = source.model_runs
-                    lk = source.get(t, req.as_of, horizon, level)
+                    lk = source.get(t, as_of, horizon, level)
                     started += source.model_runs - before
                     reason = lk.reason
                 elif model_ok and not source.stopped:
-                    reason = (f"no stored debate for {t} as of {req.as_of} at {horizon} days and level {level}; not debated now: the plan's cap of "
-                              f"{cap} new debate(s) was reached (ADVISOR_STARTER_MAX_NEW_DEBATES)" + (f"; {skipped}" if skipped else ""))
+                    reason = (f"no stored debate for {t} as of {as_of} at {horizon} days and level {level}; not debated now: the plan's cap of "
+                              f"{cap} new debate(s) was reached ({cap_name})" + (f"; {skipped}" if skipped else ""))
                 else:
-                    reason = source.get(t, req.as_of, horizon, level).reason      # no model call is possible here: it gives the reason
-            rec = _record(t, lk if lk is not None and lk.run is not None else None, reason or (lk.reason if lk else ""), level, horizon, thr)
+                    reason = source.get(t, as_of, horizon, level).reason      # no model call is possible here: it gives the reason
+            rec = _record(t, lk if lk is not None and lk.run is not None else None, reason or (lk.reason if lk else ""), level, horizon, threshold)
             records[t] = rec
             if lk is not None and lk.run is not None:
                 views[t] = view_from(lk.run)
         if progress:
             progress("rebuild", f"round {rounds}: the plan again with {len(views)} debate view(s)", 0, 0)
-        plan = build_starter(req, data, views)
+        plan = rebuild(views)
+        to_debate = list(plan.to_debate)
+    return plan, views, records, started
+
+
+def debate_picks(req: StarterRequest, data: AdvisorData, plan: StarterPlan, source: DebateSource, s: Settings,
+                 progress: Progress | None = None) -> tuple[StarterPlan, dict[str, DebateView], dict[str, PickDebate], int]:
+    """Rounds of: debate the plan's `to_debate` (stored first, then new up to the cap), rebuild with every view known. Returns the final plan, the
+    views, a record per stock looked at, and the number of new debates started."""
+    out, views, records, started = debate_rounds(req.as_of, list(plan.to_debate), lambda v: build_starter(req, data, v), source,
+                                                 s.advisor_starter_debate_level, s.advisor_starter_debate_horizon_days,
+                                                 s.advisor_starter_max_new_debates, s.advisor_starter_composite_min,
+                                                 "ADVISOR_STARTER_MAX_NEW_DEBATES", progress)
+    plan = out if out is not None else plan
     picks = {p.ticker for p in plan.picks}
     for t, r in records.items():
         r.in_plan = t in picks
