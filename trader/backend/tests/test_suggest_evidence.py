@@ -1,7 +1,7 @@
 """Which evidence /suggest's debates read (the configured Mizan store when EVIDENCE_SOURCE=mizan), and that a stored run is reused only on the same
-evidence (its bundle_hash equals the current bundle's). Advisor B1 follow-up. FakeLLM only, no network."""
+evidence (its bundle_hash equals the current bundle's) and only if it was made with no question. Advisor B1 follow-up. FakeLLM only, no network."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -61,9 +61,9 @@ def env(tmp_path):
     return s, debate_repo(s), a
 
 
-def stored_run(repo, bundle_hash, snapshot):
-    run = run_with("OGDC", pred("OGDC", "up", 0.8), pred("OGDC", "up", 0.8), as_of=AS_OF).model_copy(
-        update={"bundle_hash": bundle_hash, "snapshot": snapshot})
+def stored_run(repo, bundle_hash, snapshot, question=None, created=None):
+    run = run_with("OGDC", pred("OGDC", "up", 0.8), pred("OGDC", "up", 0.8), as_of=AS_OF, created=created).model_copy(
+        update={"bundle_hash": bundle_hash, "snapshot": snapshot, "question": question})
     store_runs(repo, run)
     return run
 
@@ -155,3 +155,39 @@ def test_post_suggest_checks_the_evidence_of_stored_runs(tmp_path):
     app.dependency_overrides[get_settings] = lambda: s2
     d = ogdc_debate()
     assert d["source"] == "stored"
+
+
+# --- a run made with a question is never reused by /suggest (it runs the plain debate) -----------------------------------------------------------------
+def test_a_same_hash_run_with_a_question_is_not_reused_and_one_without_is(env):
+    s, repo, v3 = env
+    key = bundle_key(lambda: v3, s)
+    h = key("OGDC", AS_OF, 2)
+    asked = stored_run(repo, h, "mizan:demo-v3", question="Will the new discovery lift OGDC?")
+    src = DebateSource(repo, s, None, stored_only=True, evidence_key=key)
+    lk = src.get("OGDC", AS_OF, 2, "L1")
+    assert lk.source == "none" and "made with a question" in lk.reason and "plain debate" in lk.reason
+    assert src.rejected_question == 1 and src.rejected_other_evidence == 0
+
+    earlier = datetime.now(timezone.utc) - timedelta(hours=1)
+    plain = stored_run(repo, h, "mizan:demo-v3", created=earlier)              # older than the asked run: the asked one must not win as "newest"
+    src = DebateSource(repo, s, None, stored_only=True, evidence_key=key)
+    lk = src.get("OGDC", AS_OF, 2, "L1")
+    assert lk.source == "stored" and lk.run.run_id == plain.run_id != asked.run_id and src.rejected_question == 1
+
+
+def test_a_blank_question_counts_as_no_question_and_the_rule_holds_without_an_evidence_key(env):
+    s, repo, _ = env
+    stored_run(repo, "", "", question="What about dividends?")
+    lk = DebateSource(repo, s, None, stored_only=True).get("OGDC", AS_OF, 2, "L1")
+    assert lk.source == "none" and "made with a question" in lk.reason
+    blank = stored_run(repo, "", "", question="   ", created=datetime.now(timezone.utc) - timedelta(hours=1))
+    assert DebateSource(repo, s, None, stored_only=True).get("OGDC", AS_OF, 2, "L1").run.run_id == blank.run_id
+
+
+def test_both_skip_reasons_are_given(env):
+    s, repo, v3 = env
+    stored_run(repo, "f" * 64, "mizan:demo-v2")
+    stored_run(repo, bundle_key(lambda: v3, s)("OGDC", AS_OF, 2), "mizan:demo-v3", question="Is the dividend safe?")
+    lk = DebateSource(repo, s, None, stored_only=True, evidence_key=bundle_key(lambda: v3, s)).get("OGDC", AS_OF, 2, "L1")
+    assert lk.source == "none" and "1 stored run(s) not used: made with a question" in lk.reason
+    assert "1 stored run(s) not used: made on other evidence (snapshot mizan:demo-v2" in lk.reason

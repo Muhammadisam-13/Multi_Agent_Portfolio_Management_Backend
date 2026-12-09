@@ -4,7 +4,8 @@
   1. a stored run with status ok, the same ticker, as_of and horizon (never another horizon), a faithfulness report at the same level, the CURRENT
      bull / bear / judge template versions and, when an `evidence_key` is given (the API always gives one), the SAME EVIDENCE: the run's `bundle_hash`
      must equal the hash of the bundle the debate would read now. A run made on another snapshot whose bundle differs (demo-v3 vs demo-v5), or stored
-     without a hash, is not reused, and the reason says so. The newest matching run wins;
+     without a hash, is not reused, and the reason says so. A run made WITH a question (POST /debate with `question`) is never reused: its context was
+     ranked for that question, and a suggestion runs the plain debate (no question). The newest matching run wins;
   2. only with SUGGEST_ACCEPT_OLDER_TEMPLATES (or `accept_older=True`): the same, made with older templates; the pick then says which versions it used;
   3. otherwise, when a model is given and model calls are allowed: the faithful debate (`run_faithful_debate`) is run and stored;
   4. otherwise: no debate ("no stored debate and model calls are off").
@@ -159,6 +160,7 @@ class DebateSource:
         self.evidence_key = evidence_key                      # None: the evidence of a stored run is not checked (model-free unit tests, verify.py)
         self.not_reused: dict[tuple, str] = {}                # (ticker, as_of, horizon, level) -> why matching stored runs were not reused
         self.rejected_other_evidence = 0                      # stored runs skipped because their evidence differs from the current one
+        self.rejected_question = 0                            # stored runs skipped because they were made with a question
         self.llm = _Recording(llm) if llm is not None else None
         self.store_factory = store_factory                    # () -> EvidenceStore, only needed for a new debate
         self.stored_only = settings.suggest_stored_only if stored_only is None else stored_only
@@ -179,23 +181,33 @@ class DebateSource:
                 and r.final_prediction is not None]
         if not runs:
             return None
-        if self.evidence_key is not None:
+        k = (ticker, as_of, horizon, level)
+        notes: list[str] = []
+        asked = [r for r in runs if (r.question or "").strip()]
+        if asked:
+            self.rejected_question += len(asked)
+            notes.append(f"{len(asked)} stored run(s) not used: made with a question, so their evidence was ranked for that question; a suggestion "
+                         f"uses only the plain debate (no question)")
+            runs = [r for r in runs if r not in asked]
+        if runs and self.evidence_key is not None:
             try:
                 expected = self.evidence_key(ticker, as_of, horizon)
             except (DebateInputError, EvidenceStoreError) as exc:
-                self.not_reused[(ticker, as_of, horizon, level)] = (f"{len(runs)} stored run(s) not used: the current evidence could not be read to "
-                                                                    f"check them ({exc})")
-                return None
-            same = [r for r in runs if r.bundle_hash and r.bundle_hash == expected]
-            other = [r for r in runs if r not in same]
-            if other:
-                self.rejected_other_evidence += len(other)
-                snaps = ", ".join(sorted({r.snapshot or "unknown" for r in other}))
-                self.not_reused[(ticker, as_of, horizon, level)] = (f"{len(other)} stored run(s) not used: made on other evidence (snapshot {snaps}; "
-                                                                    f"their bundle differs from the current one or has no hash)")
-            runs = same
-            if not runs:
-                return None
+                notes.append(f"{len(runs)} stored run(s) not used: the current evidence could not be read to check them ({exc})")
+                runs = []
+            else:
+                same = [r for r in runs if r.bundle_hash and r.bundle_hash == expected]
+                other = [r for r in runs if r not in same]
+                if other:
+                    self.rejected_other_evidence += len(other)
+                    snaps = ", ".join(sorted({r.snapshot or "unknown" for r in other}))
+                    notes.append(f"{len(other)} stored run(s) not used: made on other evidence (snapshot {snaps}; their bundle differs from the current "
+                                 f"one or has no hash)")
+                runs = same
+        if notes:
+            self.not_reused[k] = "; ".join(notes)
+        if not runs:
+            return None
         now = current_templates()
         exact = [r for r in runs if {k: v.version for k, v in r.templates.items()} == now]
         pick = exact or (runs if self.accept_older else [])
