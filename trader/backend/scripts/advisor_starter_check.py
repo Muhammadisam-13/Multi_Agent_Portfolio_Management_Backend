@@ -323,16 +323,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", type=Path)
     ap.add_argument("--break-tickers", nargs="*", default=list(BREAK_TICKERS))
     ap.add_argument("--match-days", type=int, default=15)
+    ap.add_argument("--warm", action="store_true", help="D49: warm the as_of first (as the trader API does at startup) and time it apart")
     a = ap.parse_args(argv)
     data = database_data(a.snapshot) if a.database else synthetic_data(a.synthetic, a.days)
     t0 = time.perf_counter()
+    if a.warm:                                  # D49: the API's warm-up (AdvisorData.warm), then the first plan is timed as a request would see it
+        w = data.warm(a.as_of)
+        print(f"warm-up at {a.as_of}: {w['stocks']} stocks, scorebook {w['scorebook_s']:.2f} s, total {w['seconds']:.2f} s")
+        t0 = time.perf_counter()
     book = data.scorebook(a.as_of)
     print(f"scorebook at {a.as_of}: {len(book.universe)} scored, {len(book.excluded)} not scored, {time.perf_counter() - t0:.2f} s")
     res = run_all(data, requests(a.as_of))
     for r in res:
         print_run(r)
     secs = [r["seconds"] for r in res]
-    print(f"\ntime per plan (with variants): first {secs[0]:.2f} s (computes the indicators), others {min(secs[1:]):.2f} to {max(secs[1:]):.2f} s "
+    print(f"\ntime per plan (with variants): first {secs[0]:.2f} s ({'after the warm-up' if a.warm else 'computes the indicators'}), others {min(secs[1:]):.2f} to {max(secs[1:]):.2f} s "
           f"(mean {sum(secs[1:]) / len(secs[1:]):.2f} s)")
     cmp_ = compare_p2_first(data, a.as_of)
     other = "D48's blend" if other_weights(data) == BLEND else "P2's first setting (aggressive inverse volatility)"

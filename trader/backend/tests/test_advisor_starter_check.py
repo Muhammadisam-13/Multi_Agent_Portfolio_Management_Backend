@@ -64,6 +64,9 @@ def test_run_all_and_main_print_numbers_only(data, capsys, tmp_path):
     text = capsys.readouterr().out
     assert "synthetic fixture" in text and "postgres" not in text.lower() and out.exists()
     assert "time per plan (with variants): first" in text and "D48's blend" in text
+    assert main(["--synthetic", "30", "--days", "300", "--warm"]) == 0                   # D49: the API's warm-up first, then the first plan
+    text = capsys.readouterr().out
+    assert "warm-up at 2026-12-08: 30 stocks" in text and "first" in text and "(after the warm-up)" in text
 
 
 def test_break_report_finds_an_injected_split_and_the_item_near_it():
