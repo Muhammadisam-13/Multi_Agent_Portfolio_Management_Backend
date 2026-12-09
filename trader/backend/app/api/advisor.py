@@ -6,6 +6,12 @@
     POST /advise/stock          Q2 as an advisor (B4b, D50): the options for one stock from code at once, plus a job id; the job debates the stock
                                 and its candidates at ADVISOR_STOCK_DEBATE_LEVEL (stored runs first, at most ADVISOR_STOCK_MAX_NEW_DEBATES new
                                 ones), builds the options again with the views (and the advice counterfactual) and writes the checked explanation
+    POST /advise/portfolio      Q3, the portfolio advisor (B5b, D52): with an intake field missing, the questions to ask (no job, no model call);
+                                otherwise the T0 review and three candidate portfolios from code at once, plus a job id; the job reads the
+                                holdings' stored debates, debates the trades that need one (largest first, stored runs first, at most K new:
+                                ADVISOR_PORTFOLIO_K_INTERACTIVE, or _K_DEEP for review "deep"), builds the review again and writes the explanation
+    POST /advise/portfolio/{job_id}/check   "check these too": a new job that debates the trades a finished review left not yet fully checked
+                                (at most ADVISOR_PORTFOLIO_K_DEEP new debates) and builds the review again
     GET  /advise/jobs/{job_id}  the job's status and stage, and the advice (the code answer while it runs, the final answer when done)
     GET  /advise/status         the background warm-up of the newest as_of (started with the API)
 
@@ -36,6 +42,9 @@ from app.advisor.data import AdvisorData
 from app.advisor.starter import build_starter
 from app.advisor.starter_schemas import Experience, Horizon, StarterInputError, StarterRequest
 from app.advisor.starter_service import StarterAdvice, code_advice, run_debates_and_explain
+from app.advisor.portfolio import build_portfolio, intake_questions, missing_intake
+from app.advisor.portfolio_schemas import IntakeQuestion, PortfolioInputError, PortfolioRequest, Review
+from app.advisor.portfolio_service import PortfolioAdvice, code_portfolio_advice, run_portfolio_check, run_portfolio_debates_and_explain
 from app.advisor.stock import build_stock
 from app.advisor.stock_schemas import HoldingIn, StockInputError, StockRequest
 from app.advisor.stock_service import StockAdvice, code_stock_advice, run_stock_debates_and_explain
@@ -184,7 +193,7 @@ def get_advice_jobs(request: Request) -> JobManager:
     return request.app.state.__dict__.setdefault("advice_jobs", JobManager())
 
 
-def advice_store(app: FastAPI) -> dict[str, "StarterAdvice | StockAdvice"]:
+def advice_store(app: FastAPI) -> dict[str, "StarterAdvice | StockAdvice | PortfolioAdvice"]:
     return app.state.__dict__.setdefault("advice_results", {})
 
 
@@ -203,7 +212,7 @@ class StarterIn(BaseModel):
     backend: Literal["local", "claude", "codex"] | None = Field(None, description="model backend for new debates and the explanation")
 
 
-AnyAdvice = Annotated[Union[StarterAdvice, StockAdvice], Field(discriminator="kind")]
+AnyAdvice = Annotated[Union[StarterAdvice, StockAdvice, PortfolioAdvice], Field(discriminator="kind")]
 
 
 class AdviceOut(BaseModel):
@@ -332,3 +341,121 @@ def post_stock(body: StockIn, request: Request, data: AdvisorData = Depends(get_
     store = advice_store(request.app)
     advice = store.setdefault(job.job_id, first.model_copy(update={"advice_id": job.job_id}))
     return AdviceOut(job=jobs.get(job.job_id) or job, advice=advice, reused="running" if reused else None)
+
+
+# --- Q3, the portfolio advisor (B5b, D52) ---------------------------------------------------------------------------------------------------
+class PortfolioIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: date | None = Field(None, description="a trading day in the data; default: the newest")
+    horizon: Horizon | None = None
+    risk_level: str | None = Field(None, description="for this review: Conservative / Balanced / Growth (app) or conservative / moderate / aggressive; "
+                                                     "may differ from the profile's")
+    goal: str | None = Field(None, description="for this review: preserve / income / growth / stability / balanced")
+    holdings: list[HoldingIn] = Field(default_factory=list, max_length=200, description="ticker, lots, avg_cost_pkr (per share)")
+    cash_pkr: float = Field(0.0, ge=0)
+    new_cash_pkr: float = Field(0.0, ge=0)
+    review: Review = Field("interactive", description="interactive: at most ADVISOR_PORTFOLIO_K_INTERACTIVE new debates; deep: _K_DEEP")
+    backend: Literal["local", "claude", "codex"] | None = Field(None, description="model backend for new debates and the explanation")
+
+
+class IntakeOut(BaseModel):
+    """P3_INTAKE: a field the review needs is missing. No job is started and no model is called."""
+    needs_intake: Literal[True] = True
+    missing: list[str]
+    questions: list[IntakeQuestion]
+    warning: str = AI_WARNING
+
+
+def portfolio_job(advice: PortfolioAdvice, data: AdvisorData, source: DebateSource, explain_llm, settings: Settings, app: FastAPI,
+                  no_model_reason: str, explain_reason: str, check: bool = False):
+    work = run_portfolio_check if check else run_portfolio_debates_and_explain
+
+    def run(report: Reporter) -> str:
+        store = advice_store(app)
+        store.setdefault(report.id, advice.model_copy(update={"advice_id": report.id}))
+        progress = lambda stage, text, step=0, total=0: report(stage, text, step, total)          # noqa: E731
+        final = work(store[report.id], data, source, explain_llm, settings, progress, no_model_reason, explain_reason)
+        store[report.id] = final
+        if source.stopped:
+            raise JobFailed(f"the model stopped during the debates: {source.stopped}. The review was still built from the stored runs and the "
+                            f"debates that finished; trades left without a debate are marked not yet fully checked.",
+                            source.stopped_kind or "model_error", report.id, source.resets_at)
+        return report.id
+    return run
+
+
+def _sources(request: Request, settings: Settings, backend, llm, debate_repo, store_factory, evidence_key, explain_build):
+    if backend and get_suggest_llm not in request.app.dependency_overrides:
+        llm = suggest_llm_for(settings, backend)
+    no_model = "" if llm is not None else model_off_reason(settings, backend)
+    ex_llm, ex_reason = explain_build(backend)
+    source = DebateSource(debate_repo, settings, llm, store_factory, off_reason=no_model, evidence_key=evidence_key)
+    return source, no_model, ex_llm, ex_reason
+
+
+@router.post("/advise/portfolio", response_model=Union[AdviceOut, IntakeOut])
+def post_portfolio(body: PortfolioIn, request: Request, data: AdvisorData = Depends(get_advisor_data),
+                   debate_repo: DebateRepository = Depends(get_repository), llm: LLM | None = Depends(get_suggest_llm),
+                   store_factory=Depends(get_store_factory), evidence_key=Depends(get_evidence_key), explain_build=Depends(get_explain_llm),
+                   jobs: JobManager = Depends(get_advice_jobs), settings: Settings = Depends(get_settings)) -> AdviceOut | IntakeOut:
+    missing = missing_intake(body.model_dump(mode="json"))
+    if missing:
+        return IntakeOut(missing=missing, questions=intake_questions(missing))
+    as_of = body.as_of or data.market.latest_date()
+    if as_of is None:
+        raise HTTPException(status_code=503, detail=f"{data.market.name} has no prices")
+    try:
+        req = PortfolioRequest(as_of=as_of, horizon=body.horizon, risk_level=body.risk_level, goal=body.goal, holdings=body.holdings,
+                               cash_pkr=body.cash_pkr, new_cash_pkr=body.new_cash_pkr, review=body.review)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="; ".join(str(e.get("msg", e)) for e in exc.errors())) from None
+    wait_for_warm(request.app, settings.advisor_warm_wait_s)
+    timings: dict = {}
+    t0 = time.perf_counter()
+    try:
+        plan = build_portfolio(req, data, timings=timings)
+    except PortfolioInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    timings["code"] = time.perf_counter() - t0
+    first = code_portfolio_advice("pending", req, plan, settings, timings)
+    source, no_model, ex_llm, ex_reason = _sources(request, settings, body.backend, llm, debate_repo, store_factory, evidence_key, explain_build)
+    key = hashlib.sha256(json.dumps(["portfolio", req.model_dump(mode="json"), data.market.name, body.backend], sort_keys=True).encode()).hexdigest()
+    job, reused = jobs.submit_once(portfolio_job(first, data, source, ex_llm, settings, request.app, no_model, ex_reason), kind="portfolio", key=key)
+    store = advice_store(request.app)
+    advice = store.setdefault(job.job_id, first.model_copy(update={"advice_id": job.job_id}))
+    return AdviceOut(job=jobs.get(job.job_id) or job, advice=advice, reused="running" if reused else None)
+
+
+class CheckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    backend: Literal["local", "claude", "codex"] | None = Field(None, description="model backend for new debates and the explanation")
+
+
+@router.post("/advise/portfolio/{job_id}/check", response_model=AdviceOut)
+def post_portfolio_check(job_id: str, request: Request, body: CheckIn | None = None, data: AdvisorData = Depends(get_advisor_data),
+                         debate_repo: DebateRepository = Depends(get_repository), llm: LLM | None = Depends(get_suggest_llm),
+                         store_factory=Depends(get_store_factory), evidence_key=Depends(get_evidence_key),
+                         explain_build=Depends(get_explain_llm), jobs: JobManager = Depends(get_advice_jobs),
+                         settings: Settings = Depends(get_settings)) -> AdviceOut:
+    """"Check these too": debate the trades the review left not yet fully checked (at most ADVISOR_PORTFOLIO_K_DEEP new debates)."""
+    j = jobs.get(job_id)
+    advice = advice_store(request.app).get(job_id)
+    if j is None or advice is None:
+        raise HTTPException(status_code=404, detail=f"no advice job {job_id!r} (jobs are kept in memory until the server restarts)")
+    if advice.kind != "portfolio":
+        raise HTTPException(status_code=409, detail=f"job {job_id!r} is {advice.kind} advice; only a portfolio review can be checked further")
+    if j.status in ("queued", "running") or advice.stage != "final":
+        raise HTTPException(status_code=409, detail="the review is still running; ask again when its job is done")
+    if not advice.not_yet_checked:
+        raise HTTPException(status_code=409, detail="every trade of this review is already checked: there is nothing left to debate")
+    backend = body.backend if body is not None else None
+    source, no_model, ex_llm, ex_reason = _sources(request, settings, backend, llm, debate_repo, store_factory, evidence_key, explain_build)
+    start = advice.model_copy(update={"advice_id": "pending", "stage": "code", "timings_s": {}})
+    key = hashlib.sha256(json.dumps(["portfolio_check", job_id, advice.not_yet_checked, backend], sort_keys=True).encode()).hexdigest()
+    job, reused = jobs.submit_once(portfolio_job(start, data, source, ex_llm, settings, request.app, no_model, ex_reason, check=True),
+                                   kind="portfolio_check", key=key)
+    store = advice_store(request.app)
+    out = store.setdefault(job.job_id, start.model_copy(update={"advice_id": job.job_id}))
+    return AdviceOut(job=jobs.get(job.job_id) or job, advice=out, reused="running" if reused else None)

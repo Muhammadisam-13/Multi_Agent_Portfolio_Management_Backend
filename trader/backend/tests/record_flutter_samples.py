@@ -8,7 +8,7 @@ It writes one JSON file per case: {"case", "request", "status", "body"} for POST
 `prompts` and `templates` fields of a run (the full prompt texts, tens of kilobytes) and the raw model outputs inside `calls` are cut to keep the files
 small; every other field is exactly what the API sent. The Flutter app does not read the cut fields.
 
-Advisor B3b (D49) and B4b (D50): `python -m tests.record_flutter_samples --advisor <folder>` records only the advisor routes' replies
+Advisor B3b (D49), B4b (D50) and B5b (D52): `python -m tests.record_flutter_samples --advisor <folder>` records only the advisor routes' replies
 (`record_advisor`: the starter; `record_advisor_stock`: Q2 stock advice): the real service on a synthetic Mizan snapshot of 14 stocks
 (tests/advisor_fixtures.py) with a scripted fake model (`AdvisorScript`); bodies uncut."""
 
@@ -141,6 +141,16 @@ class AdvisorScript:
 
         from tests.debate_helpers import bear_arg, bull_arg, judge_dec
         from tests.faith_helpers import SupportScript
+        if schema.__name__ == "ExplanationReply" and "REVIEW:" in user:            # B5b: the portfolio review's facts sheet
+            from app.advisor.explain import ExplanationReply
+            eq = re.search(r"equity PKR ([\d.,]+)", user).group(1)
+            sid = re.search(r"([A-Z0-9]+-SCORE-\d{4}-\d{2}-\d{2})", user).group(1)
+            rec = re.search(r"CANDIDATE (\w+) RECOMMENDED", user)
+            text = (f"Your portfolio is worth PKR {eq}. The rules recommend the {rec.group(1) if rec else 'no'} candidate; the others are shown too. "
+                    f"Some picks will lose money, and the range of outcomes includes losses.")
+            if self.explanation == "bad":
+                text += " Last year this mix made 37.5 %."
+            return ExplanationReply(text=text, cited_ids=[sid])
         if schema.__name__ == "ExplanationReply" and "QUESTION:" in user:          # B4b: the stock advice's facts sheet
             from app.advisor.explain import ExplanationReply
             eq = re.search(r"equity PKR ([\d.,]+)", user).group(1)
@@ -400,9 +410,124 @@ def record_advisor_stock(out: Path) -> list[str]:
     return written
 
 
+def record_advisor_portfolio(out: Path) -> list[str]:
+    """B5b (D52): POST /advise/portfolio, POST /advise/portfolio/{id}/check and GET /advise/jobs/{id} from the real service (real advisor data
+    path, real L2 debate pipeline and store) with the scripted fake model on the synthetic advisor snapshot: the intake questions, started, running,
+    finished (a holding's stored 'down' run, new debates of the buys, a checked model explanation), a review left not fully checked and its "check
+    these too", the same review at another risk level (every run stored, so no model call), a template fallback, a failed job and bad input."""
+    import threading
+
+    from app.api.advisor import advisor_data_for, get_explain_llm
+    from app.api.evidence import _mizan_store
+    from app.api.portfolio import get_suggest_llm
+    from tests.advisor_fixtures import write_advisor_mizan_snapshot
+
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="flutter-advisor-portfolio-"))
+    write_advisor_mizan_snapshot(tmp / "snaps", "advisor")
+    st = bsettings(tmp, tmp / "snaps", mizan_snapshot_name="advisor", advisor_warm_on_start=False)
+    app = create_app(st)
+    app.dependency_overrides[get_settings] = lambda: st
+    client = TestClient(app)
+    store = _mizan_store(app, st)
+    data = advisor_data_for(app, st)
+    as_of = data.market.latest_date()
+    h, level = st.advisor_portfolio_debate_horizon_days, st.advisor_portfolio_debate_level
+    holder = {"llm": None, "explain": None}
+    app.dependency_overrides[get_suggest_llm] = lambda: holder["llm"]
+    app.dependency_overrides[get_explain_llm] = lambda: (lambda backend: (holder["explain"], "" if holder["explain"] else "no model"))
+    written: list[str] = []
+
+    def save(case, method, path, request, r, status):
+        assert r.status_code == status, (case, r.status_code, r.text)
+        (out / f"{case}.json").write_text(json.dumps({"case": case, "method": method, "path": path, "request": request, "status": r.status_code,
+                                                      "body": r.json()}, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        written.append(case)
+        return r.json()
+
+    def script(**kw):
+        return AdvisorScript(store, st, as_of, h, down_confidence=0.7, **kw)
+
+    def finish(job_id):
+        app.state.advice_jobs.wait(job_id, 300)
+        return client.get(f"/advise/jobs/{job_id}")
+
+    def stored_run(t, down=()):
+        app.dependency_overrides[get_debate_llm] = lambda: FakeLLM([script(down=set(down))] * 40)
+        r = client.post("/debate", json={"ticker": t, "as_of": str(as_of), "horizon_days": h, "faithful": True, "level": level})
+        assert r.status_code == 200 and r.json()["run"]["status"] == "ok", r.text
+
+    hold = [{"ticker": "OGDC", "lots": 800, "avg_cost_pkr": 120.0}, {"ticker": "HUBC", "lots": 300, "avg_cost_pkr": 90.0},
+            {"ticker": "LUCK", "lots": 100, "avg_cost_pkr": 600.0}, {"ticker": "KEL", "lots": 2000, "avg_cost_pkr": 5.0}]
+    body = {"horizon": "1_3y", "risk_level": "Balanced", "goal": "balanced", "holdings": hold, "cash_pkr": 50_000, "new_cash_pkr": 2_000_000}
+    intake = {k: v for k, v in body.items() if k not in ("risk_level", "goal")}
+    q = save("portfolio_needs_intake", "POST", "/advise/portfolio", intake, client.post("/advise/portfolio", json=intake), 200)
+    assert q["needs_intake"] and q["missing"] == ["risk_level", "goal"]
+
+    stored_run("OGDC", down={"OGDC"})                                         # a holding's stored L2 'down' run: the job reuses it
+    gate, entered = threading.Event(), threading.Event()
+    holder["llm"] = FakeLLM([script(gate=gate, entered=entered)] * 400)
+    holder["explain"] = FakeLLM([script(explanation="ok")])
+    started = save("portfolio_started", "POST", "/advise/portfolio", body, client.post("/advise/portfolio", json=body), 200)
+    job = started["job"]["job_id"]
+    assert started["advice"]["plan"]["to_debate"] and entered.wait(60)
+    running = save("portfolio_running", "GET", f"/advise/jobs/{job}", None, client.get(f"/advise/jobs/{job}"), 200)
+    assert running["job"]["status"] == "running" and running["advice"]["stage"] == "code"
+    gate.set()
+    done = save("portfolio_finished", "GET", f"/advise/jobs/{job}", body, finish(job), 200)
+    a = done["advice"]
+    assert done["job"]["status"] == "done" and a["explanation_source"] == "model" and a["new_debates"] >= 1, a.get("model_note")
+    assert next(x for x in a["holding_debates"] if x["ticker"] == "OGDC")["source"] == "stored"
+
+    # a review left not fully checked (K = 1 for this case), then "check these too"
+    days = sorted(data.market.frames["OGDC"]["date"])
+    st1 = st.model_copy(update={"advisor_portfolio_k_interactive": 1})
+    app.dependency_overrides[get_settings] = lambda: st1
+    holder["llm"] = FakeLLM([AdvisorScript(store, st, days[-2], h, down_confidence=0.7)] * 400)      # scripted for that day's evidence
+    holder["explain"] = None
+    body2 = {**body, "as_of": str(days[-2])}
+    r = client.post("/advise/portfolio", json=body2)
+    assert r.status_code == 200, r.text
+    part = save("portfolio_not_fully_checked", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body2, finish(r.json()["job"]["job_id"]), 200)
+    assert part["advice"]["not_yet_checked"] and part["advice"]["new_debates"] == 1, part["advice"]["not_yet_checked"]
+    path = f"/advise/portfolio/{r.json()['job']['job_id']}/check"
+    c = save("portfolio_check_started", "POST", path, {}, client.post(path, json={}), 200)
+    chk = save("portfolio_check_finished", "GET", f"/advise/jobs/{c['job']['job_id']}", None, finish(c["job"]["job_id"]), 200)
+    assert chk["advice"]["checks"] == 1 and chk["advice"]["not_yet_checked"] == [] and chk["advice"]["k_name"] == "ADVISOR_PORTFOLIO_K_DEEP"
+    assert any(x["side"] == "buy" for k in chk["advice"]["plan"]["candidates"] for x in k["trades"]), "the checked trades are bought"
+    app.dependency_overrides[get_settings] = lambda: st
+
+    # the same review at another risk level: every debatable stock has a stored L2 run, so the job calls no model at all
+    for t in sorted(data.universe.tickers()):
+        if t in data.candidates and t != "OGDC":
+            stored_run(t)
+    holder["llm"] = FakeLLM([])
+    body3 = {**body, "risk_level": "Growth"}
+    r = client.post("/advise/portfolio", json=body3)
+    assert r.status_code == 200, r.text
+    ov = save("portfolio_risk_override", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body3, finish(r.json()["job"]["job_id"]), 200)
+    assert ov["job"]["status"] == "done" and ov["advice"]["new_debates"] == 0 and ov["advice"]["plan"]["risk_level"] == "aggressive"
+
+    holder["explain"] = FakeLLM([script(explanation="bad")])
+    body4 = {**body, "new_cash_pkr": 2_100_000}
+    r = client.post("/advise/portfolio", json=body4)
+    tpl = save("portfolio_template_fallback", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body4, finish(r.json()["job"]["job_id"]), 200)
+    assert tpl["advice"]["explanation_source"] == "template" and not tpl["advice"]["explanation_detail"]["model_check"]["passed"]
+
+    body5 = {**body, "as_of": str(days[-3])}                                  # no stored run that day: a new debate is needed
+    holder["llm"] = FakeLLM([script(quota=True)] * 20)
+    holder["explain"] = None
+    r = client.post("/advise/portfolio", json=body5)
+    failed = save("portfolio_failed", "GET", f"/advise/jobs/{r.json()['job']['job_id']}", body5, finish(r.json()["job"]["job_id"]), 200)
+    assert failed["job"]["status"] == "failed" and failed["job"]["error_kind"] == "quota_exhausted"
+    bad = {**body, "holdings": hold + [hold[0]]}
+    save("portfolio_bad_input", "POST", "/advise/portfolio", bad, client.post("/advise/portfolio", json=bad), 422)
+    return written
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--advisor":                  # the advisor replies (B3b, B4b): python -m tests.record_flutter_samples --advisor <folder>
         out = Path(sys.argv[2] if len(sys.argv) > 2 else "flutter-samples-advisor")
-        print(f"wrote {len(record_advisor(out)) + len(record_advisor_stock(out))} advisor files to {out}")
+        print(f"wrote {len(record_advisor(out)) + len(record_advisor_stock(out)) + len(record_advisor_portfolio(out))} advisor files to {out}")
     else:
         main(Path(sys.argv[1] if len(sys.argv) > 1 else "flutter-samples"))
