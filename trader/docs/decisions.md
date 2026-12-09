@@ -494,3 +494,19 @@ snapshot manifests were written under the old single entry and were not rebuilt 
 - **Decision:** stocks are scored from prices only (risk, liquidity, trend), as percentiles within the scoring universe computed once per as_of; the goal's family weights (`ADVISOR_GOAL_WEIGHTS`, the plans' values; balanced = equal over risk, liquidity, trend, income, quality, value) are renormalised over the scored families and a missing family is listed in `not_scored`, never zero-filled. App risk names map Conservative / Balanced / Growth -> conservative / moderate / aggressive in `to_risk_level` only. Portfolio risk bands (`ADVISOR_RISK_BANDS`, annual %): conservative vol 8-16 / drawdown 8-20, moderate 12-22 / 15-30, aggressive 18-32 / 25-45; stability caps volatility at the band's midpoint (`ADVISOR_STABILITY_BAND_POINT` 0.5). Sector proxy: average-linkage groups at average correlation >= 0.5. Method and every window: `docs/advisor/advisor-scorecard.md`.
 - **Reason:** the plans (advisor-plan.md section 2, advisor-plan-v2.md section 2) give the weights but not the bands, the cluster rule or the data-quality thresholds; B2 needed working values, stored as settings so the team can change them without code.
 - **Not checked:** every value is ours, not a standard. Nothing was run on real prices (B2 was fixtures only): the stock-level stability and preserve filters compare one stock with a portfolio band and may exclude many PSX stocks; measure on `demo-v5` before B3 relies on them. No IC on real data.
+
+## D45. Risk bands calibrated to the reference portfolios' risk range; stock filters stay as they are for now (task B2b, 2026-12-09; team to confirm)
+- **Decision:** the default `ADVISOR_RISK_BANDS` are now conservative 12-17.5 % volatility / 8-17.5 % worst drawdown, moderate 17.5-23.5 / 17.5-27.5,
+  aggressive 23.5-29 / 27.5-37.5 (were 8-16 / 8-20, 12-22 / 15-30, 18-32 / 25-45). Rule: pool the rolling 250-day windows (one every 21 days, 2017 to
+  2026-12-08) of four reference portfolios (equal weight of all 100 scored stocks, equal weight of the 10 most liquid, minimum variance and inverse
+  volatility of the 25 debatable stocks, 15 % cap on the former), take the 5th to 95th percentile as the achievable range, split it into thirds, round to
+  0.5. A settings change only; no code changed. Numbers and method: `docs/advisor/advisor-calibration.md`.
+- **Reason:** a calibration to the market's own risk distribution, not to returns: the B2 conservative band (8-16 %) was below anything an all-stock
+  portfolio reached in the last year (minimum variance 21.6 %), and the B2 values were guesses.
+- **Not changed, on purpose:** (1) the Stability and Preserve stock filters exclude more than half the universe (Stability 89 to 100 % at every level;
+  Preserve 91 to 95 % at conservative). The proposed fix, a percentile rule within the scoring universe (lowest third / half / two thirds by
+  `vol_250` or `max_drawdown_1y`), needs a code change in `goal_filter`, so it is a proposal only; B3 should not rely on those two filters until the
+  team decides. (2) The sector proxy put 62 of 100 stocks in one group at 2026-12-08 (sector-like groups at 2026-06-30); the cluster settings were not
+  changed. (3) No goal weight, threshold or band was changed because of the IC (mean monthly IC 0.06 to 0.07 over 109 months, today's KSE-100 at every
+  date, so survivorship applies).
+- **Not checked:** one read-only run on one data set, in-sample; no model; the debatable-stock filter counts were measured with the B2 bands only.

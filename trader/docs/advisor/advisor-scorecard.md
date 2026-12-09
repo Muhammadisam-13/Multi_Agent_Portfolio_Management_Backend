@@ -90,7 +90,9 @@ missing excludes the stock with "cannot be checked". `rank()` puts stocks that p
 `to_risk_level`: Conservative -> conservative, Balanced -> moderate, Growth -> aggressive (backend names pass through). The per-level limits
 (max weight, stocks, cash reserve, minimum liquidity ...) stay in `app/portfolio/risk.py`; `limits_for_level` returns them.
 
-Bands are for a **portfolio**: annual volatility and worst drawdown over the last year, %.
+Bands are for a **portfolio**: annual volatility and worst drawdown over the last year, %. **Update 2026-12-09 (D45): the defaults were
+recalibrated on real prices to conservative 12-17.5 / 8-17.5, moderate 17.5-23.5 / 17.5-27.5, aggressive 23.5-29 / 27.5-37.5
+(`advisor-calibration.md`); the table below is B2's original starting values.**
 
 | Level | Volatility band | Worst-drawdown band | Stability cap (`ADVISOR_STABILITY_BAND_POINT` 0.5) |
 |---|---|---|---|
@@ -102,7 +104,7 @@ Bands are for a **portfolio**: annual volatility and worst drawdown over the las
 (either is enough); **below** if both are below their lower edges; otherwise **fits**. Edges count as inside. For the goal stability the
 upper volatility edge is the stability cap.
 
-**Caveat (team to confirm before B3 uses the filters):** the stability and preserve filters compare a single stock's own volatility or drawdown
+**Caveat (measured 2026-12-09 in `advisor-calibration.md`: Stability excludes 89 to 100 % of the KSE-100 at every level; team to decide before B3 uses the filters):** the stability and preserve filters compare a single stock's own volatility or drawdown
 with a portfolio band, as the plan says. One stock usually swings more than a diversified portfolio, so on real PSX data these filters may
 exclude many stocks, especially at conservative. Not measured (no real data in B2); measure on `demo-v5` before relying on them.
 
@@ -144,6 +146,9 @@ Also chosen in code: 1 year = 250 trading days, 1 month = 21, annualisation sqrt
   each, mean IC 0.0048, sd 0.1955, t 0.13. The fixture is random prices, so an IC near 0 is the expected result: this only shows the script
   runs. **No IC on real data exists**; the B2 prompt forbids running it on the live database. Next: run it on an export of `evidence.prices` (CSV
   folder, `--csv-dir`) when the team agrees, and report it as it comes out, with n.
+
+- **On real prices (2026-12-09, task B2b):** see `advisor-calibration.md`: 100 stocks scored at each of 3 dates, scorebook 0.45 s, the
+  filters' effect, reference portfolios, proxy groups and the IC on `evidence.prices` (one read-only query).
 
 ## 11. Tests (fixtures only)
 
