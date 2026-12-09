@@ -2,6 +2,50 @@
 
 ## Handoff
 
+- **Advisor B4 (B4a + B4b): Q2 Analysis as an advisor, `POST /advise/stock` (2026-12-09, `feature/advisor`).** Decision **D50** in
+  `docs/decisions.md` (every choice made in auto mode is marked for the team to confirm); rules, route and fields in **`docs/advisor/advisor-stock.md`**.
+  - Current prompt: B4, done in two parts like B3. **B4a** (commit `f6a88b9`): pure code `backend/app/advisor/stock.py` (`build_stock`) and
+    `stock_schemas.py`, 8 `ADVISOR_STOCK_*` settings. **B4b** (commit `dbfa453`): `stock_service.py`, `stock_explain.py`, the route in
+    `app/api/advisor.py`, the shared `debate_rounds` and `explain_lines`, the Flutter recorder.
+  - Done:
+    - **Rules table** (advisor-plan section 4) as code. The row comes from the stock's debate: `down_confident` / `up_confident` need direction,
+      not contested, not abstained, composite >= 0.4 and confidence >= SELL_/BUY_CONFIDENCE_MIN (0.6); anything else is `weak`. Options:
+      - down: exit and split into 2 (minimum variance), sell half and move, keep with an ATR stop;
+      - weak: keep, trim to the cap, move 10 % to the least-correlated candidate;
+      - up: keep, add up to the cap (trim too when over the cap);
+      - `exit_breach` (sell all) only on a rule breach (liquidity below the level's minimum). **A full sale needs a confident faithful down or a
+        breach** (tested).
+    - **Candidates:** scoring universe -> screens -> goal -> not held -> correlation with the holdings -> top 5 -> debatable; at most 2 offered,
+      each only on a debate not down, not contested, not abstained, composite >= 0.4; a failed one makes room for the next.
+    - **Each option:** trades with lots and fees (cash exact in paisa), new weights, band label (with D49's retry, buys scaled down), 80 % range,
+      chance of loss, debate ids, scorecard ids, evidence depth, rule ids. **Do no harm:** waiting and above-band options are never recommended;
+      when none qualifies, nothing is recommended.
+    - **Advice counterfactual:** the options rebuilt with the stock's debate removed and flipped; `changed` and `depends_on_debate` stored.
+    - **Route:** `POST /advise/stock` answers from code at once, plus a job on the advisor worker (`GET /advise/jobs/{id}`, `advice.kind` =
+      `starter` / `stock`). Debates at **L2** over 5 days, the stock first, stored runs first (`/suggest`'s rule: same `bundle_hash`, no
+      question), at most 3 new ones (the stock included). The options are built again with the views. One checked explanation, template fallback.
+      `left_candidates`, `recommendation_changed`. Seconds per stage in `timings_s` and logged.
+    - **Flutter fixtures:** `python -m tests.record_flutter_samples --advisor <folder>` now also writes 9 `stock_*.json` files (real service, real
+      L2 pipeline, synthetic advisor snapshot, scripted fake model). 19 files written to the Flutter repo's `test/fixtures/advisor/`; nothing
+      committed there, its own uncommitted plugin / pubspec changes left alone.
+  - Tests: `trader/backend` **1,453 passed, 7 skipped, 4 xfailed**; root **550 passed, 2 skipped** (both once, before the B4b code commit; docs-only commits not
+    tested). New: `tests/test_advisor_stock.py` (41), `tests/test_advisor_stock_api.py` (31).
+  - Not done / not checked:
+    - Nothing ran on real prices, the database or a real model (no real-data run allowed in this task). The L2 debate's time and cost on a real
+      model are unknown; so is how often the literal candidate order (top 5, then debatable) leaves no destination on `demo-v5`.
+    - The synthetic prices fall 30-60 % over the last year, so in many test plans every option is above the default band; the tests use wide
+      bands where they need a recommendation.
+    - Jobs live in memory. Capital-gains tax not modelled. Fees, lot size TO CONFIRM. The Flutter app does not read the fixtures yet.
+  - Files touched: `backend/app/advisor/{stock.py, stock_schemas.py, stock_service.py, stock_explain.py}` (new), `explain.py`, `starter_service.py`,
+    `backend/app/api/advisor.py`, `backend/app/core/config.py`, `backend/.env.example`, `backend/tests/{test_advisor_stock.py,
+    test_advisor_stock_api.py}` (new), `backend/tests/record_flutter_samples.py`, `docs/decisions.md`, `docs/advisor/advisor-stock.md` (new), this
+    file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - Test commands: from `trader/backend`, `../.venv/Scripts/python -m pytest tests/test_advisor_stock.py tests/test_advisor_stock_api.py`; full:
+    `../.venv/Scripts/python -m pytest`. Root: `venv/Scripts/python -m pytest`.
+  - **Exact next step:** prompt **B5**, the Q3 portfolio advisor (`advisor-build-plan.md` B5). Still open: a read-only check of `build_stock` on `demo-v5` like B3c (how many
+    destinations the literal candidate order leaves; band labels on real prices), a real-model L2 run for its time, and the team's confirmation
+    of the D50 choices (and D49's).
+
 - **Advisor B3c: one read-only real-data check of the B3b route's code, debate stage stubbed (2026-12-09, `feature/advisor`).** Results in
   **`docs/advisor/advisor-starter-real.md` section 8**. No code behind the route, setting or threshold changed.
   - Current prompt: B3c. `advisor_starter_check.py --database --snapshot demo-v5 --warm --advice` once: 15 requests (the 13 usual plus 500k and 10m

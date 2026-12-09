@@ -245,6 +245,24 @@ template explanation.
   4 xfailed. Details: `trader/docs/advisor/advisor-starter-real.md` section 8.
 - Not checked: the HTTP route and job manager on real data, any debate views (swaps, a real `left_plan`, promotion), a real model, other dates.
 
+**Advisor B4 (2026-12-09, branch `feature/advisor`): Q2 Analysis as an advisor, `POST /advise/stock`; code and fakes only.** D50 in
+`trader/docs/decisions.md`; rules and route in `trader/docs/advisor/advisor-stock.md`.
+- **B4a, pure code (`build_stock`).** The rules table of `advisor-plan.md` section 4. The stock's debate gives a row (confident down, confident
+  up, or weak), and each row has its options: exit and split into 2, sell half and move, keep with an ATR stop, trim to the cap, move 10 % to the
+  least-correlated candidate, add up to the cap.
+  - A full sale needs a confident faithful down or a rule breach (liquidity).
+  - Candidates come from the scoring universe, the screens, the goal, low correlation with the holdings, the top 5 and debatable only.
+  - Each option shows trades with lots and fees, new weights, the band label (with D49's retry), the 80 % range, the chance of loss, and the
+    debate and scorecard ids.
+  - Waiting and above-band options are never recommended. The counterfactual rebuilds the options with the debate removed and flipped.
+- **B4b, the route.** The code answer comes at once, plus a job. The job debates the stock and up to 2 candidates at L2: stored runs first
+  (`bundle_hash` match, no question), at most 3 new ones. Then it rebuilds the options and writes one checked explanation, with a template
+  fallback. Seconds per stage are logged. 9 Flutter fixtures were recorded with a scripted fake model and written to the Flutter repo
+  (not committed there).
+- **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,453 passed, 7 skipped, 4 xfailed.
+- **Not checked:** anything on real prices, the database or a real model; the L2 debate's time on a real model; how many destinations the literal
+  candidate order leaves on `demo-v5`.
+
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
 

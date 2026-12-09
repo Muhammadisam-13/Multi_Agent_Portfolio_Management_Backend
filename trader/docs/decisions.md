@@ -656,3 +656,67 @@ are marked **interpretation, team to confirm**. API: `docs/advisor/advisor-start
     passes the same check (tested for every kind of plan). `explanation_source` says `model` or `template`, and `explanation_detail` says why.
   - **Interpretation:** with `LLM_PROVIDER=fake` no explanation call is made and the template is used.
 - **Not checked:** any of this on real prices or a real model; the retry and the promotion on real prices; the warm-up time on real data.
+
+## D50. Q2 Analysis as an advisor: the rules-table options as code, then the route with L2 debates and a checked explanation (advisor build plan B4, 2026-12-09; choices made in auto mode, team to confirm)
+Built in two parts, like B3: **B4a** pure code (`backend/app/advisor/stock.py`, `stock_schemas.py`) and **B4b** the route, debates, explanation and
+fixtures (`stock_service.py`, `stock_explain.py`, `app/api/advisor.py`). Doc: `docs/advisor/advisor-stock.md`. Shahzeb was not watching; where the
+plan left a choice open, the most careful option was taken. Each one below is marked **choice** and is for the team to confirm.
+- **The row of the rules table** (advisor-plan section 4) from the stock's debate view:
+  - `down_confident`: final direction down, not abstained, not contested, composite >= `ADVISOR_STOCK_COMPOSITE_MIN` (0.4) and confidence >=
+    `SELL_CONFIDENCE_MIN` (0.6). `up_confident`: the same with up and `BUY_CONFIDENCE_MIN` (0.6). **Choice:** "confident" reuses `/suggest`'s
+    two existing thresholds instead of a new number.
+  - `weak`: everything else, including a hold, a low confidence and no debate at all.
+- **Options per row:** down_confident -> exit and split / sell half and move / keep with an ATR stop; weak -> keep / trim to the cap / move a
+  small part; up_confident -> keep / add up to the cap.
+  - **Choice:** in the up row a stock above its weight cap also gets "trim to the cap" (an over-cap position breaks the level's limit).
+  - **Choice:** if no option of the row can be made (for example a "down" on a stock that is not held), "keep" (no trade) is added.
+- **A full sale** needs a confident, faithful "down" or a rule breach (`full_sale_allowed`, tested for 7 weak / up views). **Choice:** the only
+  rule breach that allows a full sale is liquidity: the stock's 20-day median traded value is below the level's minimum (it would fail the level's
+  screen). It adds "sell all: it breaks a rule" to the weak and up rows. Being over the weight cap is not a full-sale breach: trimming fixes it.
+- **Candidates**, in the prompt's order: scoring universe -> the starter's hard screens (R1_*) -> the goal's filter -> not held and not the stock
+  itself -> correlation with every holding at most the level's limit (unknown counts as too high) -> the top `ADVISOR_STOCK_CANDIDATES` (5) by fit
+  score -> debatable only. **Choice:** the order is kept literally, so a top-5 stock that cannot be debated is listed ("never a destination") and
+  is not replaced. With 25 of 100 KSE-100 stocks debatable this can leave few destinations on real data. `ADVISOR_STOCK_DEBATABLE_FIRST=true`
+  filters debatable stocks before the top 5 (not the default; for the team to decide).
+  - **Choice:** the risk band is applied to each option's whole portfolio, not to single candidates (one stock's volatility is far above any
+    portfolio band: the median stock was 39 % in B2b).
+  - A candidate is offered only if its debate is not down, not contested, not abstained and its composite is >= 0.4. At most
+    `ADVISOR_STOCK_DESTINATIONS` (2) are offered. **Choice:** when a candidate fails, the next of the top 5 is debated in the next round (under
+    the same cap), as the starter's replacements are.
+- **Debates.** The stock first, then the candidates, all at `ADVISOR_STOCK_DEBATE_LEVEL` = **L2** (the prompt's level; candidates too, because
+  they are destinations of a trade) over `ADVISOR_STOCK_DEBATE_HORIZON_DAYS` = 5. Stored runs first with `/suggest`'s reuse rule (same evidence by
+  `bundle_hash`, no question, same level and horizon, current templates). At most `ADVISOR_STOCK_MAX_NEW_DEBATES` = 3 new debates per question,
+  **the stock included (choice)**. The debate round loop is now one function shared with the starter (`debate_rounds`).
+- **Sizes.**
+  - **Choice:** a sell-and-move option invests only the money from the sale; existing cash is never spent by it, so cash never falls.
+  - New cash is used only by "add to the cap", which keeps the level's cash reserve and the order-size limit.
+  - Each destination is capped at the weight cap of equity and at `LIQUIDITY_MAX_SHARE` of its 20-day median traded value.
+  - Proportions between two destinations: minimum variance on their joint returns (the starter's `_min_variance`, with its inverse-volatility
+    fallback).
+  - "Sell half": half the lots, rounded down.
+  - "Move a small part": `ADVISOR_STOCK_MOVE_SHARE` = **10 %** of the position (**choice:** the smallest move in the plan's 10-20 % range,
+    because on a weak debate the smaller change does less harm), into the offered destination least correlated with the holdings.
+  - The stop is close - the level's `stop_atr_mult` x ATR(14) (risk.py).
+  - Whole lots with the fees of `fees.py`, cash exact in paisa.
+- **Band retry (D49's rule, for options).** An option that buys and lands above the band is retried once with its buys scaled down in 5 %
+  steps, taking the largest scale that aims at 95 % of the band's upper edges and still buys one lot of each destination. The rest stays in cash.
+  **Choice:** a grid, not D49's bisection, because adding a low-correlated stock can lower volatility, so risk need not fall steadily as the
+  size falls. Still above: the option is shown greyed and is never recommended.
+- **Recommendation (do no harm):** among options that are available, not waiting for a debate and not above the band, prefer the one that leaves no
+  weight-cap breach on the stock, then the highest goal fit of the stock part (value-weighted fit score; a fit score is not a forecast), then the
+  smallest turnover. **Choice:** when every option is above the band, nothing is recommended, and the reason names the option with the lowest risk,
+  "shown for comparison, not as advice".
+- **Outcomes** of each option: the block bootstrap of the whole portfolio after the trades, as a share of equity before them. It includes today's
+  fees and the selling fees of every holding at the end, so options compare like with like. Capital-gains tax is not included.
+- **Advice counterfactual:** the options are rebuilt (no model) with the stock's debate removed and with its direction flipped (confidence,
+  composite and flags kept; a hold has no opposite). `changed` per case and `depends_on_debate` are stored in the advice.
+- **Holdings:** each holding is valued at its last close on or before as_of (date shown; an older one is flagged stale). **Choice:** a holding with
+  no price at all is a 422, because its weight would be wrong.
+- **Route.** `POST /advise/stock` answers from code at once, with a job on the advisor's worker (`GET /advise/jobs/{id}` serves both kinds).
+  Every reply's advice now carries `kind` (`starter` / `stock`). The starter's advice gained this one field and nothing else.
+- **Explanation:** the starter's method, with the model-call-and-check core now shared (`explain_lines`). The fact sheet is new, the code check is
+  unchanged, and the template passes the same check (tested on 5 kinds of advice).
+- **Seconds per stage** are in `timings_s` (position, candidates, options, counterfactual, code, debates and rebuild, the final build's stages,
+  explanation) and logged on the `uvicorn.error` logger.
+- **Not checked:** anything on real prices, the database or a real model; the L2 debate's cost and time on a real model; how often the literal
+  candidate order leaves no destination on `demo-v5`.
