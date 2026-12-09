@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.advisor.goals import GOALS, NOT_SCORED_REASONS, goal_filter, goal_weights, validate_goal_weights
+from app.advisor.goals import GOALS, NOT_SCORED_REASONS, filter_universe, goal_filter, goal_weights, validate_goal_weights
 from app.advisor.riskband import band_for, band_label, limits_for_level, stability_vol_cap, to_risk_level
 from app.core.config import Settings
 from app.portfolio.risk import params_for
@@ -125,16 +125,20 @@ def test_goal_weights_renormalise_and_list_what_is_missing(s):
 
 
 def test_goal_filters(s):
-    calm = {"vol_250": 14.0, "max_drawdown_1y": 12.0}
-    wild = {"vol_250": 45.0, "max_drawdown_1y": 48.0}
-    st = goal_filter(calm, "2026-12-08", "Conservative", "stability", s)          # conservative cap: 8 + 0.5 x (16 - 8) = 12
-    assert st.passed is False and "12.00" in st.reason and "2026-12-08" in st.reason
-    assert goal_filter(calm, "2026-12-08", "Balanced", "stability", s).passed                 # cap 17
-    pr = goal_filter(wild, "2026-12-08", "Growth", "preserve", s)
-    assert not pr.passed and "48.00" in pr.reason and "45.00" in pr.reason
-    assert goal_filter(calm, "2026-12-08", "Growth", "preserve", s).passed
+    """D46: stability / preserve are a percentile rule within the scoring universe (details in tests/test_advisor_filters.py)."""
+    uni = filter_universe({f"T{i}": {"vol_250": 10.0 + i, "max_drawdown_1y": 5.0 + i} for i in range(10)}, "2026-12-08")
+    calm = {"vol_250": 11.0, "max_drawdown_1y": 6.0}                                 # second lowest of 10: percentile 88.9
+    wild = {"vol_250": 19.0, "max_drawdown_1y": 14.0}                                # highest: percentile 0
+    st = goal_filter(calm, "2026-12-08", "Conservative", "stability", s, uni)
+    assert st.passed and "percentile 88.9 of the 10 scored stocks" in st.reason and "2026-12-08" in st.reason
+    assert not goal_filter(wild, "2026-12-08", "Growth", "stability", s, uni).passed
+    pr = goal_filter(wild, "2026-12-08", "Growth", "preserve", s, uni)
+    assert not pr.passed and "14.00" in pr.reason and "lowest two thirds" in pr.reason
+    assert goal_filter(calm, "2026-12-08", "Conservative", "preserve", s, uni).passed
     inc = goal_filter(wild, "2026-12-08", "moderate", "income", s)
     assert inc.passed and "dividend record" in inc.skipped[0]
     assert goal_filter(wild, "2026-12-08", "moderate", "growth", s).passed
-    nodata = goal_filter({"vol_250": None, "max_drawdown_1y": None}, "2026-12-08", "moderate", "preserve", s)
+    nodata = goal_filter({"vol_250": None, "max_drawdown_1y": None}, "2026-12-08", "moderate", "preserve", s, uni)
     assert not nodata.passed and "cannot be checked" in nodata.reason
+    with pytest.raises(ValueError, match="scoring universe"):
+        goal_filter(calm, "2026-12-08", "moderate", "stability", s)

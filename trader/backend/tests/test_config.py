@@ -40,7 +40,9 @@ NON_SECRET_DEFAULTS = {"LOCAL_LLM_PROVIDER": "ollama", "CLAUDE_LLM_PROVIDER": "c
                        "SCORING_MIN_DAYS": "250",
                        # advisor scorecard (B2)
                        "ADVISOR_STABILITY_BAND_POINT": "0.5", "ADVISOR_CLUSTER_MIN_CORR": "0.5", "ADVISOR_CLUSTER_MIN_OVERLAP": "120",
-                       "ADVISOR_LOW_VOLUME_FRACTION": "0.2", "ADVISOR_STALE_DAYS": "5", "ADVISOR_GAP_DAYS": "10"}
+                       "ADVISOR_LOW_VOLUME_FRACTION": "0.2", "ADVISOR_STALE_DAYS": "5", "ADVISOR_GAP_DAYS": "10",
+                       # advisor filters and proxy cap (B2c, D46)
+                       "ADVISOR_CLUSTER_MAX_SHARE": "0.2", "ADVISOR_CLUSTER_CAP_STEP": "0.01"}
 
 
 def read_example() -> dict[str, str]:

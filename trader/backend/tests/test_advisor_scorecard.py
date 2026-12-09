@@ -282,7 +282,8 @@ def test_goal_filters_exclude_with_reasons(s):
     book = build_scorebook(fr, END, s, "synthetic")
     stab = rank(book, "Conservative", "stability")
     wild = next(e for e in stab.entries if e.ticker == "WILD")
-    assert not wild.passed and "above the cap" in wild.reason and "2026-12-08" in wild.reason
+    assert not wild.passed and "percentile 0.0 of the 7 scored stocks" in wild.reason and "lowest third" in wild.reason
+    assert "2026-12-08" in wild.reason and "excluded" in wild.reason
     assert stab.entries[-1].passed is False or all(e.passed for e in stab.entries)       # excluded ones come last
     pres = next(e for e in rank(book, "Conservative", "preserve").entries if e.ticker == "WILD")
     assert not pres.passed and "drawdown" in pres.reason

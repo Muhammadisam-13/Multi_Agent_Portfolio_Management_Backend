@@ -219,8 +219,17 @@ class Settings(BaseSettings):
         "moderate": {"vol_low": 17.5, "vol_high": 23.5, "drawdown_low": 17.5, "drawdown_high": 27.5},
         "aggressive": {"vol_low": 23.5, "vol_high": 29.0, "drawdown_low": 27.5, "drawdown_high": 37.5},
     })
-    advisor_stability_band_point: float = Field(0.5, ge=0, le=1)   # Stability caps volatility at vol_low + this x (vol_high - vol_low)
-    advisor_cluster_min_corr: float = Field(0.5, ge=-1, le=1)      # sector proxy: groups merge while their average 1-year return correlation is >= this
+    advisor_stability_band_point: float = Field(0.5, ge=0, le=1)   # goal stability narrows the PORTFOLIO band: volatility cap at vol_low + this x (vol_high - vol_low)
+    # Stock filters of the goals stability (vol_250) and preserve (max_drawdown_1y), D46: the share of the scoring universe at as_of each level
+    # keeps (the stocks with the lowest values). Calibrated to the universe's own distribution, not to a portfolio band; team to confirm.
+    advisor_filter_keep_share: dict[str, dict[str, float]] = Field(default_factory=lambda: {
+        "stability": {"conservative": 1 / 3, "moderate": 1 / 2, "aggressive": 2 / 3},
+        "preserve": {"conservative": 1 / 3, "moderate": 1 / 2, "aggressive": 2 / 3},
+    })
+    # Sector proxy (D46): correlation of 1-year daily returns after removing the market's move (the equal-weight return of the scoring universe).
+    advisor_cluster_min_corr: float = Field(0.5, ge=-1, le=1)      # sector proxy: groups merge while their average residual correlation is >= this
+    advisor_cluster_max_share: float = Field(0.2, gt=0, le=1)      # no proxy group may hold more than this share of the scored stocks
+    advisor_cluster_cap_step: float = Field(0.01, gt=0, le=0.5)    # if a group would be larger, the threshold is raised in these steps until none is
     advisor_cluster_min_overlap: int = Field(120, ge=2)            # fewer common return days than this: the pair counts as uncorrelated
     advisor_low_volume_fraction: float = Field(0.2, gt=0, le=1)    # a low-volume day: volume below this share of the 250-day median volume
     advisor_stale_days: int = Field(5, ge=0)                       # stale price: the last trade is more than this many calendar days before as_of
@@ -232,6 +241,13 @@ class Settings(BaseSettings):
         from app.advisor.goals import validate_goal_weights        # one place for the goal and family names
 
         return validate_goal_weights(v)
+
+    @field_validator("advisor_filter_keep_share")
+    @classmethod
+    def _keep_share_ok(cls, v):
+        from app.advisor.goals import validate_keep_share
+
+        return validate_keep_share(v)
 
     @field_validator("advisor_risk_bands")
     @classmethod

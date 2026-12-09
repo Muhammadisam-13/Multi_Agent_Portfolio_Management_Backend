@@ -89,8 +89,9 @@ def test_filter_counts_match_goal_filter(tmp_path):
     c = filter_counts(book, s)
     for g in ("stability", "preserve"):
         for lv in ("conservative", "moderate", "aggressive"):
-            want = sum(goal_filter(book.metrics[t].values, AS_OF.isoformat(), lv, g, s).passed for t in book.universe)
+            want = sum(goal_filter(book.metrics[t].values, AS_OF.isoformat(), lv, g, s, book.filter_universe).passed for t in book.universe)
             assert c[g][lv]["passed"] == want and c[g][lv]["of"] == 20
+    assert (c["stability"]["conservative"]["passed"], c["stability"]["moderate"]["passed"], c["stability"]["aggressive"]["passed"]) == (7, 10, 13)
     assert c["growth"]["moderate"]["passed"] == 20
     sub = filter_counts(book, s, ["S000", "S001", "NOPE"])
     assert sub["balanced"]["moderate"]["of"] == 2

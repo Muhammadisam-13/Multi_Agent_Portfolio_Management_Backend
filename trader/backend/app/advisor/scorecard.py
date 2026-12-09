@@ -5,11 +5,13 @@ Three layers, so a change of risk level or goal never recomputes anything expens
 1. `compute_metrics(frame, as_of, settings)`: one stock's raw metrics from its daily prices dated on or before as_of (rows after as_of are dropped
    first, so nothing later can leak in). Pure and deterministic.
 2. `build_scorebook(frames, as_of, settings, price_source)`: the scoring universe (>= SCORING_MIN_DAYS trading days, B1), every metric's
-   percentile within it, the family scores, the correlation-group sector proxy and one evidence-style item per stock
+   percentile within it, the family scores, the correlation-group sector proxy (market move removed, size cap; D46), the universe's
+   distribution for the goal filters and one evidence-style item per stock
    (`<TICKER>-SCORE-<as_of>`). Computed ONCE per as_of; takes no risk level and no goal on purpose. Kept in memory: on the `ScoreBook` object, and
    `AdvisorData.scorebook(as_of)` caches one book per as_of for the life of that object (nothing is written to a database or the debate store).
 3. `scorecard(book, ticker, risk_level, goal)` and `rank(book, risk_level, goal)`: the user-facing views. They read the book and only weight and
-   filter: goal weights renormalised over the families that are scored, the goal's filter, the risk band.
+   filter: goal weights renormalised over the families that are scored, the goal's filter (a percentile within the scoring universe, D46),
+   the risk band.
 
 Prices are the closes PSX printed. Bonus / split breaks are found with the repo's corporate-action rules (app/data/quant/corporate_actions.py, D27)
 on the repo's dated price-limit schedule (app/data/quant/limits.py, D28): a break a clean ratio explains counts only its residual move (the earlier
@@ -30,7 +32,8 @@ from typing import Mapping
 import numpy as np
 import pandas as pd
 
-from app.advisor.goals import FAMILIES, GOALS, NOT_SCORED_REASONS, SCORED_FAMILIES, FilterResult, check_goal, goal_filter
+from app.advisor.goals import (FAMILIES, GOALS, NOT_SCORED_REASONS, SCORED_FAMILIES, FilterResult, FilterUniverse, check_goal, filter_universe,
+                               goal_filter)
 from app.advisor.riskband import RiskBand, band_for, to_risk_level
 from app.advisor.sector_proxy import SectorProxy, correlation_groups
 from app.core.config import Settings
@@ -284,6 +287,7 @@ class ScoreBook:
     families: dict[str, dict[str, float]]              # ticker -> family -> score
     family_missing: dict[str, dict[str, str]]          # ticker -> scored family missing for it -> reason
     proxy: SectorProxy
+    filter_universe: FilterUniverse                    # the universe's vol_250 / max_drawdown_1y distribution for the goal filters (D46)
     items: dict[str, EvidenceItem]                     # ticker -> its <T>-SCORE-<as_of> item
     settings: Settings = field(repr=False, compare=False)
 
@@ -315,8 +319,9 @@ def build_scorebook(frames: Mapping[str, pd.DataFrame | None], as_of: date, sett
     for t in universe:
         fams[t], fam_missing[t] = family_scores(pcts[t])
     proxy = correlation_groups({t: metrics[t].returns_1y for t in universe}, as_of, settings.advisor_cluster_min_corr,
-                               settings.advisor_cluster_min_overlap)
-    book = ScoreBook(as_of, price_source, universe, excluded, metrics, pcts, fams, fam_missing, proxy, {}, settings)
+                               settings.advisor_cluster_min_overlap, settings.advisor_cluster_max_share, settings.advisor_cluster_cap_step)
+    fu = filter_universe({t: metrics[t].values for t in universe}, as_of.isoformat())
+    book = ScoreBook(as_of, price_source, universe, excluded, metrics, pcts, fams, fam_missing, proxy, fu, {}, settings)
     book.items.update({t: _item(book, t) for t in universe})
     return book
 
@@ -368,7 +373,7 @@ def _item(book: ScoreBook, t: str) -> EvidenceItem:
             + f"Correlation group {group}. Data quality: {flags}.")
     details = {"as_of": d, "price_source": book.price_source, "last_price_date": tm.last_date.isoformat(), "trading_days": tm.days,
                "scored_universe_size": n, "not_scored": ",".join(NOT_SCORED_REASONS), "sector_proxy": book.proxy.groups.get(t),
-               "sector_proxy_note": book.proxy.note, "flags": ",".join(f["code"] for f in tm.flags) or None,
+               "sector_proxy_note": book.proxy.note, "sector_proxy_threshold": book.proxy.used_corr, "flags": ",".join(f["code"] for f in tm.flags) or None,
                "method": "docs/advisor/advisor-scorecard.md"}
     return EvidenceItem(id=score_id(t, book.as_of), ticker=t, source=book.source, kind="indicator", date=book.as_of, text=text,
                         value=values.get("score_balanced"), values=values, details=details)
@@ -423,7 +428,7 @@ def scorecard(book: ScoreBook, ticker: str, risk_level: str, goal: str, settings
                         "percentile": book.percentiles[t].get(m.name), "higher_is_better": m.higher_is_better, "as_of": d}
                for m in METRICS}
     return Scorecard(t, book.as_of, level, g, book.source, book.item_id(t), tm.last_date, tm.last_close, metrics, dict(book.families[t]), overall,
-                     used, not_scored, goal_filter(tm.values, d, level, g, s), band_for(level, g, s), book.proxy.label_of(t), tm.flags)
+                     used, not_scored, goal_filter(tm.values, d, level, g, s, book.filter_universe), band_for(level, g, s), book.proxy.label_of(t), tm.flags)
 
 
 @dataclass(frozen=True)
@@ -458,7 +463,7 @@ def rank(book: ScoreBook, risk_level: str, goal: str, settings: Settings | None 
     entries, skipped = [], set()
     for t in book.universe:
         overall, _ = overall_score(book.families[t], g, s)
-        fr = goal_filter(book.metrics[t].values, d, level, g, s)
+        fr = goal_filter(book.metrics[t].values, d, level, g, s, book.filter_universe)
         skipped.update(fr.skipped)
         entries.append(RankEntry(t, overall, fr.passed, fr.reason, book.item_id(t), book.proxy.label_of(t)))
     entries.sort(key=lambda e: (not e.passed, e.overall is None, -(e.overall or 0.0), e.ticker))

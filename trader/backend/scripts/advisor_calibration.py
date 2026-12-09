@@ -22,6 +22,12 @@ What it does, for each as_of given (default 2026-12-08, 2026-10-12, 2026-06-30),
    half the universe, a percentile rule for it (Stability / Preserve keep the lowest third / half / two thirds of the universe by vol_250 /
    max_drawdown_1y at conservative / moderate / aggressive). The filter counts are also given under the proposed bands.
 
+Task B2c (D46) changed the code it measures: the Stability / Preserve filters are now that percentile rule (ADVISOR_FILTER_KEEP_SHARE), and the
+sector proxy clusters residual returns (market move removed) with a size cap. The script now also reports, per as_of: the threshold the proxy
+used and whether the cap raised it; the distribution of the pairwise residual correlations; the groups B2's method (raw returns, no cap) would
+give, for comparison; groups at a few other thresholds (sensitivity, nothing chosen from it); and, for each filtered goal and level, whether fewer
+than FALLBACK_MIN debatable stocks pass (a fallback is then needed; the script only says so).
+
 Prices (one of):
     python scripts/advisor_calibration.py --database [--json out.json]   # evidence.prices through the existing reader settings (backend/.env)
     python scripts/advisor_calibration.py --csv-dir <folder>             # one <TICKER>.csv per stock: date,open,high,low,close,volume
@@ -50,8 +56,9 @@ BACKEND = Path(__file__).resolve().parents[1]
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
-from app.advisor.goals import GOALS, goal_filter  # noqa: E402
+from app.advisor.goals import FILTER_METRIC, GOALS, cutoff_value, goal_filter, keep_share  # noqa: E402
 from app.advisor.scorecard import ScoreBook, build_scorebook, clean_returns, overall_score  # noqa: E402
+from app.advisor.sector_proxy import correlation_groups, correlation_matrix  # noqa: E402
 from app.core.config import Settings  # noqa: E402
 from app.portfolio.risk import LEVELS  # noqa: E402
 
@@ -64,8 +71,8 @@ N_LIQUID = 10
 FLAG_CODES = ("history_short", "stale_price", "gaps", "halts", "corporate_action_breaks", "no_prices")
 DIST_METRICS = ("vol_250", "max_drawdown_1y", "median_value_20")
 FILTER_GOALS = ("stability", "preserve")
-FILTER_METRIC = {"stability": "vol_250", "preserve": "max_drawdown_1y"}
-PERCENTILE_RULE = {"conservative": 1 / 3, "moderate": 1 / 2, "aggressive": 2 / 3}   # share of the universe a filter keeps (proposal)
+FALLBACK_MIN = 3             # fewer debatable stocks passing a goal's filter at a level than this: a fallback is needed (B2c)
+SENSITIVITY_CORR = (0.3, 0.4, 0.5, 0.6)                                         # proxy thresholds reported for information only
 PORTFOLIOS = {"a_equal_all": "equal weight, all scored stocks", "b_equal_liquid10": "equal weight, 10 most liquid (median_value_20 at as_of)",
               "c_minvar_debate25": "minimum variance, 25 debatable stocks, 15 % cap", "d_invvol_debate25": "inverse volatility, 25 debatable stocks"}
 
@@ -229,7 +236,7 @@ def filter_counts(book: ScoreBook, settings: Settings, tickers: Iterable[str] | 
     for g in GOALS:
         out[g] = {}
         for level in LEVELS:
-            res = [goal_filter(book.metrics[t].values, d, level, g, settings) for t in pool]
+            res = [goal_filter(book.metrics[t].values, d, level, g, settings, book.filter_universe) for t in pool]
             passed = sum(r.passed for r in res)
             cannot = sum("cannot be checked" in r.reason for r in res)
             out[g][level] = {"passed": passed, "cannot_check": cannot, "of": len(pool),
@@ -237,14 +244,48 @@ def filter_counts(book: ScoreBook, settings: Settings, tickers: Iterable[str] | 
     return out
 
 
-def percentile_thresholds(book: ScoreBook) -> dict:
-    """The proposal's stock-filter thresholds at this as_of: the value of vol_250 / max_drawdown_1y below which the lowest third / half / two
-    thirds of the scored universe lie (numpy linear quantile)."""
+def percentile_thresholds(book: ScoreBook, settings: Settings) -> dict:
+    """The stock-filter cut-offs at this as_of (D46): the value of vol_250 / max_drawdown_1y at the level's keep share of the scored universe
+    (ADVISOR_FILTER_KEEP_SHARE; numpy linear quantile, as in the filters' reasons)."""
     out = {}
     for g, m in FILTER_METRIC.items():
-        vals = [book.metrics[t].values[m] for t in book.universe if book.metrics[t].values[m] is not None]
-        out[g] = {level: (round(float(np.quantile(vals, q)), 2) if vals else None) for level, q in PERCENTILE_RULE.items()}
+        vals = book.filter_universe.values.get(m, ())
+        out[g] = {level: (None if (c := cutoff_value(vals, keep_share(g, level, settings))) is None else round(c, 2)) for level in LEVELS}
     return out
+
+
+def proxy_summary(proxy) -> dict:
+    sizes = sorted((len(m) for m in proxy.members.values()), reverse=True)
+    return {"groups": len(sizes), "sizes": sizes, "singletons": sum(x == 1 for x in sizes), "in_groups_of_2_plus": sum(x for x in sizes if x > 1),
+            "largest5": {lab: list(m) for lab, m in list(proxy.members.items())[:5]}, "min_corr": proxy.min_corr, "used_corr": proxy.used_corr,
+            "cap_raised": proxy.cap_raised, "max_share": proxy.max_share, "max_size": proxy.max_size, "market_removed": proxy.market_removed,
+            "note": proxy.note}
+
+
+def proxy_extras(book: ScoreBook, settings: Settings) -> dict:
+    """Residual-correlation distribution, B2's method for comparison, and the groups at other thresholds (information only)."""
+    returns = {t: book.metrics[t].returns_1y for t in book.universe}
+    _, c = correlation_matrix(returns, book.as_of, settings.advisor_cluster_min_overlap, remove_market=True)
+    _, raw = correlation_matrix(returns, book.as_of, settings.advisor_cluster_min_overlap, remove_market=False)
+    iu = np.triu_indices(len(c), k=1)
+
+    def short(px) -> dict:
+        x = proxy_summary(px)
+        return {k: x[k] for k in ("groups", "singletons", "in_groups_of_2_plus", "used_corr", "cap_raised")} | {"largest5_sizes": x["sizes"][:5]}
+
+    sens = {}
+    for th in SENSITIVITY_CORR:
+        sens[f"{th:g}"] = short(correlation_groups(returns, book.as_of, th, settings.advisor_cluster_min_overlap,
+                                                   settings.advisor_cluster_max_share, settings.advisor_cluster_cap_step))
+    b2 = correlation_groups(returns, book.as_of, settings.advisor_cluster_min_corr, settings.advisor_cluster_min_overlap, None,
+                            settings.advisor_cluster_cap_step, remove_market=False)
+    return {"residual_corr": dist(c[iu]), "raw_corr": dist(raw[iu]), "b2_method_raw_no_cap": short(b2), "sensitivity_with_cap": sens}
+
+
+def fallback_check(debatable_counts: Mapping[str, Mapping[str, dict]]) -> list[dict]:
+    """Every filtered goal x level where fewer than FALLBACK_MIN debatable stocks pass (B2c asks to say so plainly; no fallback is applied)."""
+    return [{"goal": g, "level": lv, "debatable_passing": debatable_counts[g][lv]["passed"], "of": debatable_counts[g][lv]["of"]}
+            for g in FILTER_GOALS for lv in LEVELS if debatable_counts[g][lv]["passed"] < FALLBACK_MIN]
 
 
 def analyse(frames: Mapping[str, pd.DataFrame], as_of: date, candidates: list[str], debate: list[str], settings: Settings,
@@ -268,13 +309,10 @@ def analyse(frames: Mapping[str, pd.DataFrame], as_of: date, candidates: list[st
              "c_minvar_debate25": portfolio_report(panel, debate_have, "minvar"),
              "d_invvol_debate25": portfolio_report(panel, debate_have, "invvol")}
     proxy = book.proxy
-    sizes = sorted((len(m) for m in proxy.members.values()), reverse=True)
-    top5 = {lab: list(m) for lab, m in list(proxy.members.items())[:5]}
     rep = {"as_of": as_of.isoformat(), "price_source": price_source, "stocks": stocks, "filters": filters,
            "portfolio_seconds": round(time.perf_counter() - t1, 2), "liquid10": liquid, "portfolios": ports,
-           "proxy": {"groups": len(sizes), "sizes": sizes, "singletons": sum(s == 1 for s in sizes), "in_groups_of_2_plus": sum(s for s in sizes if s > 1),
-                     "largest5": top5, "note": proxy.note},
-           "percentile_thresholds": percentile_thresholds(book)}
+           "proxy": proxy_summary(proxy), "proxy_extras": proxy_extras(book, settings),
+           "percentile_thresholds": percentile_thresholds(book, settings), "fallback": fallback_check(filters["debatable"])}
     return book, rep, dict(proxy.groups)
 
 
@@ -285,7 +323,8 @@ def top10(book: ScoreBook, settings: Settings, names: Mapping[str, str], debate:
         scored = [(t, overall_score(book.families[t], g, settings)[0]) for t in book.universe]
         scored = sorted([x for x in scored if x[1] is not None], key=lambda x: (-x[1], x[0]))[:10]
         out[g] = [{"ticker": t, "name": names.get(t, ""), "score": round(s, 1), "debatable": t in deb,
-                   "passes": {lv: goal_filter(book.metrics[t].values, d, lv, g, settings).passed for lv in LEVELS}} for t, s in scored]
+                   "passes": {lv: goal_filter(book.metrics[t].values, d, lv, g, settings, book.filter_universe).passed for lv in LEVELS}}
+                  for t, s in scored]
     return out
 
 
@@ -384,16 +423,14 @@ def run(frames: Mapping[str, pd.DataFrame], as_ofs: list[date], candidates: list
         for b in keys[i + 1:]:
             stability.append({"a": a, "b": b, "adjusted_rand": None if (x := adjusted_rand(groups[a], groups[b])) is None else round(x, 4),
                               **pair_overlap(groups[a], groups[b])})
-    proposal = propose_bands(reports[0]["portfolios"])
-    proposed_settings = settings.model_copy(update={"advisor_risk_bands": proposal["bands"]})
-    proposal["filters_under_proposed_bands"] = {r["as_of"]: filter_counts(books[date.fromisoformat(r["as_of"])], proposed_settings)
-                                               for r in reports}
+    proposal = propose_bands(reports[0]["portfolios"])            # the D45 rule re-applied (a check that the configured bands still follow it)
     worst = max(1 - c["share"] for r in reports for g in FILTER_GOALS for c in r["filters"]["universe"][g].values() if c["share"] is not None)
     proposal["max_excluded_share_current"] = round(worst, 4)
-    proposal["percentile_filter_proposed"] = worst > 0.5
     out = {"price_source": source, "as_of": [d.isoformat() for d in as_ofs], "candidates": len(candidates), "debatable": len(debate),
            "settings_used": {"risk_bands": settings.advisor_risk_bands, "stability_band_point": settings.advisor_stability_band_point,
-                             "cluster_min_corr": settings.advisor_cluster_min_corr, "cluster_min_overlap": settings.advisor_cluster_min_overlap},
+                             "filter_keep_share": settings.advisor_filter_keep_share,
+                             "cluster_min_corr": settings.advisor_cluster_min_corr, "cluster_min_overlap": settings.advisor_cluster_min_overlap,
+                             "cluster_max_share": settings.advisor_cluster_max_share, "cluster_cap_step": settings.advisor_cluster_cap_step},
            "per_as_of": reports, "proxy_stability": stability, "top10": top10(books[first], settings, names, debate), "proposal": proposal}
     if with_ic:
         out["ic"] = ic_all_goals(frames, candidates, first, settings, source)
@@ -430,8 +467,21 @@ def print_report(res: dict) -> None:
             last = p["last_250"]
             lt = f"last 250: vol {last['vol']:.1f} %, dd {last['drawdown']:.1f} % ({last['members']} members)" if last else "last 250: n/a"
             print(f"  {k}: {lt}; {p['windows']} windows from {p['first_window_end']}: vol {_d(p['rolling_vol'])}; dd {_d(p['rolling_drawdown'])}")
+        print("  cut-offs (cons/mod/aggr): " + "; ".join(f"{g} " + "/".join(str(r['percentile_thresholds'][g][lv]) for lv in LEVELS)
+                                                         for g in FILTER_GOALS))
+        for f in r["fallback"]:
+            print(f"  FALLBACK NEEDED: {f['goal']} at {f['level']}: {f['debatable_passing']} debatable stocks pass (fewer than {FALLBACK_MIN})")
         px = r["proxy"]
-        print(f"  proxy: {px['groups']} groups, sizes {px['sizes'][:12]}{' ...' if len(px['sizes']) > 12 else ''}, singletons {px['singletons']}")
+        print(f"  proxy: {px['groups']} groups, sizes {px['sizes'][:12]}{' ...' if len(px['sizes']) > 12 else ''}, singletons {px['singletons']}; "
+              f"threshold {px['min_corr']} -> used {px['used_corr']} (cap {px['max_size']} stocks, raised: {px['cap_raised']})")
+        for lab, ms in px["largest5"].items():
+            print(f"    {lab} ({len(ms)}): {', '.join(ms)}")
+        ex = r["proxy_extras"]
+        print(f"  residual corr pairs {_d(ex['residual_corr'], fmt='{:.2f}')}; raw {_d(ex['raw_corr'], fmt='{:.2f}')}")
+        b2 = ex["b2_method_raw_no_cap"]
+        print(f"  B2 method (raw, no cap): {b2['groups']} groups, largest {b2['largest5_sizes']}")
+        print("  sensitivity (threshold: groups / in groups of 2+ / largest / used): " + "; ".join(
+            f"{k}: {v['groups']} / {v['in_groups_of_2_plus']} / {v['largest5_sizes'][:3]} / {v['used_corr']}" for k, v in ex["sensitivity_with_cap"].items()))
     for s in res["proxy_stability"]:
         print(f"proxy stability {s['a']} vs {s['b']}: ARI {s['adjusted_rand']}, same-group pairs {s['pairs_a']} / {s['pairs_b']}, both "
               f"{s['pairs_both']} (Jaccard {s['jaccard']}) on {s['common_stocks']} stocks")
@@ -442,8 +492,7 @@ def print_report(res: dict) -> None:
     print(f"\nproposal ({p['rule']}): vol range {p['vol_range']}, drawdown range {p['drawdown_range']}")
     for lv, b in p["bands"].items():
         print(f"  {lv}: vol {b['vol_low']} to {b['vol_high']}, drawdown {b['drawdown_low']} to {b['drawdown_high']}")
-    print(f"  most excluded by a current filter: {100 * p['max_excluded_share_current']:.0f} % -> percentile filter proposed: "
-          f"{p['percentile_filter_proposed']}")
+    print(f"  most excluded by a filter (percentile rule, D46): {100 * p['max_excluded_share_current']:.0f} %")
     if "ic" in res:
         print(f"\nIC ({res['ic']['seconds']} s):")
         for g, x in res["ic"]["by_goal"].items():
