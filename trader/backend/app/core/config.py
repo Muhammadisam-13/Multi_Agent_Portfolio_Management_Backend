@@ -201,6 +201,42 @@ class Settings(BaseSettings):
     # --- advisor data (B1, docs/advisor/advisor-data-map.md); defaults to confirm ---
     scoring_min_days: int = Field(250, ge=1)                 # a ticker is in the SCORING universe with at least this many trading days of prices up to as_of
 
+    # --- advisor scorecard, goals and risk bands (B2, docs/advisor/advisor-scorecard.md); every value is a starting value, TEAM TO CONFIRM ---
+    # Goal -> family weights (advisor-plan.md section 2, advisor-plan-v2.md). Families with no data are left out and the rest renormalised.
+    advisor_goal_weights: dict[str, dict[str, float]] = Field(default_factory=lambda: {
+        "preserve": {"risk": 40, "liquidity": 20, "quality": 20, "income": 20},
+        "income": {"income": 40, "quality": 25, "risk": 20, "liquidity": 15},
+        "growth": {"trend": 30, "quality": 30, "value": 15, "risk": 15, "liquidity": 10},
+        "stability": {"risk": 50, "liquidity": 25, "trend": 25},
+        "balanced": {"risk": 1, "liquidity": 1, "trend": 1, "income": 1, "quality": 1, "value": 1},
+    })
+    # Risk band of a PORTFOLIO per level, annual % (volatility from daily returns x sqrt(250); worst drawdown over the last year).
+    advisor_risk_bands: dict[str, dict[str, float]] = Field(default_factory=lambda: {
+        "conservative": {"vol_low": 8.0, "vol_high": 16.0, "drawdown_low": 8.0, "drawdown_high": 20.0},
+        "moderate": {"vol_low": 12.0, "vol_high": 22.0, "drawdown_low": 15.0, "drawdown_high": 30.0},
+        "aggressive": {"vol_low": 18.0, "vol_high": 32.0, "drawdown_low": 25.0, "drawdown_high": 45.0},
+    })
+    advisor_stability_band_point: float = Field(0.5, ge=0, le=1)   # Stability caps volatility at vol_low + this x (vol_high - vol_low)
+    advisor_cluster_min_corr: float = Field(0.5, ge=-1, le=1)      # sector proxy: groups merge while their average 1-year return correlation is >= this
+    advisor_cluster_min_overlap: int = Field(120, ge=2)            # fewer common return days than this: the pair counts as uncorrelated
+    advisor_low_volume_fraction: float = Field(0.2, gt=0, le=1)    # a low-volume day: volume below this share of the 250-day median volume
+    advisor_stale_days: int = Field(5, ge=0)                       # stale price: the last trade is more than this many calendar days before as_of
+    advisor_gap_days: int = Field(10, ge=1)                        # a gap: two consecutive price rows more than this many calendar days apart
+
+    @field_validator("advisor_goal_weights")
+    @classmethod
+    def _goal_weights_ok(cls, v):
+        from app.advisor.goals import validate_goal_weights        # one place for the goal and family names
+
+        return validate_goal_weights(v)
+
+    @field_validator("advisor_risk_bands")
+    @classmethod
+    def _risk_bands_ok(cls, v):
+        from app.advisor.riskband import validate_bands
+
+        return validate_bands(v)
+
     @field_validator("price_limit_schedule")
     @classmethod
     def _schedule_ok(cls, v):

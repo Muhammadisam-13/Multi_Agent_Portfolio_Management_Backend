@@ -37,7 +37,10 @@ NON_SECRET_DEFAULTS = {"LOCAL_LLM_PROVIDER": "ollama", "CLAUDE_LLM_PROVIDER": "c
                        # Mizan bridge (D40)
                        "EVIDENCE_SOURCE": "faithful", "DEBATE_QUESTION_RANKER": "plain", "MIZAN_PRICE_CACHE_TTL_S": "3600",
                        # advisor data (B1)
-                       "SCORING_MIN_DAYS": "250"}
+                       "SCORING_MIN_DAYS": "250",
+                       # advisor scorecard (B2)
+                       "ADVISOR_STABILITY_BAND_POINT": "0.5", "ADVISOR_CLUSTER_MIN_CORR": "0.5", "ADVISOR_CLUSTER_MIN_OVERLAP": "120",
+                       "ADVISOR_LOW_VOLUME_FRACTION": "0.2", "ADVISOR_STALE_DAYS": "5", "ADVISOR_GAP_DAYS": "10"}
 
 
 def read_example() -> dict[str, str]:
