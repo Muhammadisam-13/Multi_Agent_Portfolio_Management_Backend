@@ -535,3 +535,25 @@ snapshot manifests were written under the old single entry and were not rebuilt 
   `docs/advisor/advisor-calibration.md` section 9.2). The proxy method (residuals, average linkage, 120-day overlap, 0.2 size cap with 0.01 steps)
   is unchanged. In the B2c sensitivity table, 0.3 grouped 44 to 45 of 100 stocks with the largest group 7 to 10 (cap not reached); that table is
   the only measurement at 0.3: no new run was made for this change. Team to confirm.
+
+## D47. Starter portfolio rules as pure code (advisor build plan B3a, 2026-12-09; values team to confirm)
+- **Decision:** `app/advisor/starter.py` builds a starter plan from code only (no model, route or debate run): candidates = scoring universe minus
+  the builder's hard screens (stale, limit, split break, level's liquidity minimum, order size) plus an avoid list and a fee screen, then the goal
+  filter (D46), then `can_debate`; a greedy walk down the goal's fit-score ranking that takes a stock only if its raw daily-return correlation with
+  every pick is known and at most the level's `max_correlation` and its sector-proxy group holds fewer than 2 picks; n = min(max_stocks,
+  floor(investable / minimum position)); minimum-variance weights inside the invested part (inverse volatility when the covariance is unstable),
+  the level's cap and cash reserve from `risk.py`, whole lots with fees, cash shown exactly; beginner tie-break and tranches, top-up tranches;
+  optional debate views swap a down / contested / abstained / low-composite pick for the next candidate; risk vs band, an 80 % bootstrap range and
+  the chance of a loss, and one-level-safer / riskier variants. Rules and ids: `docs/advisor/advisor-starter.md`.
+- **Values chosen (settings `ADVISOR_STARTER_*`, team to confirm):** fee screen 1 % round trip; minimum position PKR 25,000; 2 per proxy group;
+  120 common days for a known correlation or a stable covariance; condition number 1e6; composite 0.4; 3 tranches 2 weeks apart; top-ups shown for
+  3 months; 2,000 bootstrap draws; horizon days 125 / 250 / 250.
+- **Careful choices (team to confirm):** the minimum position is a PKR floor because the fee schedule (D38) has no fixed per-order charge, so the
+  "fees exceed a share of the value" rule sets no size and is used as a per-stock screen instead; unknown correlation counts as too high; caps are
+  never relaxed for small amounts (a small amount keeps most of its cash); a missing composite counts as below the threshold; `hold` / `flat`
+  debates pass; ties for the beginner tie-break are equal at 0.1 points; horizons beyond one year simulate one year (the history used) and say so;
+  the hard "stale" screen is "no price on as_of" (the builder's), stricter than the scorecard's 5-day flag.
+- **Also:** the minimum-variance and inverse-volatility code moved from `scripts/advisor_calibration.py` to `app/advisor/weights.py` (unchanged;
+  the script imports it).
+- **Not checked:** synthetic prices only (47 tests); no run on `demo-v5` or the database; nothing about how many candidates survive the screens on
+  real data, especially at conservative (100-million-PKR liquidity minimum).

@@ -172,6 +172,13 @@ Of the 25 debatable, at least 9 pass every goal and level, so no fallback was ne
 cap was never reached, and only 11 to 16 stocks are grouped at the 0.5 threshold (banks not grouped). Proposals for that are in the doc, not
 implemented. No IC computed; nothing tuned on returns. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,222 passed, 7 skipped.
 Details: `trader/docs/advisor/advisor-calibration.md` section 9.
+**Proxy threshold and Advisor B3a (2026-12-09, branch `feature/advisor`), settings plus code only, synthetic prices only (D47 in
+`trader/docs/decisions.md`).** The sector-proxy threshold default is now 0.3 (was 0.5; a settings change, measured only in B2c's sensitivity table:
+44 to 45 of 100 stocks grouped, largest group 7 to 10). `trader/backend/app/advisor/starter.py` builds a starter portfolio from code only (no model,
+no route, no debate): screens, goal filter, debatable stocks only, a correlation and proxy-group cap, a number of stocks set by the amount
+(minimum position PKR 25,000, team to confirm), minimum-variance weights with the level's cap and cash reserve, whole lots with fees (cash exact
+in paisa), beginner tranches, debate-view swaps, risk band, an 80 % bootstrap range and safer / riskier variants. Not run on `demo-v5` or the
+database. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,269 passed, 7 skipped. Rules: `trader/docs/advisor/advisor-starter.md`.
 
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.

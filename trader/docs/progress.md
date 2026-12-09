@@ -2,6 +2,35 @@
 
 ## Handoff
 
+- **Proxy threshold 0.3 and Advisor B3a: the starter portfolio as pure code (2026-12-09, `feature/advisor`), synthetic prices only.** Rules:
+  **`docs/advisor/advisor-starter.md`**; decision D47 (and the D46 follow-up for the threshold).
+  - Current prompt: Step 0 (set `ADVISOR_CLUSTER_MIN_CORR` to 0.3, settings only) + B3a (starter logic, no model, no route; B3b adds those).
+  - Done: Step 0, commit `54235f8` (default 0.5 -> 0.3 in `config.py`, `.env.example`, `test_config.py`, recorded as D46's follow-up; method
+    unchanged; not re-measured). Weights code moved unchanged from `scripts/advisor_calibration.py` to `app/advisor/weights.py` (`9cb5bcf`).
+    `app/advisor/starter.py` + `starter_schemas.py` (`8579317`): `build_starter(request, data, debate_views=None)` -> `StarterPlan` with rules
+    R1 (scoring universe, hard screens incl. avoid list and a fee screen, goal filter, debatable only; the rest listed as scored, not debated),
+    R2 (fit-score ranking, greedy walk with `max_correlation` and at most 2 per proxy group, every skip recorded), R3 (n = min(max_stocks,
+    floor(investable / PKR 25,000)), small-amount note), R4 (reserve and cap from `risk.py`, minimum variance or inverse volatility, lots with
+    fees, cash exact in paisa and split into reserve / caps / rounding), R5 (beginner tie-break, 3 tranches 2 weeks apart, top-up tranches),
+    R6 (debate views: swap down / contested / abstained / composite < 0.4; not-yet-debated picks make the plan preliminary; callable twice), R7
+    (volatility and drawdown vs band, 80 % bootstrap range and loss share from `simulate.py`, safer / riskier variants). 11 `ADVISOR_STARTER_*`
+    settings, all team to confirm.
+  - Tests: `tests/test_advisor_starter.py` (47, synthetic). `python -m pytest` in `trader/backend`: **1,269 passed, 7 skipped**; root: **550
+    passed, 2 skipped** (both run before each code commit). Timed: plan + 2 variants 1.9 s median on 100 synthetic stocks.
+  - Team to confirm: minimum position PKR 25,000 (the fee schedule has no fixed per-order charge, so the fee rule is a per-stock screen at 1 %);
+    caps never relaxed for small amounts (a small amount keeps most cash); unknown correlation = skip; missing composite = below threshold;
+    `hold` passes; 1-3 y and 3+ y simulate one year; 2,000 draws; tranches 3 x 2 weeks; top-ups shown 3 months; 10 not-debated stocks shown.
+  - Not done / known: no route, debate run, explanation or Flutter fixture (B3b); not run on `demo-v5` or the database (how many candidates survive
+    at conservative's PKR 100 million liquidity minimum is unknown); no reserve-candidate list for pre-debating.
+  - Files touched: `backend/app/advisor/{starter.py, starter_schemas.py, weights.py (new), sector_proxy.py (docstring)}`,
+    `backend/app/core/config.py`, `backend/.env.example`, `backend/scripts/advisor_calibration.py`, `backend/tests/{test_advisor_starter.py (new),
+    test_config.py}`, `docs/advisor/{advisor-starter.md (new), advisor-scorecard.md, advisor-calibration.md}`, `docs/decisions.md` (D46 follow-up,
+    D47), this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - Test commands: `cd trader\backend; ..\.venv\Scripts\python.exe -m pytest` and at the root `venv\Scripts\python.exe -m pytest`.
+  - **Exact next step:** prompt B3b: `POST /advise/starter` (job pattern), build `DebateView`s from stored / new debate runs of `to_debate` (at most
+    3 new, setting), call `build_starter` again with them, the checked explanation with template fallback, Flutter fixtures. Before relying on it,
+    one read-only run on `demo-v5` to count candidates per level and goal.
+
 - **Advisor B2c: percentile stock filters and market-residual sector proxy (2026-12-09, `feature/advisor`), code plus one read-only run.**
   Decision D46 (Shahzeb's choices; values team to confirm). Results: **`docs/advisor/advisor-calibration.md` section 9**.
   - Done (code, commit `de743ed`): `goal_filter` keeps the lowest third / half / two thirds of the scoring universe by `vol_250` (Stability) or
