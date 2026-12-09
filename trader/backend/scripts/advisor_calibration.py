@@ -59,6 +59,7 @@ if str(BACKEND) not in sys.path:
 from app.advisor.goals import FILTER_METRIC, GOALS, cutoff_value, goal_filter, keep_share  # noqa: E402
 from app.advisor.scorecard import ScoreBook, build_scorebook, clean_returns, overall_score  # noqa: E402
 from app.advisor.sector_proxy import correlation_groups, correlation_matrix  # noqa: E402
+from app.advisor.weights import ann_vol, inverse_vol, max_drawdown, min_variance, project_capped_simplex  # noqa: E402,F401
 from app.core.config import Settings  # noqa: E402
 from app.portfolio.risk import LEVELS  # noqa: E402
 
@@ -85,15 +86,6 @@ def dist(values: Iterable[float | None]) -> dict:
         return {"n": 0}
     q = np.quantile(v, [0.1, 0.5, 0.9])
     return {"n": int(len(v)), "min": float(v.min()), "p10": float(q[0]), "p50": float(q[1]), "p90": float(q[2]), "max": float(v.max())}
-
-
-def ann_vol(r: np.ndarray) -> float:
-    return float(np.std(r, ddof=1) * math.sqrt(WINDOW) * 100)
-
-
-def max_drawdown(r: np.ndarray) -> float:
-    idx = np.concatenate([[1.0], np.cumprod(1 + r)])
-    return float(np.max(1 - idx / np.maximum.accumulate(idx)) * 100)
 
 
 def adjusted_rand(a: Mapping[str, str], b: Mapping[str, str]) -> float | None:
@@ -127,49 +119,6 @@ def pair_overlap(a: Mapping[str, str], b: Mapping[str, str]) -> dict:
 
 
 # --- weights ----------------------------------------------------------------------------------------------------------------------------
-def project_capped_simplex(v: np.ndarray, cap: float) -> np.ndarray:
-    """Euclidean projection of v onto {w : 0 <= w <= cap, sum w = 1} (exact: the sum is piecewise linear in the shift)."""
-    n = len(v)
-    if n * cap < 1 - 1e-12:
-        raise ValueError(f"a cap of {cap} needs at least {math.ceil(1 / cap)} stocks; got {n}")
-    cands = np.sort(np.concatenate([v, v - cap]))
-    sums = np.clip(v[None, :] - cands[:, None], 0, cap).sum(axis=1)          # decreasing in the shift
-    k = int(np.searchsorted(-sums, -1.0))                                    # first candidate whose sum is <= 1
-    if k == 0:
-        tau = cands[0]
-    elif k >= len(cands):
-        tau = cands[-1]
-    else:
-        t0, t1, s0, s1 = cands[k - 1], cands[k], sums[k - 1], sums[k]
-        tau = t0 if s0 == s1 else t0 + (s0 - 1) * (t1 - t0) / (s0 - s1)
-    return np.clip(v - tau, 0, cap)
-
-
-def min_variance(cov: np.ndarray, cap: float, iters: int = 20000, tol: float = 1e-11) -> np.ndarray:
-    """Long-only minimum-variance weights with a per-stock cap: accelerated projected gradient (FISTA), deterministic start at equal weights."""
-    n = len(cov)
-    w = project_capped_simplex(np.full(n, 1.0 / n), cap)
-    lip = 2 * float(np.max(np.linalg.eigvalsh(cov)))
-    if lip <= 0:
-        return w
-    step, y, t = 1.0 / lip, w.copy(), 1.0
-    for _ in range(iters):
-        w_new = project_capped_simplex(y - step * 2 * cov @ y, cap)
-        t_new = (1 + math.sqrt(1 + 4 * t * t)) / 2
-        y = w_new + (t - 1) / t_new * (w_new - w)
-        if np.max(np.abs(w_new - w)) < tol:
-            w = w_new
-            break
-        w, t = w_new, t_new
-    return w
-
-
-def inverse_vol(r: np.ndarray) -> np.ndarray:
-    sd = np.array([np.std(c[np.isfinite(c)], ddof=1) for c in r.T])
-    inv = np.where(sd > 0, 1 / sd, 0.0)
-    return inv / inv.sum()
-
-
 def equal(r: np.ndarray) -> np.ndarray:
     return np.full(r.shape[1], 1.0 / r.shape[1])
 
