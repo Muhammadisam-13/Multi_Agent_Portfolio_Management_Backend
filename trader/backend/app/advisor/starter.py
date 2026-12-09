@@ -604,7 +604,7 @@ def build_starter(req: StarterRequest, data: AdvisorData, debate_views: Mapping[
     _check(req, data, views)
     level = to_risk_level(req.risk_level)
     book = data.scorebook(req.as_of)
-    view = data.market.as_of(req.as_of)
+    view = data.as_of_view(req.as_of)                 # one view per as_of, kept by AdvisorData (D48 P5)
     plan = _Planner(req, level, data, views, s, book, view).build()
     if not variants:
         return plan
