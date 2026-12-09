@@ -121,7 +121,19 @@ def suggest_llm_for(settings: Settings, backend: str | None) -> LLM | None:
 
 
 def get_store_factory(request: Request, settings: Settings = Depends(get_settings)):
-    """Loads the evidence store only when a new debate needs it (in the worker thread). Tests override this."""
+    """Loads the evidence store only when a new debate needs it (in the worker thread). Tests override this.
+    EVIDENCE_SOURCE=mizan: the same Mizan store POST /debate reads (files or the database, D40 / D23), so a new debate in a suggestion sees the configured
+    Mizan snapshot (demo-v5) instead of our own snapshot. A store that cannot be loaded raises EvidenceStoreError with the readable reason."""
+    if settings.evidence_source == "mizan":
+        def mizan_factory():
+            from app.api.evidence import _mizan_store
+            from app.evidence.store import EvidenceStoreError
+            try:
+                return _mizan_store(request.app, settings)
+            except HTTPException as exc:
+                raise EvidenceStoreError(str(exc.detail)) from None
+        return mizan_factory
+
     def factory():
         from app.evidence.store import EvidenceStore
         cache = request.app.state.__dict__.setdefault("suggest_store", {})
