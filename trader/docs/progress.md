@@ -2,6 +2,57 @@
 
 ## Handoff
 
+- **Advisor D48: Shahzeb's decisions on the starter, then a second read-only run on real prices (2026-12-09, `feature/advisor`).** Decision
+  **D48** in `docs/decisions.md`; results before / after in **`docs/advisor/advisor-starter-real.md` section 7**; rules in
+  `docs/advisor/advisor-starter.md`.
+  - Current prompt: D48 P1-P7 (P4 investigate only, P7 keep), then one read-only run of `advisor_starter_check.py` on `demo-v5` with the 13
+    requests plus PKR 500k and 10m balanced.
+  - Done (commits `467f18d` P5, `b34a8dd` P1, `5dbd0cc` P2, `eefdd50` P3 and the P2 fallback, `56076b3` P6, `ef88efa` check script):
+    - **P1:** after weighting, a pick under the minimum position is dropped with the cause named, the next candidate is taken and the weights
+      are recomputed (`R4_MIN_POSITION`).
+    - **P2:** P2 as decided (aggressive inverse volatility) was coded first. With P3, its ordering test failed on the realistic fixture
+      (conservative riskier than moderate). The sweep ordered 44 / 60 cases under P2 and 56 / 60 under the blend.
+    - **P2 fallback, now the default:** blend of minimum variance and fit-score-tilted near-equal weights, 100 / 50 / 0 %
+      (`ADVISOR_STARTER_WEIGHTS`, `ADVISOR_STARTER_MV_SHARE`). The one failing case of the fixed test grid is a strict xfail with its reason.
+    - **P3:** `ADVISOR_STARTER_MAX_STOCKS` {conservative: 8}. The uninvested-cash note is shown first, also in `cash.unallocated_pct` /
+      `unallocated_note`.
+    - **P5:** one `AsOfView` per as_of in `AdvisorData`.
+    - **P6:** stability / preserve band swap (`band_swap`, `R7_BAND_SWAP`). "Fits" is judged against the requested band.
+    - **P4:** break report in the script; nothing changed in the screen.
+    - New tests: `tests/test_advisor_starter_d48.py` and `tests/advisor_fixtures.py` (realistic synthetic prices).
+  - Ran once with `--database`: prices for 100 tickers (6.5 s) and the 19,754 `demo-v5` items (hash checked), on **one** connection with the
+    session read-only (`on`). Nothing written; no URL or setting printed; the JSON stayed in a scratch folder.
+  - Key findings (as of 2026-12-08):
+    - **Ordering:** volatility is ordered by level at every amount (1m: 15.85 / 24.02 / 24.88 %), but **moderate is 0.52 points above its
+      band**.
+    - **P2 alone, same data, in memory:** 15.85 / 22.04 / 24.54 %, all three fit; its moderate plan keeps only 6 picks. **Open: blend or P2
+      alone.**
+    - **Picks:** conservative now 6 picks (target 8; the 0.6 correlation limit skips 13), 60 % invested, 20 % unallocated and said first.
+      Moderate 8 picks, aggressive 10 (were 7 and 6).
+    - **Minimum position:** no pick under it.
+    - **Stability:** still above its band. The safer plan (2 picks, 4.68 %) is below the moderate band, so there was no swap.
+    - **Time:** 0.13-0.88 s per plan after the first; **the first call at an as_of is still 10.38 s**.
+    - **P4:** not shown to be dividends. POL (-11.94 %, a week before its AGM) has no dividend item within 15 days; BAFL's -48 % is split-sized;
+      AKBL and NBP are before `demo-v5` starts. So no fix was proposed.
+  - Tests: `python -m pytest` in `trader/backend`: **1,308 passed, 7 skipped, 1 xfailed**; root: **550 passed, 2 skipped** (both before each
+    commit). Test commands unchanged.
+  - Not done / known:
+    - The band swap was never triggered on real prices.
+    - Only one as_of was checked.
+    - The first-call time.
+    - The cause of the four breaks: the items are only in the database here, and one read was allowed.
+    - The blend was chosen on synthetic data.
+  - Files touched:
+    - `backend/app/advisor/{starter.py, starter_schemas.py, data.py}`, `backend/app/core/config.py`, `backend/.env.example`;
+    - `backend/scripts/advisor_starter_check.py`;
+    - `backend/tests/{test_advisor_starter.py, test_advisor_starter_d48.py (new), advisor_fixtures.py (new), test_advisor_starter_check.py}`;
+    - `docs/advisor/{advisor-starter.md, advisor-starter-real.md}`, `docs/decisions.md`;
+    - this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt **B3b**: `POST /advise/starter` (job pattern), `DebateView`s from stored and new debate runs of `to_debate`, a
+    second `build_starter` call with them, the checked explanation with a template fallback, and Flutter fixtures. Before or with B3b, decide:
+    - blend or P2 alone (`advisor-starter-real.md` 7.2);
+    - warming the as_of view for the route's first call (7.5).
+
 - **Advisor B3a2: one read-only check of `build_starter` on real prices (2026-12-09, `feature/advisor`); no code, setting or threshold
   changed.** Results and proposals: **`docs/advisor/advisor-starter-real.md`**.
   - Current prompt: B3a2. 13 runs at as_of 2026-12-08 with no debate views: PKR 100k / 1m / 5m x 3 levels for the balanced goal, plus growth,

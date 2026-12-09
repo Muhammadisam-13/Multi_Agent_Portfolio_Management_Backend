@@ -5,6 +5,9 @@ before B3b builds on them. **No code, setting or threshold was changed.** Where 
 proposals with the numbers. **Everything here is an in-sample description of one data set on one date. It is not a forecast and not an accuracy
 claim** (trader rule 10).
 
+**Update.** Section 7 holds the second read-only run, made after decision D48 changed the starter, with a before / after comparison. Sections 1-6
+describe the code at `f20ae01`.
+
 **How it was run.** From `trader/backend`, once, on 2026-12-09:
 `python scripts/advisor_starter_check.py --database --json <scratch file>`. The script is documented in its header and tested on synthetic
 fixtures in `tests/test_advisor_starter_check.py`.
@@ -273,3 +276,175 @@ Not measured.
 - **Not kept:** the variants' screen counts, and the reason texts of the exclusions (P4); the script now records the latter for later runs.
 - **The script is a check, not part of the app.** It imports Mizan's private `_engine` and `_pooled_query` so that both reads share one
   connection.
+
+## 7. After D48 (second read-only run, 2026-12-09)
+
+Decision D48 (`trader/docs/decisions.md`) changed the starter, and the check was run once more on the same data. It used the same as_of
+(2026-12-08), prices from `evidence.prices` to 2026-12-08 and `demo-v5` items (19,754, hash checked). The read used one database connection,
+with the session read-only (`on`). Nothing was written to any database, and no URL or setting value was printed.
+
+The run had 15 requests: the 13 of sections 1-3, plus PKR 500,000 and 10,000,000 balanced at moderate. Sections 1-6 above describe the
+**before** state and are left as they were.
+
+What changed in the code (all tested with synthetic prices first):
+- **P1.** After weighting, a pick whose budget is under the PKR 25,000 minimum position (or under the level's cap of the amount, if that is
+  smaller) is dropped. The plan names the cause (for example "minimum variance gave it no weight"), takes the next candidate and re-weights.
+- **P2, then its fallback.** The decided P2 (inverse volatility at aggressive) was coded first. Once P3 gave conservative 8 stocks, all at the
+  10 % cap, the ordering test failed on the realistic synthetic fixture: conservative came out riskier than moderate.
+  - In a sweep of 5 seeds x 4 amounts x 3 goals, P2 alone ordered 44 of 60 cases and the blend 56 of 60.
+  - So D48's fallback is now the default at every level: minimum variance blended with fit-score-tilted near-equal weights, at 100 / 50 / 0 %
+    minimum variance.
+- **P3.** The starter's conservative `max_stocks` is now 8 (setting `ADVISOR_STARTER_MAX_STOCKS`). When cash stays uninvested beyond the reserve,
+  a note with the amount and the reason comes first in the plan.
+- **P5.** One `AsOfView` is kept per as_of.
+- **P6.** For stability and preserve, a plan above its band is replaced by the plan one level safer, if that plan fits the requested band.
+
+### 7.1 Before and after, per run
+
+Invested / reserve / unallocated are % of the amount. Lot rounding and fees make up the rest; fees are 0.06 to 0.20 %. Band: `band_label` for
+the requested level and goal (D45 bands). Seconds: one `build_starter` call with its variants.
+
+| Run | Request | Picks before → after | Invested / reserve / unallocated % before → after | Vol % / drawdown %, band before → after | Seconds before → after |
+|---|---|---|---|---|---|
+| 1 | 100k cons. | 3 → 3 (same) | 29.5 / 20 / 50 → same | 7.84 / 7.52 below → same | 10.57 → 10.38 (first call) |
+| 2 | 100k mod. | 3 → 3 (same) | 43.9 / 10 / 45 → same | 10.72 / 11.18 below → same | 10.52 → 0.22 |
+| 3 | 100k aggr. | 3 → 3 (same) | 74.1 / 5 / 20 → same | 18.12 / 18.27 below → same | 10.16 → 0.13 |
+| 4 | 1m cons. | 5 → 6 (+UBL) | 49.8 / 20 / 30 → 59.8 / 20 / 20 | 12.76 / 11.84 fits → 15.85 / 14.01 fits | 10.57 → 0.47 |
+| 5 | 1m mod. | 7 → 8 (+FCCL) | 89.7 / 10 / 0 → 89.7 / 10 / 0 | 23.35 / 19.74 fits → **24.02 / 19.56 above** | 10.98 → 0.74 |
+| 6 | 1m aggr. | 6 → 10 | 94.7 / 5 / 0 → 94.5 / 5 / 0 | 21.97 / 20.34 below → **24.88 / 19.22 fits** | 10.77 → 0.59 |
+| 7 | 5m cons. | 5 → 6 (+UBL) | 49.9 / 20 / 30 → 59.8 / 20 / 20 | 12.77 / 11.86 fits → 15.87 / 14.03 fits | 10.44 → 0.47 |
+| 8 | 5m mod. | 7 → 8 (+FCCL) | 89.8 / 10 / 0 → 89.8 / 10 / 0 | 23.36 / 19.75 fits → **24.04 / 19.58 above** | 11.03 → 0.76 |
+| 9 | 5m aggr. | 6 → 10 | 94.8 / 5 / 0 → 94.8 / 5 / 0 | 21.99 / 20.36 below → **24.94 / 19.26 fits** | 10.69 → 0.57 |
+| 10 | 1m mod. growth | 7 → 8 (+FCCL) | 89.7 / 10 / 0 → same | 23.35 / 19.74 fits → **24.09 / 19.55 above** | 11.06 → 0.85 |
+| 11 | 1m mod. income | 6 → 8 (+ENGROH, SNGP) | 89.7 / 10 / 0 → 89.6 / 10 / 0 | 22.95 / 19.65 fits → 23.27 / 19.03 fits | 10.96 → 0.71 |
+| 12 | 1m mod. stability | 7 → 8 (+ENGROH) | 89.7 / 10 / 0 → same | 22.78 / 21.04 above → 23.12 / 20.18 **above** (no swap, 7.4) | 10.94 → 0.66 |
+| 13 | 1m mod. preserve | 8 → 8 (same tickers) | 89.7 / 10 / 0 → same | 22.80 / 18.90 fits → 23.15 / 18.65 fits | 11.00 → 0.62 |
+| 14 | 500k mod. (new) | – → 8 | – → 89.5 / 10 / 0 | – → 22.79 / 19.71 fits | – → 0.88 |
+| 15 | 10m mod. (new) | – → 8 | – → 89.8 / 10 / 0 | – → 24.05 / 19.58 above | – → 0.78 |
+
+Picks after D48 (ticker, weight % of the amount):
+- **Runs 4 and 7, conservative.**
+  - Picks: EFERT, MARI, FATIMA, ATRL, SYS, UBL, each at 10 %.
+  - Target 8, but the conservative correlation limit (0.6) skipped 13 candidates. 6 x 10 % = 60 % is invested, and 20 % of the amount stays
+    unallocated.
+  - The plan's first note now says so: "Cash not invested: PKR 200,000.00 (20% of the amount) ... only 6 of the 8 stocks the amount allows
+    passed every rule ...".
+- **Runs 5, 8 and 15, moderate.**
+  - Picks: EFERT 13.9, MARI 13.7, FFC 13.5, MEBL 13.3, PSO 12.3, ENGROH 9.6, FATIMA 8.7, FCCL 4.8 (PKR 47,674 at 1m).
+  - Before: four picks at the 15 % cap, and FCCL dropped with weight 0.
+- **Runs 6 and 9, aggressive.**
+  - Picks: EFERT 10.8, MARI 10.4, FFC 10.1, MEBL 9.8, ENGROH 9.8, HUBC 9.7, OGDC 8.9, MCB 8.7, FATIMA 8.3, PSO 8.0.
+  - Before: 6 picks, from 2.9 to 24.9 %.
+- **Run 10, growth.** The same 8 stocks as run 5 (rank order differs).
+- **Run 11, income.** OGDC 14.0, EFERT 13.9, MEBL 13.7, FFC 13.6, SYS 12.6, ATRL 12.1, ENGROH 4.9, SNGP 4.8.
+- **Run 12, stability.**
+  - Picks: EFERT 14.2, FFC 13.9, MARI 13.8, MEBL 13.7, PSO 12.5, SYS 11.3, ENGROH 5.7, SNGP 4.6.
+  - SNGP is now PKR 46,250; it was PKR 12,653, under the minimum position.
+- **Run 13, preserve.** OGDC 14.2, EFERT 14.1, MCB 14.0, FFC 13.9, ATRL 12.1, SNGP 8.1, ENGROH 7.5, FATIMA 5.9.
+- **Run 14, 500k moderate.**
+  - Picks: EFERT 14.0, MARI 13.7, FFC 13.5, MEBL 13.4, ATRL 11.8, PSO 10.8, FATIMA 6.5, ENGROH 5.9.
+  - P1 dropped FCCL, MLCF and DGKC. The blend gave each less than PKR 25,000, so ATRL (rank 17) came in.
+
+### 7.2 Volatility against the band, per level (balanced)
+
+| Level (band vol / drawdown %) | PKR 100,000 | PKR 1,000,000 | PKR 5,000,000 |
+|---|---|---|---|
+| conservative (12-17.5 / 8-17.5) | 7.84 below | 15.85 fits | 15.87 fits |
+| moderate (17.5-23.5 / 17.5-27.5) | 10.72 below | 24.02 **above** (0.52 points over) | 24.04 **above** |
+| aggressive (23.5-29 / 27.5-37.5) | 18.12 below | 24.88 fits | 24.94 fits |
+
+- **Ordering.** Volatility is now ordered conservative < moderate < aggressive at every amount. Before D48, aggressive (21.97) was below moderate
+  (23.35).
+- **New problem.** Moderate is now above its band, by 0.52 points at 1m.
+- **P2 as first decided, on the same data.** The script also built the three 1m balanced plans with P2's first setting (minimum variance,
+  minimum variance, inverse volatility), in memory, with no new read:
+
+  | Level | Vol % | Drawdown % | Band | Picks |
+  |---|---|---|---|---|
+  | conservative | 15.85 | 14.01 | fits | 6 |
+  | moderate | 22.04 | 19.94 | fits | 6 |
+  | aggressive | 24.54 | 19.50 | fits | 10 |
+
+  - On real prices, P2 alone was also ordered, and all three plans fit.
+  - Its moderate plan has only 6 picks: P1 dropped 10 candidates in turn, 7 of them because minimum variance gave them no weight. The 6 sit at
+    the 15 % cap.
+  - So the blend was chosen on the synthetic fixture, and on this one real date P2 alone does better on the band. **This needs your choice**
+    (7.6). Nothing was tuned on it.
+- **Small amounts.** At PKR 100,000 every level is below its band. The amount allows 3 stocks at the cap, and 45 to 50 % of the amount stays in
+  cash at conservative and moderate. The note says so first (P3).
+
+### 7.3 Minimum position (P1)
+
+- No pick in any of the 15 plans is under PKR 25,000, or under the level's cap where the cap is smaller (the 100k plans).
+- The rule acted only in run 14, where it dropped 3 candidates.
+- Before D48, 7 runs held picks with zero weight. Those picks were dropped at lots, with the message "one lot does not fit".
+
+### 7.4 Band swap (P6)
+
+- **Run 12, stability at moderate, is still above its band.** Volatility is 23.12 % against the stability cap of 20.50 %.
+  - The conservative stability plan was tried. It has only 2 picks and 4.68 % volatility, which is **below** the moderate band. So it was not
+    used, and the plan keeps its "above" label.
+  - The trace says exactly this.
+- **Run 13, preserve, fits.** No swap was tried.
+- No plan in this run was swapped. The swap itself is tested only on synthetic prices.
+
+### 7.5 Time per plan (P5)
+
+- **Calls after the first:** 0.13 to 0.88 s (mean 0.60 s) with variants, against 10.2 to 11.1 s before. That meets the target ("well under
+  3 s per plan with variants").
+- **The first call at an as_of still took 10.38 s.** It computes the indicators of 100 stocks over histories of about 10 years, and the view
+  then keeps them.
+- **So the target is not met for the first plan of each as_of.** Options, not implemented:
+  - warm the view once per as_of when the trader starts or the data is refreshed;
+  - compute the indicators on the last few years only. This would change indicator values, so it needs a check.
+
+### 7.6 Bonus / split breaks of POL, AKBL, BAFL and NBP (P4, investigation only)
+
+- **Window.** These are the breaks `find_events` reports in the last 250 trading days (from 2025-12-05) to 2026-12-08, as the screen sees them.
+- **Matching.** Each break was matched against the ticker's `demo-v5` items (not prices) within 15 calendar days. Only the first 18 words of
+  each item were printed.
+- **Paraphrase only.** The items' wording is not copied here.
+
+| Ticker | Break date | Move as printed | Detector | Items within 15 days in `demo-v5` |
+|---|---|---|---|---|
+| POL | 2026-10-12 | -11.94 % | not adjusted (ratio 1.136, no clean ratio) | 9 items (detail below) |
+| AKBL | 2026-03-09 | -11.90 % | not adjusted (ratio 1.135, no clean ratio) | none: the date is before `demo-v5`'s window (from 2026-04-13) |
+| BAFL | 2026-04-20 | -48.39 % | adjusted, factor 2 (residual +3.22 %) | 8 items (detail below) |
+| NBP | 2026-03-17 | -16.82 % | adjusted, factor 1.25 (residual +3.98 %) | none: before the window |
+
+Items near POL's break:
+- AGM notice (2026-09-28) and annual report sent to shareholders (09-29);
+- directors' disclosures of interest (10-07, 10-08) and a board meeting and closed-period notice (10-09);
+- the AGM's resolutions (10-19);
+- first-quarter results (10-20).
+
+Items near BAFL's break:
+- a board meeting notice (04-14);
+- first-quarter results and a material-information disclosure (04-23);
+- a newspaper notice of an interim cash dividend and book closure (04-27);
+- a quarterly report (04-30) and a notice about financial statements (05-04).
+
+**Finding: the data do not show that these breaks are dividends, so no fix is proposed (D48 P4), and the screen is unchanged.**
+- **POL.** The fall is the size of a large cash dividend. It came a week before the AGM, with an AGM notice in the window, so a final dividend's
+  ex-date is possible. But no item within 15 days names a dividend or a book closure in its first words.
+- **BAFL.** A halving is not the size of a dividend. The detector read it as a factor-2 split. The interim-dividend notice is dated a week
+  after the break, and no nearby item names a bonus or split in its first words.
+- **AKBL and NBP.** These cannot be checked with `demo-v5`: both breaks are before its first date.
+- **What would settle it:** PSX's book-closure / payout announcements for January to October 2026, or the full text of the POL and BAFL items.
+  The items are in the database only on this machine (the local `demo-v5` folder holds only its manifest), and this task allowed one read.
+
+### 7.7 What was checked and what was not
+
+- **Checked:** the 15 plans above, read-only, one connection, on 2026-12-08 data; the P2 comparison in memory; the P4 break report. Both test
+  suites (synthetic prices only) before every commit.
+- **Not checked:**
+  - other as_of dates;
+  - any debate views (all plans are preliminary);
+  - the band swap on real prices (no real plan triggered it);
+  - whether the blend or P2 alone is better on dates other than 2026-12-08;
+  - the cause of the four breaks;
+  - the first-call time on the lab machine.
+- **Open choice for the team:** keep the blend (ordered on 56 of 60 synthetic cases; moderate 0.52 points above its band on 2026-12-08), or go
+  back to P2 alone (ordered on 44 of 60 synthetic cases; all three levels fit on 2026-12-08). Both are settings:
+  - `ADVISOR_STARTER_WEIGHTS`;
+  - `ADVISOR_STARTER_MV_SHARE`.

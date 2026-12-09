@@ -557,3 +557,46 @@ snapshot manifests were written under the old single entry and were not rebuilt 
   the script imports it).
 - **Not checked:** synthetic prices only (47 tests); no run on `demo-v5` or the database; nothing about how many candidates survive the screens on
   real data, especially at conservative (100-million-PKR liquidity minimum).
+
+## D48. Starter portfolio after the real-price check (B3a2 follow-up, 2026-12-09; decided by Shahzeb, values team to confirm)
+Shahzeb decided this on the proposals in `docs/advisor/advisor-starter-real.md` section 5. The results after the change are in section 7 of the same
+file.
+- **P1, minimum position after weighting.**
+  - After the weights are set, a pick whose budget is under `ADVISOR_STARTER_MIN_POSITION_PKR` is dropped. If the level's cap of the amount is
+    smaller than that, the cap is the floor, so a pick at its cap is never dropped.
+  - The plan names the cause (for example "minimum variance gave it no weight"), takes the next candidate and recomputes the weights (trace
+    rule `R4_MIN_POSITION`).
+- **P2, weighting by level.** The decision: aggressive uses inverse volatility, and conservative and moderate keep minimum variance. A test on a
+  realistic synthetic fixture checks that planned volatility is ordered conservative <= moderate <= aggressive; if it could not pass, the
+  weighting falls back to a blend of minimum variance and capped score-tilted near-equal weights, at 100 / 50 / 0 % minimum variance by level.
+  - P2 passed that test until P3 gave conservative 8 stocks. With 8 x the 10 % cap, the conservative plan is equal weights and came out riskier
+    than moderate.
+  - In a sweep (5 seeds x 4 amounts x 3 goals), P2 alone ordered 44 of 60 cases and the blend 56 of 60. The blend's 4 misses are gaps of at most
+    0.03 points.
+  - **So the blend is the default:** `ADVISOR_STARTER_WEIGHTS` = blend at every level, `ADVISOR_STARTER_MV_SHARE` = 1.0 / 0.5 / 0.0.
+  - "Score-tilted" means weights in proportion to each pick's goal fit score, capped. A fit score is not a return forecast.
+  - The setting can restore P2 alone (`min_variance` / `inverse_vol` per level).
+  - The test's grid (seeds 7, 23, 99 x 4 amounts, balanced) was fixed before the blend was tried. Its one miss (seed 23, PKR 5m: moderate 15.10
+    vs aggressive 15.08) is a strict xfail with that reason.
+- **P3, conservative stock count and uninvested cash.**
+  - `ADVISOR_STARTER_MAX_STOCKS` = {conservative: 8} overrides `risk.py`'s 5 for the starter only. `risk.py` and the 10 % cap are unchanged.
+  - When the caps and the minimum position leave cash uninvested beyond the reserve, the plan's first note gives the amount, its share of the
+    amount and the reason. The same is in `cash.unallocated_pct` and `cash.unallocated_note`.
+- **P4, investigation only.** The breaks of POL, AKBL, BAFL and NBP were printed and matched against the `demo-v5` items. The items do not show
+  that the breaks are dividends (AKBL and NBP are before the snapshot's window), so no fix is proposed and the screen is unchanged.
+- **P5.** `AdvisorData` keeps one `AsOfView` per as_of, so indicators and breaks are computed once per ticker.
+- **P6, band swap.** For the goals stability and preserve, a plan above its band is replaced by the plan one level safer, if that plan **fits
+  the requested level's band**.
+  - The swap is shown in `band_swap`, in the first note and in the trace (`R7_BAND_SWAP`), and the variants move with the plan shown.
+  - Otherwise the plan keeps its "above" label, and the trace says what was tried.
+  - Interpretation chosen here: "fits" is judged against the requested band, not the safer level's own band.
+- **P7.** Kept as is.
+- **Measured once, read-only, on 2026-12-08 (`advisor-starter-real.md` section 7):**
+  - Volatility is ordered by level at every amount: 15.85 / 24.02 / 24.88 % at PKR 1m. Moderate is now 0.52 points **above** its band.
+  - P2 alone on the same data was also ordered, at 15.85 / 22.04 / 24.54 %, with all three plans fitting; its moderate plan had only 6 picks.
+    **Open:** blend or P2 alone.
+  - No pick is under the minimum position.
+  - The stability plan is still above its band. The conservative plan has 2 picks and is below the band, so no swap was made.
+  - Time per plan with variants: 0.13 to 0.88 s after the first call; **10.38 s for the first call at an as_of** (indicators). The 3 s target
+    is not met for that first call.
+- **Not checked:** other dates, debate views, the band swap on real prices, the cause of the breaks.

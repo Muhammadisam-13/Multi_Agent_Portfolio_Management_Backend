@@ -195,6 +195,24 @@ database. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,26
 - Proposals only. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,272 passed, 7 skipped. Results:
   `trader/docs/advisor/advisor-starter-real.md`.
 
+**Advisor D48 (2026-12-09, branch `feature/advisor`): Shahzeb's decisions on the starter, then a second read-only run.** D48 in
+`trader/docs/decisions.md`.
+- **Code.**
+  - A pick under the PKR 25,000 minimum position after weighting is dropped, with the cause named, and replaced.
+  - Weights by level. The decided option (inverse volatility at aggressive) failed its ordering test on synthetic prices once conservative held 8
+    stocks, so the decided fallback, a blend with 100 / 50 / 0 % minimum variance, is the default.
+  - Conservative holds up to 8 stocks in the starter, and uninvested cash is shown first with its reason.
+  - Indicators are computed once per as_of.
+  - For stability and preserve, a plan above its band is replaced by the safer plan when that plan fits the requested band.
+- **One read-only run** on `evidence.prices` to 2026-12-08 and `demo-v5` (one connection, 15 requests):
+  - Volatility is now ordered by level, but moderate is 0.52 points above its band.
+  - Built in memory on the same data, the decided option alone has all three levels fitting, so the choice is open.
+  - No pick is under the minimum position. Stability is still above its band (the safer plan does not fit).
+  - 0.13-0.88 s per plan, but 10.4 s for the first plan of an as_of.
+  - The four bonus / split breaks were not shown to be dividends, so the screen is unchanged.
+- **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,308 passed, 7 skipped, 1 xfailed.
+- **Results:** `trader/docs/advisor/advisor-starter-real.md` section 7.
+
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
 
