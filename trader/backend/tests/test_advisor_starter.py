@@ -230,7 +230,8 @@ def test_group_cap_allows_at_most_two_per_proxy_group(s):
 
 # --- rule 3: number of stocks --------------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("amount, level, want", [(30_000, "moderate", 1), (60_000, "moderate", 2), (80_000, "aggressive", 3),
-                                                 (1_000_000, "moderate", 8), (1_000_000, "conservative", 5)])
+                                                 (1_000_000, "moderate", 8), (1_000_000, "conservative", 8),
+                                                 (150_000, "conservative", 4)])   # conservative: 8 for the starter since D48 (risk.py: 5)
 def test_number_of_stocks_scales_with_the_amount(data, amount, level, want):
     p = build_starter(req(amount_pkr=amount, risk_level=level), data, variants=False)
     assert p.n_positions_target == want and len(p.picks) == want
@@ -263,19 +264,27 @@ def test_lots_fees_and_cash_add_up_exactly_to_the_amount(data, s, amount, level)
     assert paisa(p.total_fees_pkr) == sum(paisa(x.fees.total_pkr) for x in p.picks)
 
 
-def test_weights_are_minimum_variance_with_inverse_volatility_fallback(data, s):
-    p = build_starter(req(), data, variants=False)
+MV_ONLY = {"advisor_starter_weights": {"conservative": "min_variance", "moderate": "min_variance", "aggressive": "min_variance"}}
+
+
+def test_weights_are_minimum_variance_with_inverse_volatility_fallback():
+    # D48 made the blend the default (moderate: 50 % minimum variance); this checks the minimum-variance method itself and its fallback
+    p = build_starter(req(), make_data(Settings(_env_file=None, **MV_ONLY)), variants=False)
     assert p.weights_method.startswith("minimum variance")
-    s2 = Settings(_env_file=None, advisor_starter_max_cov_condition=1.0001)
+    s2 = Settings(_env_file=None, advisor_starter_max_cov_condition=1.0001, **MV_ONLY)
     q = build_starter(req(), make_data(s2), variants=False)
     assert q.weights_method.startswith("inverse volatility (fallback: the covariance is unstable")
+    b = build_starter(req(), make_data(Settings(_env_file=None, advisor_starter_max_cov_condition=1.0001)), variants=False)
+    assert "50% inverse volatility (fallback: the covariance is unstable" in b.weights_method      # the blend keeps the fallback
     assert sum(x.target_weight for x in q.picks) == pytest.approx(1 - LEVELS["moderate"].cash_reserve, abs=1e-5)
 
 
 def test_too_few_stocks_for_the_cap_put_every_pick_at_the_cap(data):
-    p = build_starter(req(amount_pkr=1_000_000, risk_level="conservative"), data, variants=False)   # 5 x 10 % < 80 %
-    assert all(x.target_weight == pytest.approx(0.10) for x in p.picks)
-    assert p.cash.unallocated_by_caps_pkr == pytest.approx(300_000, abs=0.05)
+    p = build_starter(req(amount_pkr=120_000, risk_level="conservative"), data, variants=False)     # 3 stocks (amount) x 10 % < 80 %
+    assert len(p.picks) == 3 and all(x.target_weight == pytest.approx(0.10) for x in p.picks)
+    assert p.cash.unallocated_by_caps_pkr == pytest.approx(60_000, abs=0.05)
+    full = build_starter(req(amount_pkr=1_000_000, risk_level="conservative"), data, variants=False)  # D48: 8 x 10 % = the 80 % investable
+    assert len(full.picks) == 8 and full.cash.unallocated_by_caps_pkr == 0 and full.cash.unallocated_note is None
 
 
 def test_lot_size_rounds_positions_and_an_unaffordable_lot_is_skipped(s):

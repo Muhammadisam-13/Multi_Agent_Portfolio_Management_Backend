@@ -219,6 +219,8 @@ class CashBreakdown(BaseModel):
     total_pkr: float
     reserve_pkr: float            # the level's cash reserve
     unallocated_by_caps_pkr: float    # what the weight caps could not place
+    unallocated_pct: float = 0.0      # the same as a share of the amount (D48 P3)
+    unallocated_note: str | None = None   # why, in words; also the plan's first note (shown prominently, D48 P3)
     lot_rounding_pkr: float       # left by rounding down to lots and by dropped picks
 
 

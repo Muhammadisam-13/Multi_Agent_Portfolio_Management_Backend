@@ -249,10 +249,15 @@ class Settings(BaseSettings):
     advisor_starter_not_debated_shown: int = Field(10, ge=0)               # how many "scored by code, not debated" stocks are listed
     # Trading days simulated per horizon; at most the history used (HISTORY_LOOKBACK_DAYS), so 1-3 years and 3+ years simulate one year and say so.
     advisor_starter_horizon_days: dict[str, int] = Field(default_factory=lambda: {"under_1y": 125, "1_3y": 250, "3y_plus": 250})
-    # Weighting method per risk level (D48 P2): minimum variance concentrates in the calmest picks, which made aggressive plans calmer than moderate
-    # ones on real prices, so aggressive uses inverse volatility. Each method is capped at the level's max_weight.
-    advisor_starter_weights: dict[str, str] = Field(default_factory=lambda: {"conservative": "min_variance", "moderate": "min_variance",
-                                                                             "aggressive": "inverse_vol"})
+    # Weighting method per risk level (D48): blend, min_variance or inverse_vol, each capped at the level's max_weight. P2 first set aggressive to
+    # inverse_vol; with P3's 8 conservative stocks (all at the 10 % cap) the planned volatility was no longer ordered by level on the realistic test
+    # fixture, so D48's fallback applies: every level blends minimum variance with fit-score-tilted near-equal weights, ADVISOR_STARTER_MV_SHARE
+    # of minimum variance (100 / 50 / 0 %).
+    advisor_starter_weights: dict[str, str] = Field(default_factory=lambda: {"conservative": "blend", "moderate": "blend", "aggressive": "blend"})
+    advisor_starter_mv_share: dict[str, float] = Field(default_factory=lambda: {"conservative": 1.0, "moderate": 0.5, "aggressive": 0.0})
+    # Starter-only override of app/portfolio/risk.py's max_stocks per level (D48 P3): conservative 8, so 8 x its 10 % cap can fill the 80 %
+    # investable part; levels not listed keep risk.py's value. The per-stock caps are unchanged.
+    advisor_starter_max_stocks: dict[str, int] = Field(default_factory=lambda: {"conservative": 8})
 
     @field_validator("advisor_goal_weights")
     @classmethod
@@ -281,6 +286,20 @@ class Settings(BaseSettings):
         from app.advisor.starter import validate_weight_methods
 
         return validate_weight_methods(v)
+
+    @field_validator("advisor_starter_mv_share")
+    @classmethod
+    def _starter_mv_share_ok(cls, v):
+        from app.advisor.starter import validate_mv_share
+
+        return validate_mv_share(v)
+
+    @field_validator("advisor_starter_max_stocks")
+    @classmethod
+    def _starter_max_stocks_ok(cls, v):
+        from app.advisor.starter import validate_max_stocks
+
+        return validate_max_stocks(v)
 
     @field_validator("advisor_risk_bands")
     @classmethod

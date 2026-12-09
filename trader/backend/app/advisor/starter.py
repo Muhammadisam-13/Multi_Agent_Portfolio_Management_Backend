@@ -12,7 +12,8 @@ Rules, in order (each one is a rule id in the plan's trace; the ids are listed i
 2. Rank by the goal's fit score (beginners: ties at 0.1 broken by lower volatility, then higher liquidity). Walk down greedily: take a stock only if
    its daily-return correlation with every pick already taken is known and at most the level's max_correlation (last HISTORY_LOOKBACK_DAYS
    trading days to as_of), at most ADVISOR_STARTER_MAX_PER_GROUP picks per sector-proxy group, and one lot fits under the weight cap.
-3. Number of stocks = min(level's max_stocks, floor(investable / ADVISOR_STARTER_MIN_POSITION_PKR)), at least 1.
+3. Number of stocks = min(level's max_stocks (ADVISOR_STARTER_MAX_STOCKS overrides risk.py for the starter, D48), floor(investable /
+   ADVISOR_STARTER_MIN_POSITION_PKR)), at least 1.
 4. Cash reserve and weight cap from app/portfolio/risk.py; minimum-variance weights (inverse volatility when the covariance is unstable); lots
    rounded down with fees; cash left shown and split into reserve, what the caps could not place, and lot rounding.
 5. Beginners: tranche suggestion; a monthly top-up as extra tranches.
@@ -64,17 +65,39 @@ def validate_horizon_days(v: Mapping[str, int]) -> dict[str, int]:
     return out
 
 
-WEIGHT_METHODS = {"min_variance": "minimum variance", "inverse_vol": "inverse volatility"}
+WEIGHT_METHODS = {"blend": "blend of minimum variance and score-tilted weights", "min_variance": "minimum variance",
+                  "inverse_vol": "inverse volatility"}
 
 
 def validate_weight_methods(v: Mapping[str, str]) -> dict[str, str]:
-    """ADVISOR_STARTER_WEIGHTS (D48 P2): exactly the three risk levels, each min_variance or inverse_vol."""
+    """ADVISOR_STARTER_WEIGHTS (D48): exactly the three risk levels, each blend, min_variance or inverse_vol."""
     if set(v) != set(LEVEL_ORDER):
         raise ValueError(f"ADVISOR_STARTER_WEIGHTS needs exactly {', '.join(LEVEL_ORDER)}; got {', '.join(sorted(v))}")
     bad = {k: x for k, x in v.items() if x not in WEIGHT_METHODS}
     if bad:
         raise ValueError(f"ADVISOR_STARTER_WEIGHTS: unknown method(s) {bad}; use {' or '.join(WEIGHT_METHODS)}")
     return dict(v)
+
+
+def validate_mv_share(v: Mapping[str, float]) -> dict[str, float]:
+    """ADVISOR_STARTER_MV_SHARE (D48): exactly the three risk levels, each a share of minimum variance from 0 to 1."""
+    if set(v) != set(LEVEL_ORDER):
+        raise ValueError(f"ADVISOR_STARTER_MV_SHARE needs exactly {', '.join(LEVEL_ORDER)}; got {', '.join(sorted(v))}")
+    for k, x in v.items():
+        if not 0 <= float(x) <= 1:
+            raise ValueError(f"ADVISOR_STARTER_MV_SHARE[{k}] must be from 0 to 1, got {x!r}")
+    return {k: float(x) for k, x in v.items()}
+
+
+def validate_max_stocks(v: Mapping[str, int]) -> dict[str, int]:
+    """ADVISOR_STARTER_MAX_STOCKS (D48 P3): a subset of the risk levels, each a whole number of stocks from 1 to 30."""
+    unknown = set(v) - set(LEVEL_ORDER)
+    if unknown:
+        raise ValueError(f"ADVISOR_STARTER_MAX_STOCKS: unknown level(s) {', '.join(sorted(unknown))}; use {', '.join(LEVEL_ORDER)}")
+    for k, x in v.items():
+        if int(x) != x or not 1 <= int(x) <= 30:
+            raise ValueError(f"ADVISOR_STARTER_MAX_STOCKS[{k}] must be a whole number from 1 to 30, got {x!r}")
+    return {k: int(x) for k, x in v.items()}
 
 
 def _paisa(x: float) -> int:
@@ -131,6 +154,10 @@ class _Planner:
                  view: AsOfView):
         self.req, self.level, self.data, self.views, self.s, self.book, self.view = req, level, data, views, s, book, view
         self.risk: RiskParams = limits_for_level(level, req.goal)
+        # the starter's own stock count (D48 P3): ADVISOR_STARTER_MAX_STOCKS overrides risk.py's max_stocks for this level when set
+        self.max_stocks = s.advisor_starter_max_stocks.get(level, self.risk.max_stocks)
+        self.max_stocks_note = (f" (ADVISOR_STARTER_MAX_STOCKS; app/portfolio/risk.py has {self.risk.max_stocks})"
+                                if self.max_stocks != self.risk.max_stocks else "")
         self.L = s.history_lookback_days
         self.amount = float(req.amount_pkr)
         self.trace: list[TraceEntry] = []
@@ -244,11 +271,11 @@ class _Planner:
     def n_positions(self) -> tuple[int, int]:
         investable = self.amount * (1 - self.risk.cash_reserve)
         by_amount = int(math.floor(investable / self.s.advisor_starter_min_position_pkr + 1e-9))
-        n = max(1, min(self.risk.max_stocks, by_amount))
+        n = max(1, min(self.max_stocks, by_amount))
         self.t("R3_POSITIONS", f"investable PKR {investable:,.0f} (after the {self.risk.cash_reserve:.0%} cash reserve) / minimum sensible position "
-                               f"PKR {self.s.advisor_starter_min_position_pkr:,.0f} = {by_amount}; the {self.level} level allows {self.risk.max_stocks}; "
+                               f"PKR {self.s.advisor_starter_min_position_pkr:,.0f} = {by_amount}; the {self.level} level allows {self.max_stocks}{self.max_stocks_note}; "
                                f"target {n} stock(s).")
-        if by_amount < self.risk.max_stocks:
+        if by_amount < self.max_stocks:
             self.t("R3_SMALL_AMOUNT", f"the amount, not the level, limits the number of stocks to {n}.")
             if n <= 2:
                 self.notes.append(f"This is a small amount: only {n} stock(s) make sense with PKR {self.amount:,.0f}, because positions under about "
@@ -337,7 +364,7 @@ class _Planner:
         return taken, skips, swaps
 
     # --- rule 4 --------------------------------------------------------------------------------------------------------------------------
-    def weights(self, taken: list[str]) -> tuple[dict[str, float], str, str]:
+    def weights(self, taken: list[str], scores: Mapping[str, float] | None = None) -> tuple[dict[str, float], str, str]:
         """Target weights as shares of the amount (sum <= 1 - cash reserve, each <= max_weight), the method in words and its short name
         (`kind`, used to name the cause when a pick gets too little money). Writes no trace (`trace_weights` does, once)."""
         k, risk = len(taken), self.risk
@@ -351,7 +378,7 @@ class _Planner:
                       f"{sleeve:.0%} that could be invested")
             return w, method, "the weight cap"
         r = self.view.daily_returns(taken, self.L)
-        x, method, kind = self._sleeve(r, taken, cap)
+        x, method, kind = self._sleeve(r, taken, cap, scores or {})
         return {t: float(x[i]) * sleeve for i, t in enumerate(taken)}, method, kind
 
     def trace_weights(self, w: dict[str, float], method: str, taken: list[str]) -> None:
@@ -393,7 +420,7 @@ class _Planner:
         exclude: frozenset[str] = frozenset()
         for _ in range(len(cands) + 1):
             taken, skips, swaps = self.walk(cands, n, exclude)
-            w, method, kind = self.weights([c.ticker for c in taken])
+            w, method, kind = self.weights([c.ticker for c in taken], {c.ticker: c.overall for c in taken})
             small = self.too_small(taken, w, kind)
             if not small:
                 break
@@ -408,19 +435,50 @@ class _Planner:
                [x.ticker for x in dropped])
         return taken, skips + dropped, swaps, w, method, dropped
 
-    def _sleeve(self, r: pd.DataFrame, taken: list[str], cap: float) -> tuple[np.ndarray, str, str]:
-        """Weights inside the invested part. The level's method comes from ADVISOR_STARTER_WEIGHTS (D48 P2): minimum variance (inverse volatility
-        when the covariance is unstable or too short), or inverse volatility; equal weights when even that has too few returns."""
+    def _sleeve(self, r: pd.DataFrame, taken: list[str], cap: float, scores: Mapping[str, float]) -> tuple[np.ndarray, str, str]:
+        """Weights inside the invested part, by the level's method in ADVISOR_STARTER_WEIGHTS (D48):
+        - blend (the default at every level): ADVISOR_STARTER_MV_SHARE of minimum variance + the rest in fit-score-tilted near-equal weights
+          (100 / 50 / 0 % minimum variance at conservative / moderate / aggressive). Both parts are capped, so the blend is too;
+        - min_variance: minimum variance alone (inverse volatility when the covariance is unstable or too short; equal weights when even that has
+          too few returns);
+        - inverse_vol: inverse volatility alone."""
+        method = self.s.advisor_starter_weights[self.level]
+        if method == "blend":
+            return self._blend(r, taken, cap, scores)
+        if method == "min_variance":
+            return self._min_variance(r, taken, cap)
+        cols = sorted(taken)                                  # inverse_vol
+        if len(r) >= 2 and all(t in r for t in cols):
+            w = project_capped_simplex(inverse_vol(r[cols].to_numpy(dtype=float)), cap)
+            return (self._reorder(w, cols, taken), f"inverse volatility (the {self.level} level's method, D48) on {len(r)} joint daily returns "
+                                                   f"({r.index[0]} to {r.index[-1]}), capped at {cap:.2%} of the invested part",
+                    "inverse volatility")
+        w = project_capped_simplex(np.full(len(cols), 1 / len(cols)), cap)
+        return (self._reorder(w, cols, taken), f"equal weights (fallback: only {len(r)} joint daily returns, too few for inverse volatility)",
+                "equal weights")
+
+    def _tilted(self, taken: list[str], cap: float, scores: Mapping[str, float]) -> np.ndarray:
+        """Near-equal weights tilted by the fit score (in proportion to each pick's goal-weighted fit score, 0 to 100), capped (D48). The fit
+        scores of the picks are close to each other, so the weights stay near equal; a fit score is not a return forecast."""
+        x = np.array([max(float(scores.get(t, 0.0)), 1e-6) for t in taken])
+        return project_capped_simplex(x / x.sum(), cap)
+
+    def _blend(self, r: pd.DataFrame, taken: list[str], cap: float, scores: Mapping[str, float]) -> tuple[np.ndarray, str, str]:
+        share = float(self.s.advisor_starter_mv_share[self.level])
+        tilt_text = f"fit-score-tilted near-equal weights (in proportion to each pick's fit score) capped at {cap:.2%} of the invested part"
+        if share <= 0:
+            return (self._tilted(taken, cap, scores), f"{tilt_text} (the {self.level} level: 0 % minimum variance, D48)",
+                    "the score-tilted weighting")
+        mv, mv_text, mv_kind = self._min_variance(r, taken, cap)
+        if share >= 1:
+            return mv, f"{mv_text} (the {self.level} level: 100 % minimum variance, D48)", mv_kind
+        w = share * mv + (1 - share) * self._tilted(taken, cap, scores)
+        return (w, f"blend (D48): {share:.0%} {mv_text} + {1 - share:.0%} {tilt_text}",
+                f"the {share:.0%} / {1 - share:.0%} blend of {mv_kind} and score-tilted weights")
+
+    def _min_variance(self, r: pd.DataFrame, taken: list[str], cap: float) -> tuple[np.ndarray, str, str]:
+        """Minimum variance (inverse volatility when the covariance is unstable or too short; equal weights when even that has too few returns)."""
         cols = sorted(taken)
-        if self.s.advisor_starter_weights[self.level] == "inverse_vol":
-            if len(r) >= 2 and all(t in r for t in cols):
-                w = project_capped_simplex(inverse_vol(r[cols].to_numpy(dtype=float)), cap)
-                return (self._reorder(w, cols, taken), f"inverse volatility (the {self.level} level's method, D48) on {len(r)} joint daily returns "
-                                                       f"({r.index[0]} to {r.index[-1]}), capped at {cap:.2%} of the invested part",
-                        "inverse volatility")
-            w = project_capped_simplex(np.full(len(cols), 1 / len(cols)), cap)
-            return (self._reorder(w, cols, taken), f"equal weights (fallback: only {len(r)} joint daily returns, too few for inverse volatility)",
-                    "equal weights")
         if len(r) >= self.s.advisor_starter_min_joint_days and all(t in r for t in cols):
             m = r[cols].to_numpy(dtype=float)
             cov = np.cov(m, rowvar=False, ddof=1)
@@ -582,11 +640,29 @@ class _Planner:
                         source=f"computed from {self.data.market.name}", note=note)
 
     # --- the plan ------------------------------------------------------------------------------------------------------------------------
+    def unallocated_note(self, unalloc_p: int, k: int, n: int, by_amount: int, n_cands: int) -> str | None:
+        """D48 P3: when the weight caps leave money uninvested beyond the reserve, say how much, why, and that the caps are not raised to place it."""
+        if unalloc_p <= 0 or k == 0:                          # an empty plan has its own note
+            return None
+        risk = self.risk
+        if k < n:
+            cause = (f"only {k} of the {n} stocks the amount allows passed every rule on {self.d} ({n_cands} debatable candidates after the "
+                     f"screens)")
+        elif by_amount < self.max_stocks:
+            cause = (f"the amount allows only {n} stock(s) of at least PKR {self.s.advisor_starter_min_position_pkr:,.0f} (the minimum sensible "
+                     f"position) after the reserve")
+        else:
+            cause = f"the {self.level} level holds at most {self.max_stocks} stocks"
+        return (f"Cash not invested: PKR {_pkr(unalloc_p):,.2f} ({_pkr(unalloc_p) / self.amount:.0%} of the amount) stays in cash on top of the "
+                f"{risk.cash_reserve:.0%} reserve. Each stock is capped at {risk.max_weight:.0%} of the amount (the {self.level} level's limit) "
+                f"and {cause}, so {k} x {risk.max_weight:.0%} = {k * risk.max_weight:.0%} is the most that can be invested. The caps are not "
+                f"raised to place it (D47, D48).")
+
     def build(self) -> StarterPlan:
         req, s = self.req, self.s
         ranking = rank(self.book, self.level, req.goal, s)
         cands, exclusions, shown, n_not_deb = self.candidates(ranking)
-        n, _ = self.n_positions()
+        n, by_amount = self.n_positions()
         taken, skips, swaps, w, method, _ = self.choose(cands, n)
         pos, _ = self.lots(taken, w)
 
@@ -599,6 +675,9 @@ class _Planner:
         gap = 1 - self.risk.cash_reserve - sum(w.values())
         unalloc_p = max(0, min(_paisa(gap * self.amount) if gap > 1e-9 else 0, amount_p - reserve_p - sum(self.budget_p(x) for x in w.values())))
         rounding_p = cash_p - reserve_p - unalloc_p
+        unalloc_note = self.unallocated_note(unalloc_p, len(taken), n, by_amount, len(cands))
+        if unalloc_note:
+            self.notes.insert(0, unalloc_note)                  # shown first (D48 P3)
         risk_stats, r = self.risk_stats(pos)
         outcomes = self.outcomes(pos, r, fees_p)
         tranches = self.tranches(pos)
@@ -658,6 +737,7 @@ class _Planner:
                            min_position_pkr=s.advisor_starter_min_position_pkr, invested_pkr=_pkr(value_p), total_fees_pkr=_pkr(fees_p),
                            cash_left_pkr=_pkr(cash_p),
                            cash=CashBreakdown(total_pkr=_pkr(cash_p), reserve_pkr=_pkr(reserve_p), unallocated_by_caps_pkr=_pkr(unalloc_p),
+                                              unallocated_pct=_r(_pkr(unalloc_p) / self.amount, 6), unallocated_note=unalloc_note,
                                               lot_rounding_pkr=_pkr(rounding_p)),
                            weights_method=method, risk=risk_stats, outcomes=outcomes, tranches=tranches, swaps=swaps, skips=skips,
                            exclusions=exclusions, scored_not_debated=shown, scored_not_debated_total=n_not_deb, not_scored=not_scored,
