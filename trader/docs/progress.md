@@ -2,6 +2,34 @@
 
 ## Handoff
 
+- **Advisor B2c: percentile stock filters and market-residual sector proxy (2026-12-09, `feature/advisor`), code plus one read-only run.**
+  Decision D46 (Shahzeb's choices; values team to confirm). Results: **`docs/advisor/advisor-calibration.md` section 9**.
+  - Done (code, commit `de743ed`): `goal_filter` keeps the lowest third / half / two thirds of the scoring universe by `vol_250` (Stability) or
+    `max_drawdown_1y` (Preserve) at conservative / moderate / aggressive (`ADVISOR_FILTER_KEEP_SHARE`; percentile within the scored stocks, the
+    scorecard's formula; `ScoreBook.filter_universe` built once per as_of; the filter needs it and no longer reads the bands). Sector proxy on
+    1-year returns minus the universe's equal-weight return each day, same average linkage at 0.5, cap `ADVISOR_CLUSTER_MAX_SHARE` 0.2 with
+    the threshold raised in `ADVISOR_CLUSTER_CAP_STEP` 0.01 steps until no group is larger (threshold used recorded in `SectorProxy.used_corr`
+    and the scorecard item). Calibration script extended (cut-offs, fallback check, residual correlations, B2's method for comparison, sensitivity).
+  - Ran once: `scripts/advisor_calibration.py --database --no-ic`, ONE read-only query on `evidence.prices`, counts and statistics only, JSON
+    outside the repo, no IC.
+  - Key numbers: 34 / 50 / 67 of 100 pass Stability and Preserve at each level, at 2026-12-08, 2026-10-12 and 2026-06-30. Of the 25
+    debatable, Stability passes 10 / 16 / 19 and Preserve 10 / 17 / 22 at 2026-12-08, and at least 9 per cell on all dates, so no fallback
+    was needed. Proxy at 0.5: 89 / 90 / 94 groups; the largest 5 / 5 / 3 stocks; cap (20) never reached; only 16 / 15 / 11 stocks grouped
+    (cement makers, OGDC-PPL, ATRL-CNERGY, the Nishat companies, and a group of the calmest stocks); banks not grouped. ARI between dates
+    0.60 (2 months) and 0.43 (5 months).
+  - Tests: `test_advisor_filters.py` (13), 6 more in `test_advisor_sector_proxy.py`, updated filter tests. `python -m pytest` in
+    `trader/backend`: **1,222 passed, 7 skipped**; root: **550 passed, 2 skipped** (both run before each commit).
+  - Not done / open: proposals only for the proxy. A lower residual threshold (0.3 groups 44 to 45 stocks), removing the market by beta
+    regression (the calmest-stocks group is probably a leftover market component), or sector tags. The banks have no group, so B3's "one or
+    two per group" binds on few stocks; B3 can add `risk.py`'s pairwise `max_correlation`.
+  - Files touched: `backend/app/advisor/{goals.py, sector_proxy.py, scorecard.py}`, `backend/app/core/config.py`, `backend/.env.example`,
+    `backend/scripts/advisor_calibration.py`, `backend/tests/{test_advisor_filters.py (new), test_advisor_sector_proxy.py,
+    test_advisor_goals_bands.py, test_advisor_scorecard.py, test_advisor_calibration.py, test_config.py}`, `docs/advisor/{advisor-calibration.md,
+    advisor-scorecard.md}`, `docs/decisions.md` (D46), this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt B3 (starter portfolio, `advisor-build-plan.md`), built on `AdvisorData.scorebook`, `rank` (which now applies the
+    percentile filters), `band_label` and the proxy groups. Optionally the team first picks a proxy option from section 9.2 (a settings change
+    for the threshold).
+
 - **Advisor B2b: calibration on real prices (2026-12-09, `feature/advisor`), one read-only run.** Numbers and proposal:
   **`docs/advisor/advisor-calibration.md`**; decision D45.
   - Done: `backend/scripts/advisor_calibration.py` (scorecards, filter counts, 4 reference portfolios with last-year and rolling 250-day risk,
@@ -21,9 +49,8 @@
   - Files touched: `backend/scripts/advisor_calibration.py`, `backend/tests/{test_advisor_calibration.py, test_advisor_goals_bands.py}`,
     `backend/app/core/config.py`, `backend/.env.example`, `docs/advisor/{advisor-calibration.md, advisor-scorecard.md}`, `docs/decisions.md` (D45),
     this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
-  - **Exact next step:** the team decides (a) the percentile filter rule and (b) the proxy method (market-residual clustering, a higher
-    `ADVISOR_CLUSTER_MIN_CORR`, or sector tags); then prompt B3, which until then should not rely on the Stability / Preserve filters or on
-    "one or two per correlation group".
+  - **Exact next step:** (done as B2c, see the entry above) the team decides (a) the percentile filter rule and (b) the proxy method
+    (market-residual clustering, a higher `ADVISOR_CLUSTER_MIN_CORR`, or sector tags); then prompt B3.
 
 - **Advisor B2: scorecard, goals, risk bands (2026-12-09, `feature/advisor`), code only, done with synthetic fixtures.** Method, windows, values
   and limits: **`docs/advisor/advisor-scorecard.md`**; decision D44.

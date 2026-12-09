@@ -164,6 +164,14 @@ not rely on it yet. Last-year risk of a minimum-variance portfolio of the 25 deb
 recalibrated to the reference portfolios' rolling risk range (settings only, D45 in `trader/docs/decisions.md`). The sector proxy put 62 of 100 stocks in
 one group; it is not changed. Monthly IC 0.06 to 0.07 over 109 months, with survivorship; nothing was tuned on it. Tests (fakes only): Mizan 550 passed,
 2 skipped; `trader/backend` 1,203 passed, 7 skipped. Details: `trader/docs/advisor/advisor-calibration.md`.
+**Advisor B2c (2026-12-09, branch `feature/advisor`), code plus one read-only run on `evidence.prices` (D46 in `trader/docs/decisions.md`).**
+Stability and Preserve now keep the lowest third / half / two thirds of the scoring universe by 250-day volatility or 1-year drawdown, instead of
+comparing a stock with a portfolio band. The sector proxy now clusters returns with the universe's equal-weight daily return removed, with a cap
+of 20 % of the stocks per group (threshold raised if needed, recorded). On real prices at three dates, 34 / 50 / 67 of 100 stocks pass each filter.
+Of the 25 debatable, at least 9 pass every goal and level, so no fallback was needed. The proxy's largest group fell from 62 to 3 to 5 stocks, the
+cap was never reached, and only 11 to 16 stocks are grouped at the 0.5 threshold (banks not grouped). Proposals for that are in the doc, not
+implemented. No IC computed; nothing tuned on returns. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,222 passed, 7 skipped.
+Details: `trader/docs/advisor/advisor-calibration.md` section 9.
 
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
