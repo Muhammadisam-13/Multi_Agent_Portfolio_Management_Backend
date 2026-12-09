@@ -286,6 +286,20 @@ class Settings(BaseSettings):
     advisor_stock_move_share: float = Field(0.10, ge=0.10, le=0.20)
     advisor_stock_composite_min: float = Field(0.4, ge=0, le=1)
     advisor_stock_debatable_first: bool = True
+    # Advisor B5 (D52): Q3 portfolio advisor, POST /advise/portfolio. Trades that need a debate (every buy) are debated at this level and horizon
+    # (stored runs first); at most K new debates per review: K_INTERACTIVE for an interactive review, K_DEEP for a deep review and for "check these
+    # too". TURNOVER_MAX: buys and sales together, as a share of equity before the trades. CANDIDATES: new stocks looked at (top N by fit score after
+    # the screens, debatable only); NEW_STOCKS: destinations per candidate portfolio. RISK_SHARE_MULT: a holding is flagged when its share of the
+    # portfolio's risk is above this x the level's weight cap. Team to confirm.
+    advisor_portfolio_debate_level: Literal["L0", "L1", "L2"] = "L2"
+    advisor_portfolio_debate_horizon_days: Literal[1, 2, 5] = 5
+    advisor_portfolio_k_interactive: int = Field(3, ge=0, le=20)
+    advisor_portfolio_k_deep: int = Field(8, ge=0, le=30)
+    advisor_portfolio_turnover_max: float = Field(0.30, gt=0, le=1)
+    advisor_portfolio_candidates: int = Field(5, ge=1, le=20)
+    advisor_portfolio_new_stocks: dict[str, int] = Field(default_factory=lambda: {"balanced": 2, "goal_focused": 3})
+    advisor_portfolio_composite_min: float = Field(0.4, ge=0, le=1)
+    advisor_portfolio_risk_share_mult: float = Field(2.0, gt=0)
 
     @field_validator("advisor_goal_weights")
     @classmethod
@@ -321,6 +335,16 @@ class Settings(BaseSettings):
         from app.advisor.starter import validate_mv_share
 
         return validate_mv_share(v)
+
+    @field_validator("advisor_portfolio_new_stocks")
+    @classmethod
+    def _portfolio_new_stocks_ok(cls, v):
+        if set(v) != {"balanced", "goal_focused"}:
+            raise ValueError("ADVISOR_PORTFOLIO_NEW_STOCKS needs exactly the keys balanced and goal_focused")
+        for k, x in v.items():
+            if int(x) != x or not 0 <= int(x) <= 10:
+                raise ValueError(f"ADVISOR_PORTFOLIO_NEW_STOCKS[{k}] must be a whole number from 0 to 10, got {x!r}")
+        return {k: int(x) for k, x in v.items()}
 
     @field_validator("advisor_starter_max_stocks")
     @classmethod
