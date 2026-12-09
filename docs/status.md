@@ -151,6 +151,12 @@ debates read the Mizan store, and a stored debate run is reused only when its `b
 7 skipped); the 29 reusable stored runs (made on `demo-v3`) all match under `demo-v5`. Then a run made with a question is no longer reused by
 `/suggest` (it runs the plain debate): 3 of the 29 are now skipped (`trader/backend` 1,140 passed, 7 skipped). Map and limits:
 `trader/docs/advisor/advisor-data-map.md`.
+**Advisor B2 (2026-12-09, branch `feature/advisor`), code only, synthetic fixtures only.** In `trader/backend/app/advisor/`: stock scorecards from
+prices (risk, liquidity and trend metrics, percentiles within the scoring universe computed once per as_of, an evidence-style item
+`<TICKER>-SCORE-<as_of>` per stock kept in memory), a correlation-group proxy for sectors (labelled a proxy), five goals with family weights and
+portfolio risk bands as settings (starting values, team to confirm; D44 in `trader/docs/decisions.md`), and `trader/backend/scripts/advisor_ic.py`
+(information coefficient, run on a random fixture only). Not run on `demo-v5` or the database; no IC on real prices. 100-stock scorebook 0.34 to 0.42 s
+on synthetic data. Tests: Mizan 550 passed, 2 skipped; `trader/backend` 1,190 passed, 7 skipped. Method: `trader/docs/advisor/advisor-scorecard.md`.
 
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.

@@ -2,6 +2,37 @@
 
 ## Handoff
 
+- **Advisor B2: scorecard, goals, risk bands (2026-12-09, `feature/advisor`), code only, done with synthetic fixtures.** Method, windows, values
+  and limits: **`docs/advisor/advisor-scorecard.md`**; decision D44.
+  - Done: `app/advisor/scorecard.py` (19 price-only metrics: volatility 20/60/250, downside deviation, drawdown 1y/3y, one-day 95 % VaR/CVaR,
+    20-day median traded value, low-volume share, days at the price limit, days since last trade, 1/3/6/12-month returns, 12-1 momentum, price vs
+    50/200-day averages; the repo's bonus/split rules and dated price-limit schedule; data-quality flags; percentiles within the scoring universe
+    once per as_of; family and overall fit scores with weights renormalised over scored families, missing families in `not_scored`, never zero;
+    `<T>-SCORE-<as_of>` items kept in memory in the `ScoreBook`, cached per as_of by `AdvisorData.scorebook`), `app/advisor/sector_proxy.py`
+    (deterministic average-linkage correlation groups, labelled a proxy), `app/advisor/goals.py` (5 goals, weights as settings, filters; income
+    filter skipped: no dividend record), `app/advisor/riskband.py` (`to_risk_level`: Conservative / Balanced / Growth -> conservative / moderate /
+    aggressive; portfolio bands; `band_label` -> fits / below / above; limits reused from `app/portfolio/risk.py`), `scripts/advisor_ic.py`
+    (monthly Spearman IC with n; synthetic fixture or CSV only, no database option). 8 `ADVISOR_*` settings. No model call, no route, no change to
+    debate or faithfulness code.
+  - Tests (fixtures only): `tests/test_advisor_scorecard.py` (23), `test_advisor_goals_bands.py` (16), `test_advisor_sector_proxy.py` (6),
+    `test_advisor_ic.py` (5). `python -m pytest` in `trader/backend` (`trader\.venv`): **1,190 passed, 7 skipped**; at the root (`venv`):
+    **550 passed, 2 skipped**. Both suites were run before each of the three code commits, on exactly the staged files.
+  - Measured (synthetic, dev laptop): 100-stock scorebook plus ranks for all 5 goals **0.34 s** (800 days per stock) and **0.42 s** (2,479 days,
+    10-year length); 500 re-ranks 0.30 s. IC script on a random fixture: 29 months, n 30, mean IC 0.0048 (expected near 0; shows only that it runs).
+  - Team to confirm: goal weights (balanced = equal over 6 families), the bands (conservative 8-16 / 8-20, moderate 12-22 / 15-30, aggressive
+    18-32 / 25-45, % a year / %), stability cap at the band midpoint, cluster correlation 0.5 and overlap 120 days, low-volume 0.2 x median, stale
+    5 days, gap 10 days, 1 year = 250 trading days, 1 month = 21.
+  - Not done / known: nothing run on `demo-v5` or the database (metrics, filter effect, groups and IC on real prices unmeasured); the stock-level
+    stability and preserve filters compare one stock with a PORTFOLIO band and may exclude many stocks (measure first); scorecard items are not
+    persisted; beta, income, quality, value, Shariah, real sectors not scored (no data).
+  - Files touched: `backend/app/advisor/{__init__.py, data.py, scorecard.py, sector_proxy.py, goals.py, riskband.py}`, `backend/app/core/config.py`,
+    `backend/.env.example`, `backend/scripts/advisor_ic.py`, `backend/tests/{test_config.py, test_advisor_scorecard.py, test_advisor_goals_bands.py,
+    test_advisor_sector_proxy.py, test_advisor_ic.py}`, `docs/advisor/advisor-scorecard.md`, `docs/decisions.md` (D44), this file,
+    `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** optionally, with the team's agreement, run `build_scorebook` read-only on `demo-v5` (database mode) to see the filters'
+    effect and the groups, and the IC script on a CSV export; then prompt B3 (starter portfolio), built on `AdvisorData.scorebook`, `rank`,
+    `band_label` and the proxy groups.
+
 - **Question gap closed in `/suggest`'s reuse (2026-12-09, `feature/advisor`), done with fakes.** `app/portfolio/debates.py` `DebateSource.stored`:
   a stored run made with a question (`POST /debate` with `question`; blank counts as none) is never reused, with or without an evidence key, because
   its context was ranked for that question and a suggestion runs the plain debate. The skip reason says so ("made with a question ... plain debate"),
@@ -9,7 +40,7 @@
   code. Tests: 3 more in `tests/test_suggest_evidence.py` (same-hash run with a question not reused, one without reused even when older, blank
   question, rule without an evidence key, both reasons). `trader/backend` **1,140 passed, 7 skipped**; root 550 passed, 2 skipped.
   Read-only count on the configured debate database: of the 29 stored runs reusable before, **3 were made with a question** (now skipped), 26 without.
-  **Exact next step:** prompt B2.
+  **Exact next step:** prompt B2 (done, see the entry above).
 
 - **B1 follow-up: `/suggest` debates on the Mizan evidence, reuse only on the same evidence (2026-12-09, `feature/advisor`), done with fakes.**
   - `get_store_factory` (`app/api/portfolio.py`): with `EVIDENCE_SOURCE=mizan` a new debate started by `/suggest` reads the same Mizan store as

@@ -64,3 +64,8 @@ the snapshot and the prices only.
   data, all 29 reusable stored runs (made on demo-v3) have the same evidence under demo-v5.
 - Lot size and fees remain TO CONFIRM (D38).
 - Tests: `tests/test_advisor_data.py` (14), `tests/test_prices_db_market.py` (10), Mizan `tests/test_prices_db.py` (+1). Fake database only.
+
+## 5. Next layer
+
+B2 (scorecards, sector proxy, goals, risk bands) builds on `AdvisorData`: see `advisor-scorecard.md`. `AdvisorData.scorebook(as_of)` keeps one
+scorebook per as_of in memory.
