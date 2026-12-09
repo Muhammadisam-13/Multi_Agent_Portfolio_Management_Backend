@@ -20,7 +20,9 @@ Rules, in order (each one is a rule id in the plan's trace; the ids are listed i
 6. Debate views (optional, from the caller): a pick whose debate is down, contested, abstained or below the composite threshold is swapped for the
    next candidate; a pick with no view is "not yet debated" and the plan is not final. Call it again after the debates.
 7. Output with the portfolio's risk vs the band, an 80 % bootstrap range over the horizon (fees included), the chance of a loss, the warnings and
-   two variants (one level safer, one riskier; none beyond the ends).
+   two variants (one level safer, one riskier; none beyond the ends). D49: a plan above its band (any level, any goal) is retried once with its
+   weights scaled to aim inside the band (the rest stays in cash); still above, it is marked not recommended with a plain warning, and the plan one
+   level safer is shown instead when it fits the requested band.
 """
 
 from __future__ import annotations
@@ -35,10 +37,10 @@ import numpy as np
 import pandas as pd
 
 from app.advisor.data import AdvisorData
-from app.advisor.riskband import band_label, limits_for_level, to_risk_level
+from app.advisor.riskband import band_for, band_label, limits_for_level, to_risk_level
 from app.advisor.scorecard import Ranking, ScoreBook, rank
 from app.advisor.starter_schemas import (HORIZON_TEXT, HORIZONS, RULES, BandSwap, CashBreakdown, DebateView, Exclusion, NotDebated, Outcomes, Pick, PortfolioRisk,
-                                         Skip, StarterInputError, StarterPlan, StarterRequest, Swap, TraceEntry, Tranche, TrancheItem, Why)
+                                         Skip, StarterInputError, StarterPlan, StarterRequest, Swap, TraceEntry, Tranche, TrancheItem, VolRetry, Why)
 from app.advisor.weights import ann_vol, inverse_vol, max_drawdown, min_variance, project_capped_simplex
 from app.core.config import Settings
 from app.portfolio.fees import NOT_MODELLED_TAX, fees, round_trip_pct, side_pct
@@ -112,11 +114,14 @@ def _r(x: float, d: int = 4) -> float:
     return round(float(x) + 0.0, d)
 
 
-def plan_id(req: StarterRequest, level: str, views: Mapping[str, DebateView], price_source: str, s: Settings) -> str:
-    """sha256 of everything the plan depends on: the request, the level, the debate views, the price source and the settings the rules read."""
+def plan_id(req: StarterRequest, level: str, views: Mapping[str, DebateView], price_source: str, s: Settings, vol_scale: float = 1.0) -> str:
+    """sha256 of everything the plan depends on: the request, the level, the debate views, the price source and the settings the rules read
+    (and the D49 volatility scale of a retried plan)."""
     cfg = {k: v for k, v in s.model_dump(mode="json").items() if k.startswith(SETTINGS_PREFIXES)}
     body = {"request": req.model_dump(mode="json"), "level": level, "price_source": price_source, "settings": cfg,
             "views": {t: views[t].model_dump(mode="json") for t in sorted(views)}}
+    if vol_scale < 1:
+        body["vol_scale"] = round(vol_scale, 12)
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -151,8 +156,10 @@ class _Planner:
     """One plan at one risk level. Holds nothing between calls; the ScoreBook is shared (AdvisorData caches it per as_of)."""
 
     def __init__(self, req: StarterRequest, level: str, data: AdvisorData, views: Mapping[str, DebateView], s: Settings, book: ScoreBook,
-                 view: AsOfView):
+                 view: AsOfView, vol_scale: float = 1.0):
         self.req, self.level, self.data, self.views, self.s, self.book, self.view = req, level, data, views, s, book, view
+        self.vol_scale = float(vol_scale)            # D49: < 1 on the volatility retry: every weight is scaled by it, the rest stays in cash
+        self.retry_problem: str | None = None        # D49: why the scaled weights are not usable (a pick under the minimum position)
         self.risk: RiskParams = limits_for_level(level, req.goal)
         # the starter's own stock count (D48 P3): ADVISOR_STARTER_MAX_STOCKS overrides risk.py's max_stocks for this level when set
         self.max_stocks = s.advisor_starter_max_stocks.get(level, self.risk.max_stocks)
@@ -559,7 +566,7 @@ class _Planner:
         months = self.s.advisor_starter_topup_months
         if top > 0 and months > 0:
             total_v = sum(p["value_p"] for p in pos)
-            sleeve = 1 - self.risk.cash_reserve
+            sleeve = (1 - self.risk.cash_reserve) * self.vol_scale         # a retried plan (D49) keeps the same share of each top-up in cash
             for m in range(1, months + 1):
                 items = []
                 for p in pos:
@@ -663,7 +670,14 @@ class _Planner:
         ranking = rank(self.book, self.level, req.goal, s)
         cands, exclusions, shown, n_not_deb = self.candidates(ranking)
         n, by_amount = self.n_positions()
-        taken, skips, swaps, w, method, _ = self.choose(cands, n)
+        taken, skips, swaps, w0, method, _ = self.choose(cands, n)
+        w = w0
+        if self.vol_scale < 1:                               # D49 retry: the same picks, every weight scaled down; the rest stays in cash
+            w = {t: x * self.vol_scale for t, x in w0.items()}
+            small = self.too_small(taken, w, "the volatility target")
+            if small:
+                self.retry_problem = "; ".join(f"{k.ticker}: {k.reason.split(', under')[0]}" for k in small) + (
+                    f", under the minimum position of PKR {self.min_position_floor():,.0f}")
         pos, _ = self.lots(taken, w)
 
         amount_p = _paisa(self.amount)
@@ -672,9 +686,10 @@ class _Planner:
         cash_p = amount_p - value_p - fees_p
         reserve_p = _paisa(self.risk.cash_reserve * self.amount)
         # what the caps could not place (none when the weights fill the invested part); the floor residue of the budgets counts as rounding
-        gap = 1 - self.risk.cash_reserve - sum(w.values())
-        unalloc_p = max(0, min(_paisa(gap * self.amount) if gap > 1e-9 else 0, amount_p - reserve_p - sum(self.budget_p(x) for x in w.values())))
-        rounding_p = cash_p - reserve_p - unalloc_p
+        gap = 1 - self.risk.cash_reserve - sum(w0.values())
+        unalloc_p = max(0, min(_paisa(gap * self.amount) if gap > 1e-9 else 0, amount_p - reserve_p - sum(self.budget_p(x) for x in w0.values())))
+        vol_p = sum(self.budget_p(x) for x in w0.values()) - sum(self.budget_p(x) for x in w.values())   # D49: held back by the retry
+        rounding_p = cash_p - reserve_p - unalloc_p - vol_p
         unalloc_note = self.unallocated_note(unalloc_p, len(taken), n, by_amount, len(cands))
         if unalloc_note:
             self.notes.insert(0, unalloc_note)                  # shown first (D48 P3)
@@ -731,14 +746,14 @@ class _Planner:
                        f"Prices are the closes of {self.d} from {self.data.market.name}; candidates are the tickers in that data (today's list, so "
                        f"stocks that left it are missing: survivorship)."]
         not_scored = list(ranking.not_scored)
-        return StarterPlan(plan_id=plan_id(req, self.level, self.views, self.data.market.name, s), as_of=req.as_of, risk_level=self.level,
+        return StarterPlan(plan_id=plan_id(req, self.level, self.views, self.data.market.name, s, self.vol_scale), as_of=req.as_of, risk_level=self.level,
                            goal=req.goal, horizon=req.horizon, experience=req.experience, amount_pkr=self.amount, price_source=self.data.market.name,
                            status=status, final=status == "final", to_debate=to_debate, picks=picks, n_positions_target=n,
                            min_position_pkr=s.advisor_starter_min_position_pkr, invested_pkr=_pkr(value_p), total_fees_pkr=_pkr(fees_p),
                            cash_left_pkr=_pkr(cash_p),
                            cash=CashBreakdown(total_pkr=_pkr(cash_p), reserve_pkr=_pkr(reserve_p), unallocated_by_caps_pkr=_pkr(unalloc_p),
                                               unallocated_pct=_r(_pkr(unalloc_p) / self.amount, 6), unallocated_note=unalloc_note,
-                                              lot_rounding_pkr=_pkr(rounding_p)),
+                                              lot_rounding_pkr=_pkr(rounding_p), held_for_volatility_pkr=_pkr(vol_p)),
                            weights_method=method, risk=risk_stats, outcomes=outcomes, tranches=tranches, swaps=swaps, skips=skips,
                            exclusions=exclusions, scored_not_debated=shown, scored_not_debated_total=n_not_deb, not_scored=not_scored,
                            assumptions=assumptions, notes=self.notes, trace=self.trace)
@@ -760,7 +775,9 @@ def _check(req: StarterRequest, data: AdvisorData, views: Mapping[str, DebateVie
 def build_starter(req: StarterRequest, data: AdvisorData, debate_views: Mapping[str, DebateView] | None = None,
                   settings: Settings | None = None, *, variants: bool = True) -> StarterPlan:
     """The starter plan at the request's risk level, with a safer and a riskier variant (same rules, neighbouring levels; none beyond the ends).
-    Deterministic: the same inputs give the same plan. Call it again with debate_views once the picks are debated."""
+    Deterministic: the same inputs give the same plan. Call it again with debate_views once the picks are debated.
+    D49: every level's plan (the variants too) that is above its band is retried once (`_plan_at`); the requested plan, if still above, is not
+    recommended and the plan one level safer is shown when it fits the requested band (`_band_swap`)."""
     s = settings or data.settings
     views = {t.strip().upper(): v for t, v in (debate_views or {}).items()}
     _check(req, data, views)
@@ -771,7 +788,7 @@ def build_starter(req: StarterRequest, data: AdvisorData, debate_views: Mapping[
 
     def at(lv: str) -> StarterPlan:                   # each level's plan is built once
         if lv not in built:
-            built[lv] = _Planner(req, lv, data, views, s, book, view).build()
+            built[lv] = _plan_at(req, lv, data, views, s, book, view)
         return built[lv]
 
     plan = at(level)
@@ -788,43 +805,125 @@ def build_starter(req: StarterRequest, data: AdvisorData, debate_views: Mapping[
         out["riskier"] = at(LEVEL_ORDER[i + 1])
     else:
         notes.append(f"No riskier variant: {shown} is the riskiest level.")
-    labels = {k: (v.risk.band["label"] if v.risk else "no picks") for k, v in out.items()}
+    labels = {k: (v.risk.band["label"] if v.risk else "no picks") + ("" if v.recommended else ", not recommended") for k, v in out.items()}
     plan.trace.append(TraceEntry(rule="R7_VARIANTS", text="variants with the same rules: " + (
         ", ".join(f"{k} at {v.risk_level} ({labels[k]} for {v.risk_level})" for k, v in out.items()) or "none") + ". " + " ".join(notes)))
     return plan.model_copy(update={"variants": out, "variant_notes": notes})
 
 
-BAND_SWAP_GOALS = ("stability", "preserve")
+def _label(plan: StarterPlan) -> str | None:
+    return plan.risk.band["label"] if plan.risk is not None else None
+
+
+def retry_scale(plan: StarterPlan, view: AsOfView, lookback: int, target_vol: float, target_dd: float) -> float:
+    """D49: the share k (0 < k <= 1) of every weight that brings the plan to the targets on the same joint daily returns its risk was measured on.
+    Volatility scales exactly with k (cash earns nothing); the worst drawdown does not (compounding), so its k is found by bisection on the
+    plan's own daily path. The smaller of the two is used."""
+    tickers = [x.ticker for x in plan.picks]
+    r = view.daily_returns(tickers, lookback)
+    w = np.array([x.value_pkr / plan.amount_pkr for x in plan.picks])
+    pr = r[tickers].to_numpy(dtype=float) @ w
+    vol = ann_vol(pr)
+    k_vol = min(1.0, target_vol / vol) if vol > 0 else 1.0
+    if max_drawdown(pr) <= target_dd:
+        return k_vol
+    lo, hi = 0.0, 1.0                                    # max_drawdown(k x pr) grows with k: largest k with drawdown <= target
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if max_drawdown(mid * pr) <= target_dd else (lo, mid)
+    return min(k_vol, lo)
+
+
+def _plan_at(req: StarterRequest, lv: str, data: AdvisorData, views: Mapping[str, DebateView], s: Settings, book: ScoreBook,
+             view: AsOfView) -> StarterPlan:
+    """One level's plan, with D49's rule for a plan above its band: retry ONCE with the same picks and every weight scaled by the k of
+    `retry_scale`, aiming at ADVISOR_STARTER_VOL_RETRY_SHARE of the band's upper edges (volatility and worst drawdown), so the plan sits inside
+    the band and the rest of the money stays in cash. The retried plan is used only if it is no longer above its band and no pick falls under the
+    minimum position; otherwise the first plan is kept and marked not recommended, with a plain warning first."""
+    p0 = _Planner(req, lv, data, views, s, book, view).build()
+    if _label(p0) != "above":
+        return p0
+    r0 = p0.risk
+    if not s.advisor_starter_vol_retry:
+        return _not_recommended(p0, lv, req, "no retry was made (ADVISOR_STARTER_VOL_RETRY is off)", None)
+    band = band_for(lv, req.goal, s)
+    share = s.advisor_starter_vol_retry_share
+    tv, td = share * band.vol_high, share * band.drawdown_high
+    k = retry_scale(p0, view, s.history_lookback_days, tv, td)
+    pl = _Planner(req, lv, data, views, s, book, view, vol_scale=k)
+    p1 = pl.build()
+    after = _label(p1)
+    head = (f"retried once with the same picks and every weight scaled to {k:.1%} of the first plan's, aiming at {tv:.2f} % volatility and "
+            f"{td:.2f} % worst drawdown ({share:.0%} of the {lv} {req.goal} band's upper edges)")
+    if pl.retry_problem:
+        why = f"{head}; not usable: {pl.retry_problem}"
+    elif after == "above" or p1.risk is None:
+        why = (f"{head}; the retried plan is still above its band (volatility {p1.risk.volatility_pct:.2f} %, worst drawdown "
+               f"{p1.risk.worst_drawdown_1y_pct:.2f} %: {p1.risk.band['reason']})" if p1.risk else f"{head}; the retried plan has no picks")
+    else:
+        why = None
+    retry = VolRetry(used=why is None, scale=_r(k, 6), target_volatility_pct=_r(tv, 2), target_drawdown_pct=_r(td, 2),
+                     before_volatility_pct=r0.volatility_pct, before_drawdown_pct=r0.worst_drawdown_1y_pct,
+                     after_volatility_pct=p1.risk.volatility_pct if p1.risk else None,
+                     after_drawdown_pct=p1.risk.worst_drawdown_1y_pct if p1.risk else None, after_label=after,
+                     reason=why or (f"{head}; the retried plan is {after} its band ({p1.risk.band['reason']})" if after != "fits"
+                                    else f"{head}; the retried plan fits its band ({p1.risk.band['reason']})"))
+    if why is not None:
+        return _not_recommended(p0, lv, req, why, retry)
+    note = (f"Kept in cash to stay inside the risk band: PKR {p1.cash.held_for_volatility_pkr:,.2f} "
+            f"({p1.cash.held_for_volatility_pkr / p1.amount_pkr:.0%} of the amount). With every pick at its full weight the plan was above the "
+            f"{lv} band (volatility {r0.volatility_pct:.2f} %, worst drawdown {r0.worst_drawdown_1y_pct:.2f} %: {r0.band['reason']}), so each "
+            f"weight was scaled to {k:.1%} of it; the plan now has volatility {p1.risk.volatility_pct:.2f} % and worst drawdown "
+            f"{p1.risk.worst_drawdown_1y_pct:.2f} % (D49).")
+    notes = list(p1.notes)
+    first = 1 if notes and p1.cash.unallocated_note and notes[0] == p1.cash.unallocated_note else 0   # D48 P3's cash note stays first
+    notes.insert(first, note)
+    return p1.model_copy(update={"vol_retry": retry, "notes": notes,
+                                 "trace": list(p1.trace) + [TraceEntry(rule="R7_VOL_RETRY", text=retry.reason)]})
+
+
+def _not_recommended(plan: StarterPlan, lv: str, req: StarterRequest, why: str, retry: VolRetry | None) -> StarterPlan:
+    r = plan.risk
+    warning = (f"Not recommended: this {lv} plan for {req.goal} is above its risk band (volatility {r.volatility_pct:.2f} %, worst drawdown "
+               f"{r.worst_drawdown_1y_pct:.2f} %: {r.band['reason']}). It is riskier than the level you chose; {why}.")
+    trace = list(plan.trace)
+    if retry is not None:
+        trace.append(TraceEntry(rule="R7_VOL_RETRY", text=retry.reason))
+    trace.append(TraceEntry(rule="R7_NOT_RECOMMENDED", text=warning))
+    return plan.model_copy(update={"recommended": False, "not_recommended_reason": warning, "vol_retry": retry,
+                                   "notes": [warning] + list(plan.notes), "trace": trace})
 
 
 def _band_swap(plan: StarterPlan, req: StarterRequest, level: str, at, s: Settings) -> tuple[StarterPlan, str]:
-    """D48 P6. For stability and preserve, a plan above its band is replaced by the plan one level safer when that plan fits the REQUESTED
-    level's band; the swap is recorded (band_swap, the first note, the trace). Otherwise the plan keeps its 'above' label and the trace says what
-    was tried. Returns the plan to show and its level."""
-    if req.goal not in BAND_SWAP_GOALS or plan.risk is None or plan.risk.band["label"] != "above":
+    """D48 P6, extended to every goal by D49. When the requested level's plan is not recommended (still above its band after the retry), the plan
+    one level safer is shown instead if it is recommended and fits the REQUESTED level's band; the swap is recorded (band_swap, the first note,
+    the trace) and the requested plan becomes the riskier variant. Otherwise the plan keeps its 'above' label, stays not recommended, and the
+    trace says what was tried. Returns the plan to show and its level."""
+    if plan.recommended or plan.risk is None:
         return plan, level
     i = LEVEL_ORDER.index(level)
     if i == 0:
         plan.trace.append(TraceEntry(rule="R7_BAND_SWAP", text=f"the plan is above its band; no safer level than {level} exists, so it keeps the "
-                                                              f"'above' label."))
+                                                              f"'above' label and is not recommended."))
         return plan, level
     lower = LEVEL_ORDER[i - 1]
     alt = at(lower)
     if alt.risk is None:
         plan.trace.append(TraceEntry(rule="R7_BAND_SWAP", text=f"the plan is above its band; the {lower} plan has no picks, so the plan keeps the "
-                                                              f"'above' label."))
+                                                              f"'above' label and is not recommended."))
         return plan, level
     res = band_label(alt.risk.volatility_pct, alt.risk.worst_drawdown_1y_pct, level, req.goal, s)
-    if res.label != "fits":
+    if res.label != "fits" or not alt.recommended:
         plan.trace.append(TraceEntry(rule="R7_BAND_SWAP", text=(
             f"the plan is above its band; the {lower} plan was tried: volatility {alt.risk.volatility_pct:.2f} %, worst drawdown "
-            f"{alt.risk.worst_drawdown_1y_pct:.2f} %, '{res.label}' for the {level} {req.goal} band ({res.reason}), so it is not used and the plan "
-            f"keeps its honest 'above' label.")))
+            f"{alt.risk.worst_drawdown_1y_pct:.2f} %, '{res.label}' for the {level} {req.goal} band ({res.reason})"
+            + ("" if alt.recommended else ", and it is not recommended at its own level")
+            + ", so it is not used and the plan keeps its honest 'above' label (not recommended).")))
         return plan, level
     r0 = plan.risk
     reason = (f"The {level} plan for {req.goal} was above its risk band (volatility {r0.volatility_pct:.2f} %, worst drawdown "
-              f"{r0.worst_drawdown_1y_pct:.2f} %: {r0.band['reason']}). The plan one level safer ({lower}) fits the {level} band "
-              f"({res.reason}), so it is shown instead; the {level} plan is the riskier variant (D48).")
+              f"{r0.worst_drawdown_1y_pct:.2f} %: {r0.band['reason']}) and is not recommended. The plan one level safer ({lower}) fits the "
+              f"{level} band ({res.reason}), so it is shown instead; the {level} plan is the riskier variant (D48, D49).")
     swap = BandSwap(requested_level=level, shown_level=lower, requested_volatility_pct=r0.volatility_pct,
                     requested_drawdown_pct=r0.worst_drawdown_1y_pct, requested_label=r0.band["label"],
                     shown_volatility_pct=alt.risk.volatility_pct, shown_drawdown_pct=alt.risk.worst_drawdown_1y_pct, shown_label=res.label,

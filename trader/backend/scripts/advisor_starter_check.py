@@ -127,7 +127,11 @@ def summarize(plan: StarterPlan, debatable: Iterable[str], seconds: float) -> di
             "fees_pct": round(100 * plan.total_fees_pkr / plan.amount_pkr, 3),
             "unallocated_note": plan.cash.unallocated_note,
             "band_swap": plan.band_swap.model_dump() if plan.band_swap else None,
-            "band_swap_trace": next((t.text for t in plan.trace if t.rule == "R7_BAND_SWAP"), None)}
+            "band_swap_trace": next((t.text for t in plan.trace if t.rule == "R7_BAND_SWAP"), None),
+            # added for D49: the volatility retry and the recommended flag
+            "recommended": plan.recommended, "not_recommended_reason": plan.not_recommended_reason,
+            "vol_retry": plan.vol_retry.model_dump() if plan.vol_retry else None,
+            "held_vol_pct": round(100 * plan.cash.held_for_volatility_pkr / plan.amount_pkr, 2)}
 
 
 def run_all(data: AdvisorData, reqs: list[StarterRequest], settings: Settings | None = None, variants: bool = True) -> list[dict]:
@@ -285,8 +289,14 @@ def print_run(r: Mapping) -> None:
               f"{b['shown_label']} for the requested band)")
     elif r.get("band_swap_trace"):
         print(f"  band swap: {r['band_swap_trace']}")
+    if r.get("vol_retry"):
+        v = r["vol_retry"]
+        print(f"  VOLATILITY RETRY ({'used' if v['used'] else 'not used'}): scale {v['scale']}, vol {v['before_volatility_pct']} -> "
+              f"{v['after_volatility_pct']} %, dd {v['before_drawdown_pct']} -> {v['after_drawdown_pct']} % ({v['after_label']})")
+    if not r.get("recommended", True):
+        print(f"  NOT RECOMMENDED: {r['not_recommended_reason']}")
     print(f"  shares of the amount: invested {r['invested_pct']} %, reserve {r['reserve_pct']} %, unallocated {r['unallocated_pct']} %, "
-          f"rounding {r['rounding_pct']} %, fees {r['fees_pct']} %")
+          f"held for volatility {r.get('held_vol_pct', 0)} %, rounding {r['rounding_pct']} %, fees {r['fees_pct']} %")
     print(f"  invested {r['invested_pkr']:,.2f}; fees {r['fees_pkr']:,.2f}; cash left {r['cash_left_pkr']:,.2f} (reserve {r['cash_reserve_pkr']:,.2f}, "
           f"caps {r['cash_caps_pkr']:,.2f}, rounding {r['cash_rounding_pkr']:,.2f})")
     print(f"  weights: {r['weights_method']}")

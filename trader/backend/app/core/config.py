@@ -259,6 +259,10 @@ class Settings(BaseSettings):
     # Starter-only override of app/portfolio/risk.py's max_stocks per level (D48 P3): conservative 8, so 8 x its 10 % cap can fill the 80 %
     # investable part; levels not listed keep risk.py's value. The per-stock caps are unchanged.
     advisor_starter_max_stocks: dict[str, int] = Field(default_factory=lambda: {"conservative": 8})
+    # D49: a plan above its risk band is retried once with the same picks, weights scaled so it aims at this share of the band's upper edges
+    # (volatility and worst drawdown); the rest stays in cash. False: no retry (the plan is marked not recommended at once). Team to confirm.
+    advisor_starter_vol_retry: bool = True
+    advisor_starter_vol_retry_share: float = Field(0.95, gt=0, lt=1)
 
     @field_validator("advisor_goal_weights")
     @classmethod

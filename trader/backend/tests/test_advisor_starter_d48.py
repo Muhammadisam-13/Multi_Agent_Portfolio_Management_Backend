@@ -1,8 +1,9 @@
-"""Decision D48 (Shahzeb, 2026-12-09) on the starter portfolio, after the real-price check (docs/advisor/advisor-starter-real.md section 5).
+"""Decisions D48 and D49 (Shahzeb, 2026-12-09) on the starter portfolio, after the real-price checks (docs/advisor/advisor-starter-real.md).
 Synthetic prices only; no network, no model, no database."""
 
 from datetime import date
 
+import numpy as np
 import pytest
 
 import app.portfolio.market as market_mod
@@ -12,6 +13,7 @@ from app.advisor.starter_schemas import StarterRequest
 from app.core.config import Settings
 from app.portfolio.market import MarketData
 from app.portfolio.risk import LEVELS
+from app.portfolio.wording import banned_hits
 from tests.advisor_fixtures import END, realistic_frames, realistic_universe
 
 
@@ -153,8 +155,15 @@ KNOWN = {("p2", 99, 500_000): P2_KNOWN, ("p2", 99, 1_000_000): P2_KNOWN, ("p2", 
 def test_planned_volatility_is_ordered_conservative_moderate_aggressive(method, seed, amount):
     key = (method, seed)
     d = _DATA.get(key) or _DATA.setdefault(key, rdata(BLEND_S if method == "blend" else None, seed=seed))
-    vols = [build_starter(rreq(amount_pkr=amount, risk_level=lv), d, variants=False).risk.volatility_pct for lv in ("conservative", "moderate", "aggressive")]
+    vols = [raw_plan(rreq(amount_pkr=amount, risk_level=lv), d).risk.volatility_pct for lv in ("conservative", "moderate", "aggressive")]
     assert vols[0] <= vols[1] <= vols[2], vols
+
+
+def raw_plan(r: StarterRequest, d: AdvisorData):
+    """Each level's plan as the weighting makes it, before D49's volatility retry and band swap (which test the band, not the method)."""
+    from app.advisor.starter import _Planner
+
+    return _Planner(r, r.risk_level, d, {}, d.settings, d.scorebook(r.as_of), d.as_of_view(r.as_of)).build()
 
 
 _DATA: dict[tuple, AdvisorData] = {}
@@ -195,7 +204,7 @@ def test_blend_is_the_mix_of_its_two_parts_and_respects_the_cap(data):
 
 # --- P3: conservative holds up to 8 stocks in the starter; uninvested cash is shown first, with the reason -------------------------------------
 def test_conservative_starter_holds_eight_stocks_and_fills_the_investable_part(data):
-    p = build_starter(rreq(risk_level="conservative"), data, variants=False)
+    p = raw_plan(rreq(risk_level="conservative"), data)              # before D49's retry: on this fixture the plan is above its band (drawdown)
     assert p.n_positions_target == 8 and len(p.picks) == 8
     assert all(x.target_weight == pytest.approx(0.10) for x in p.picks)                       # the 10 % cap is unchanged
     assert p.cash.unallocated_by_caps_pkr == 0 and p.cash.unallocated_pct == 0 and p.cash.unallocated_note is None
@@ -238,51 +247,126 @@ def test_max_stocks_setting_is_validated():
     assert build_starter(rreq(risk_level="conservative"), rdata(five), variants=False).n_positions_target == 5
 
 
-# --- P6: stability and preserve: a plan above its band is replaced by the safer plan when that fits the requested band -----------------------
-# bands set so that, on this fixture (seed 7, preserve, PKR 1m), the moderate plan (about 14.8 % / 35.6 %) is above the moderate band and the
-# conservative plan (about 13.5 % / 30.2 %) fits it; the default bands never trigger a swap here (both plans are above, see the next test)
-SWAP_BANDS = {"conservative": {"vol_low": 5.0, "vol_high": 10.0, "drawdown_low": 3.0, "drawdown_high": 20.0},
-              "moderate": {"vol_low": 10.0, "vol_high": 14.0, "drawdown_low": 20.0, "drawdown_high": 33.0},
-              "aggressive": {"vol_low": 14.0, "vol_high": 20.0, "drawdown_low": 33.0, "drawdown_high": 45.0}}
+# --- D49 (extends D48 P6): a plan above its band, at any level and for any goal, is retried once with a tighter target; still above, it is not
+# recommended, and the plan one level safer is shown when it fits the requested band ------------------------------------------------------------
+# On this fixture (seed 7, PKR 1m, P2 weights) the 1-year drawdowns are high: with the default bands the conservative and moderate plans are above
+# their bands (by drawdown) and the aggressive one fits. Values printed by a probe on 2026-12-09.
+GOALS5 = ("balanced", "preserve", "growth", "income", "stability")
+
+
+@pytest.mark.parametrize("goal", GOALS5)
+def test_a_plan_above_its_band_is_retried_once_and_the_retried_plan_is_shown(data, goal):
+    raw = raw_plan(rreq(goal=goal), data)
+    assert raw.risk.band["label"] == "above"
+    p = build_starter(rreq(goal=goal), data)
+    vr, s = p.vol_retry, data.settings
+    assert vr is not None and vr.used and vr.after_label == "fits" and 0 < vr.scale < 1
+    assert p.recommended and p.not_recommended_reason is None and p.risk_level == "moderate" and p.band_swap is None
+    assert (vr.before_volatility_pct, vr.before_drawdown_pct) == (raw.risk.volatility_pct, raw.risk.worst_drawdown_1y_pct)
+    band = p.risk.band["band"]
+    assert vr.target_drawdown_pct == pytest.approx(s.advisor_starter_vol_retry_share * band["drawdown_high"], abs=0.01)
+    assert p.risk.worst_drawdown_1y_pct <= band["drawdown_high"] and p.risk.volatility_pct <= band["vol_high"]
+    assert [x.ticker for x in p.picks] == [x.ticker for x in raw.picks]                       # the same picks, smaller weights
+    assert all(x.target_weight == pytest.approx(y.target_weight * vr.scale, rel=1e-4) for x, y in zip(p.picks, raw.picks))
+    c = p.cash
+    assert c.held_for_volatility_pkr > 0 and p.notes[0].startswith("Kept in cash to stay inside the risk band: PKR")
+    assert paisa(c.total_pkr) == paisa(c.reserve_pkr) + paisa(c.unallocated_by_caps_pkr) + paisa(c.lot_rounding_pkr) + paisa(c.held_for_volatility_pkr)
+    assert paisa(p.amount_pkr) == paisa(p.invested_pkr) + paisa(p.total_fees_pkr) + paisa(c.total_pkr)
+    assert next(t for t in p.trace if t.rule == "R7_VOL_RETRY").text == vr.reason and p.plan_id != raw.plan_id
+    assert p.variants["safer"].vol_retry is not None and p.variants["safer"].vol_retry.used        # every level, the variants too
+    assert p.variants["riskier"].vol_retry is None and p.variants["riskier"].risk.band["label"] == "fits"
+    assert not banned_hits(" ".join(p.notes))
+
+
+def test_the_retry_aims_at_the_drawdown_on_the_plans_own_path_not_a_straight_line(data):
+    """Worst drawdown does not scale in proportion to the weights (compounding): a straight-line scale lands above the target on this fixture."""
+    from app.advisor.starter import retry_scale
+    from app.advisor.weights import max_drawdown
+
+    raw = raw_plan(rreq(goal="preserve"), data)
+    view, L = data.as_of_view(END), data.settings.history_lookback_days
+    target = 26.0
+    k = retry_scale(raw, view, L, 1e9, target)
+    t = [x.ticker for x in raw.picks]
+    pr = view.daily_returns(t, L)[t].to_numpy(dtype=float) @ np.array([x.value_pkr / raw.amount_pkr for x in raw.picks])
+    assert max_drawdown(k * pr) == pytest.approx(target, abs=1e-6)
+    assert max_drawdown(target / raw.risk.worst_drawdown_1y_pct * pr) > target + 0.5          # the straight line would miss the band
+    assert retry_scale(raw, view, L, raw.risk.volatility_pct / 2, 1e9) == pytest.approx(0.5, abs=1e-3)   # volatility is exact
+
+
+def test_a_retry_that_would_put_a_pick_under_the_minimum_position_is_not_used():
+    d = rdata(Settings(_env_file=None, advisor_starter_min_position_pkr=100_000))
+    p = build_starter(rreq(goal="balanced"), d)
+    assert not p.recommended and p.vol_retry is not None and not p.vol_retry.used
+    assert "not usable" in p.vol_retry.reason and "the volatility target gave it" in p.vol_retry.reason and "PKR 100,000" in p.vol_retry.reason
+    assert p.notes[0] == p.not_recommended_reason and p.not_recommended_reason.startswith("Not recommended: this moderate plan for balanced")
+    assert p.cash.held_for_volatility_pkr == 0 and p.risk.band["label"] == "above"
+    assert [t.rule for t in p.trace].count("R7_NOT_RECOMMENDED") == 1
+
+
+# bands set so that, with the retry OFF, the moderate plan of every goal (about 14.7 to 15.0 % / 35 to 36 %) is above the moderate band, and the
+# conservative plan (about 13.2 to 14.0 % / 29.6 to 31.6 %) fits its own band and the moderate band; ADVISOR_STABILITY_BAND_POINT 1.0 keeps the
+# stability band as wide as the others
+SWAP_BANDS = {"conservative": {"vol_low": 5.0, "vol_high": 14.5, "drawdown_low": 3.0, "drawdown_high": 32.0},
+              "moderate": {"vol_low": 10.0, "vol_high": 14.6, "drawdown_low": 20.0, "drawdown_high": 33.0},
+              "aggressive": {"vol_low": 14.6, "vol_high": 20.0, "drawdown_low": 33.0, "drawdown_high": 45.0}}
+NO_RETRY = dict(advisor_starter_vol_retry=False)
 
 
 @pytest.fixture(scope="module")
 def swapdata():
-    return rdata(Settings(_env_file=None, advisor_risk_bands=SWAP_BANDS))
+    return rdata(Settings(_env_file=None, advisor_risk_bands=SWAP_BANDS, advisor_stability_band_point=1.0, **NO_RETRY))
+
+
+@pytest.mark.parametrize("goal", GOALS5)
+def test_still_above_shows_the_safer_plan_that_fits_the_requested_band_for_every_goal(swapdata, goal):
+    p = build_starter(rreq(goal=goal), swapdata)
+    sw = p.band_swap
+    assert sw is not None and p.risk_level == "conservative" and p.recommended
+    assert (sw.requested_level, sw.shown_level, sw.requested_label, sw.shown_label) == ("moderate", "conservative", "above", "fits")
+    assert sw.shown_volatility_pct == p.risk.volatility_pct and sw.band["vol_high"] == SWAP_BANDS["moderate"]["vol_high"]
+    assert p.notes[0] == sw.reason and "shown instead" in sw.reason and "(D48, D49)" in sw.reason and "not recommended" in sw.reason
+    assert next(t for t in p.trace if t.rule == "R7_BAND_SWAP").text == sw.reason
+    risky = p.variants["riskier"]
+    assert risky.risk_level == "moderate" and not risky.recommended and risky.notes[0] == risky.not_recommended_reason
+    assert "no retry was made (ADVISOR_STARTER_VOL_RETRY is off)" in risky.not_recommended_reason
+    assert "safer" not in p.variants and p.variant_notes == ["No safer variant: conservative is the safest level."]
 
 
 @pytest.mark.parametrize("variants", [True, False])
-def test_preserve_above_its_band_shows_the_safer_plan_that_fits_and_names_the_swap(swapdata, variants):
-    p = build_starter(rreq(goal="preserve"), swapdata, variants=variants)
-    sw = p.band_swap
-    assert sw is not None and p.risk_level == "conservative"
-    assert (sw.requested_level, sw.shown_level, sw.requested_label, sw.shown_label) == ("moderate", "conservative", "above", "fits")
-    assert sw.shown_volatility_pct == p.risk.volatility_pct and sw.shown_volatility_pct <= SWAP_BANDS["moderate"]["vol_high"]
-    assert sw.requested_volatility_pct > SWAP_BANDS["moderate"]["vol_high"] and sw.band["vol_high"] == SWAP_BANDS["moderate"]["vol_high"]
-    assert p.notes[0] == sw.reason and "shown instead" in sw.reason and "(D48)" in sw.reason
-    assert next(t for t in p.trace if t.rule == "R7_BAND_SWAP").text == sw.reason
-    if variants:
-        assert p.variants["riskier"].risk_level == "moderate" and p.variants["riskier"].risk.band["label"] == "above"
-        assert "safer" not in p.variants and p.variant_notes == ["No safer variant: conservative is the safest level."]
-        assert p.variants["riskier"].band_swap is None
-
-
-def test_the_honest_above_label_stays_when_the_safer_plan_does_not_fit(data):
-    p = build_starter(rreq(goal="stability"), data)                                   # default bands: both plans above
-    assert p.band_swap is None and p.risk_level == "moderate" and p.risk.band["label"] == "above"
+def test_the_honest_above_label_stays_when_the_safer_plan_is_not_recommended_either(variants):
+    d = rdata(Settings(_env_file=None, **NO_RETRY))                                  # default bands: conservative and moderate both above
+    p = build_starter(rreq(goal="stability"), d, variants=variants)
+    assert p.band_swap is None and p.risk_level == "moderate" and p.risk.band["label"] == "above" and not p.recommended
+    assert p.notes[0] == p.not_recommended_reason and "riskier than the level you chose" in p.not_recommended_reason
     tr = next(t for t in p.trace if t.rule == "R7_BAND_SWAP").text
-    assert "the conservative plan was tried" in tr and "keeps its honest 'above' label" in tr
-    assert set(p.variants) == {"safer", "riskier"}
+    assert "the conservative plan was tried" in tr and "not recommended at its own level" in tr and "keeps its honest 'above' label" in tr
+    if variants:
+        assert set(p.variants) == {"safer", "riskier"} and not p.variants["safer"].recommended and p.variants["riskier"].recommended
 
 
-def test_conservative_above_has_no_safer_plan_to_try(data):
-    p = build_starter(rreq(goal="preserve", risk_level="conservative"), data, variants=False)
-    assert p.band_swap is None and p.risk.band["label"] == "above"
+def test_conservative_above_has_no_safer_plan_to_try():
+    d = rdata(Settings(_env_file=None, **NO_RETRY))
+    p = build_starter(rreq(goal="preserve", risk_level="conservative"), d, variants=False)
+    assert p.band_swap is None and p.risk.band["label"] == "above" and not p.recommended
     assert "no safer level than conservative exists" in next(t for t in p.trace if t.rule == "R7_BAND_SWAP").text
 
 
-@pytest.mark.parametrize("goal", ["balanced", "growth", "income"])
-def test_other_goals_never_swap(swapdata, goal):
-    p = build_starter(rreq(goal=goal), swapdata, variants=False)
-    assert p.band_swap is None and p.risk_level == "moderate"
-    assert not [t for t in p.trace if t.rule == "R7_BAND_SWAP"]
+def test_a_plan_that_fits_is_never_retried_or_swapped(data):
+    p = build_starter(rreq(risk_level="aggressive"), data, variants=False)
+    assert p.risk.band["label"] == "fits" and p.recommended and p.vol_retry is None and p.band_swap is None
+    assert p.cash.held_for_volatility_pkr == 0 and not [t for t in p.trace if t.rule in ("R7_VOL_RETRY", "R7_BAND_SWAP", "R7_NOT_RECOMMENDED")]
+
+
+def test_retry_settings_are_validated():
+    from pydantic import ValidationError
+
+    s = Settings(_env_file=None)
+    assert s.advisor_starter_vol_retry is True and s.advisor_starter_vol_retry_share == 0.95
+    for bad in (0.0, 1.0, 1.2):
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None, advisor_starter_vol_retry_share=bad)
+
+
+def paisa(x: float) -> int:
+    return int(round(x * 100))

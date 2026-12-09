@@ -37,7 +37,8 @@ def test_summary_counts_add_up(data):
     assert s["cash_left_pkr"] == pytest.approx(s["amount_pkr"] - s["invested_pkr"] - s["fees_pkr"], abs=0.01)
     assert s["status"] == "preliminary" and s["risk"]["band"] in ("below", "fits", "above")
     assert set(s["excluded_debatable_reasons"]) == set(s["excluded_debatable"])
-    shares = s["invested_pct"] + s["fees_pct"] + s["reserve_pct"] + s["unallocated_pct"] + s["rounding_pct"]
+    shares = s["invested_pct"] + s["fees_pct"] + s["reserve_pct"] + s["unallocated_pct"] + s["rounding_pct"] + s["held_vol_pct"]
+    assert isinstance(s["recommended"], bool) and ("vol_retry" in s)
     assert shares == pytest.approx(100, abs=0.05) and s["requested_level"] == "moderate"
 
 

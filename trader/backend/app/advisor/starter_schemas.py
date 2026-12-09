@@ -55,8 +55,14 @@ RULES: dict[str, str] = {
     "R7_RISK_BAND": "portfolio volatility and worst 1-year drawdown from history, labelled against the level's risk band",
     "R7_OUTCOMES": "80 % bootstrap range of outcomes over the horizon, fees included, and the share of draws with a loss (app/portfolio/simulate.py)",
     "R7_VARIANTS": "the same rules at one risk level safer and one riskier",
-    "R7_BAND_SWAP": ("stability and preserve only (D48): when the plan is above its risk band, the plan one level safer is built; if it fits the "
-                     "requested level's band it is shown instead, with the swap named, otherwise the plan keeps its honest 'above' label"),
+    "R7_VOL_RETRY": ("every level and goal (D49): a plan above its risk band is built once more with the same picks, their weights scaled down so "
+                     "the plan aims at ADVISOR_STARTER_VOL_RETRY_SHARE of the band's upper edges (volatility and worst drawdown); the money "
+                     "scaled away stays in cash, shown apart; used only if the retried plan is no longer above its band"),
+    "R7_NOT_RECOMMENDED": ("every level and goal (D49): a plan still above its band after the retry is marked not recommended, with a plain "
+                           "warning first"),
+    "R7_BAND_SWAP": ("every goal (D48, extended by D49): when the plan at the requested level is not recommended, the plan one level safer is "
+                     "built; if it fits the requested level's band it is shown instead, with the swap named, otherwise the plan keeps its "
+                     "honest 'above' label and stays not recommended"),
 }
 
 
@@ -224,6 +230,7 @@ class CashBreakdown(BaseModel):
     unallocated_pct: float = 0.0      # the same as a share of the amount (D48 P3)
     unallocated_note: str | None = None   # why, in words; also the plan's first note (shown prominently, D48 P3)
     lot_rounding_pkr: float       # left by rounding down to lots and by dropped picks
+    held_for_volatility_pkr: float = 0.0   # kept in cash by the volatility retry (D49), apart from the reserve and the caps
 
 
 class PortfolioRisk(BaseModel):
@@ -276,6 +283,22 @@ class BandSwap(BaseModel):
     reason: str
 
 
+class VolRetry(BaseModel):
+    """D49: what the one retry of a plan above its band did (same picks, weights scaled down to aim inside the band)."""
+    model_config = ConfigDict(extra="forbid")
+
+    used: bool                    # True: the retried plan is the one shown
+    scale: float                  # share of each pick's weight kept (below 1)
+    target_volatility_pct: float
+    target_drawdown_pct: float
+    before_volatility_pct: float
+    before_drawdown_pct: float
+    after_volatility_pct: float | None
+    after_drawdown_pct: float | None
+    after_label: str | None       # the retried plan against the same band
+    reason: str
+
+
 class StarterPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -315,7 +338,10 @@ class StarterPlan(BaseModel):
     rules: dict[str, str] = Field(default_factory=lambda: dict(RULES))
     variants: dict[str, "StarterPlan"] = Field(default_factory=dict)
     variant_notes: list[str] = Field(default_factory=list)
-    band_swap: BandSwap | None = None   # D48 P6: set when the plan shown is the safer plan (stability and preserve only)
+    band_swap: BandSwap | None = None   # D48 P6, D49: set when the plan shown is the safer plan (any goal since D49)
+    recommended: bool = True            # D49: False when the plan is still above its band after the retry
+    not_recommended_reason: str | None = None   # the plain warning (also the plan's first note)
+    vol_retry: VolRetry | None = None   # D49: the retry of a plan above its band, if one was made
 
 
 StarterPlan.model_rebuild()
