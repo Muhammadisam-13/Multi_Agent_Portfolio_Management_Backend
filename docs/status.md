@@ -142,6 +142,12 @@ only the 25 tickers of its `universe.json`.
 Open: vector database (pgvector or none), the refresh schedule, SBP/macro data. Details in D23.
 Re-running an old debate after a data refresh may see different data (`debate_runs.bundle_hash` shows it); runs made weeks apart have data drift as a
 possible confound.
+**Advisor B1 (2026-12-09, branch `feature/advisor`, Shahzeb's advisor plan in `trader/docs/advisor/`).** In database mode the trader's portfolio builder
+now reads daily prices from `evidence.prices` (all 100 `demo-v5` tickers plus `universe.json`) through `DbPrices` and its memory cache; files stay the
+default. New: scoring universe (>= 250 trading days up to as_of), debate universe (the trader's 25), `can_debate`, `evidence_depth`, lot size marked
+"assumed". Mizan gained `DbPrices.has()` (1 test). Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,128 passed, 7 skipped. One read-only
+run on `demo-v5`: scoring universe 100, of the 25 debatable stocks 10 have document text and 15 titles only. Not done: `/suggest`'s new debates still
+read the trader's own snapshot. Map and limits: `trader/docs/advisor/advisor-data-map.md`.
 
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.

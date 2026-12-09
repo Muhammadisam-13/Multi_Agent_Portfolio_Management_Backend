@@ -2,6 +2,26 @@
 
 ## Handoff
 
+- **Advisor B1, data access and the two universes (2026-12-09, branch `feature/advisor`), done with fakes; one read-only run on the configured data.**
+  Plan: `docs/advisor/advisor-build-plan.md`. Map of who reads what and whether `demo-v5` reaches it: **`docs/advisor/advisor-data-map.md`**.
+  - Done: `app/portfolio/prices_db.py` (`DbPriceFrames` over Mizan's `DbPrices` memory cache; `prices_from_database`), `MarketData.from_database`,
+    `get_market` reads `evidence.prices` in database mode (`EVIDENCE_SOURCE=mizan`, `MIZAN_EVIDENCE_SOURCE=database`, `MIZAN_DATABASE_URL`) for the Mizan
+    snapshot's tickers plus `universe.json`; files stay the default. `app/advisor/data.py`: scoring universe (>= `SCORING_MIN_DAYS` 250 trading days up to
+    as_of), debate universe (`universe.json`, 25), `can_debate`, `evidence_depth` (full_text / titles_only / prices_only, the ticker's own items up to
+    as_of), `lot_size` (always `assumed`: `LOT_SIZE_PSX` = 1, TO CONFIRM), `facts`. Mizan: `DbPrices.has()`. Settings `MIZAN_PRICE_CACHE_TTL_S`,
+    `SCORING_MIN_DAYS`. No change to debate or faithfulness code.
+  - Tests: `tests/test_advisor_data.py` (14), `tests/test_prices_db_market.py` (10, fake database); Mizan `tests/test_prices_db.py` (+1).
+    `python -m pytest` in `trader/backend`: **1,128 passed, 7 skipped**; at the root: **550 passed, 2 skipped**.
+  - Checked once on the configured data (read-only, counts only, nothing printed from `.env`): `demo-v5` 78,413 store items; prices for 100 tickers to
+    2026-12-08 (8.6 s first read, 1.1 s from memory); scoring universe 100, debate 25; of the 25, 10 full_text and 15 titles_only.
+  - Not done / known: `/suggest`'s NEW debates still read our own snapshot (`get_store_factory` -> `EvidenceStore.load`), so `demo-v5` reaches them
+    only through stored runs; the scoring candidates are today's KSE-100 (survivorship for an earlier as_of); no freshness check in the scoring
+    universe (B3's stale screen); lot size and fees TO CONFIRM.
+  - Files touched: `backend/app/{portfolio/prices_db.py, portfolio/market.py, api/portfolio.py, core/config.py, advisor/__init__.py, advisor/data.py}`,
+    `backend/.env.example`, `backend/tests/{test_config.py, test_advisor_data.py, test_prices_db_market.py}`, `../mizan/data/evidence_db.py`,
+    `../tests/test_prices_db.py`, `docs/advisor/advisor-data-map.md`, this file, `docs/ai_usage_log.md`, `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt B2 (scorecard, goals, risk bands in `app/advisor/`), built on `AdvisorData.prices` and `universes`. Before B3, point
+    `get_store_factory` at the Mizan store when `EVIDENCE_SOURCE=mizan` (data access only).
 - **Bridge maps `corporate_notice` (2026-12-08).** Mizan snapshot `demo-v5` (KSE-100) has 40 items of the Mizan type `corporate_notice` (a results-page
   row with no figures: AGM, book closure); the bridge refused them, so a store built from `demo-v5` failed. Now mapped to `filing`
   (`app/bridge/mizan.py`, 1 test in `tests/test_bridge_mizan.py`). Suite **1,104 passed, 7 skipped** on Windows (the extra skip is the `#!` stand-in).

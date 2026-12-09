@@ -1,4 +1,4 @@
-"""Advisor data access (advisor build plan B1, docs/advisor-data-map.md): the two universes, `can_debate`, `evidence_depth` and lot sizes.
+"""Advisor data access (advisor build plan B1, docs/advisor/advisor-data-map.md): the two universes, `can_debate`, `evidence_depth` and lot sizes.
 
 * SCORING universe: tickers with at least SCORING_MIN_DAYS (250) trading days of prices dated on or before as_of. Scorecards (B2) are computed for
   these only. Prices come from `MarketData` (evidence.prices in database mode, the snapshot files otherwise) and are always cut at as_of here.

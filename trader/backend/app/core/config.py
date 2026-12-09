@@ -198,7 +198,7 @@ class Settings(BaseSettings):
     suggest_stored_only: bool = False                        # true: /suggest never calls a model; only stored debate runs are used
     suggest_accept_older_templates: bool = False             # true: a stored run made with OLDER prompt templates may be used (the pick says so)
 
-    # --- advisor data (B1, docs/advisor-data-map.md); defaults to confirm ---
+    # --- advisor data (B1, docs/advisor/advisor-data-map.md); defaults to confirm ---
     scoring_min_days: int = Field(250, ge=1)                 # a ticker is in the SCORING universe with at least this many trading days of prices up to as_of
 
     @field_validator("price_limit_schedule")
