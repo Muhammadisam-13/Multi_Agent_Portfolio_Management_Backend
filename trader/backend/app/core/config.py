@@ -272,6 +272,19 @@ class Settings(BaseSettings):
     advisor_starter_debate_level: Literal["L0", "L1", "L2"] = "L1"
     advisor_starter_debate_horizon_days: Literal[1, 2, 5] = 5
     advisor_explain_max_words: int = Field(120, ge=30, le=400)     # the checked explanation (one short model call)
+    # Advisor B4 (D50): Q2 Analysis as an advisor, POST /advise/stock. The stock and its candidates are debated at this level and horizon (stored
+    # runs first); at most this many NEW debates per question (the stock included; stored runs do not count). The top ADVISOR_STOCK_CANDIDATES by
+    # fit score are looked at, at most ADVISOR_STOCK_DESTINATIONS are offered. "Move a small part" moves this share of the position (0.10 to 0.20;
+    # 0.10, the smallest move, by default). A candidate or the stock needs this faithfulness composite. DEBATABLE_FIRST: false keeps the prompt's
+    # order (top N first, then only debatable ones); true keeps only debatable stocks before taking the top N. Team to confirm.
+    advisor_stock_debate_level: Literal["L0", "L1", "L2"] = "L2"
+    advisor_stock_debate_horizon_days: Literal[1, 2, 5] = 5
+    advisor_stock_max_new_debates: int = Field(3, ge=0, le=10)
+    advisor_stock_candidates: int = Field(5, ge=1, le=20)
+    advisor_stock_destinations: int = Field(2, ge=1, le=5)
+    advisor_stock_move_share: float = Field(0.10, ge=0.10, le=0.20)
+    advisor_stock_composite_min: float = Field(0.4, ge=0, le=1)
+    advisor_stock_debatable_first: bool = False
 
     @field_validator("advisor_goal_weights")
     @classmethod
