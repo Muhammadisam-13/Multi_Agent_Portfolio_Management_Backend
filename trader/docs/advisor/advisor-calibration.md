@@ -2,7 +2,8 @@
 
 A read-only check of the B2 scorecard (`advisor-scorecard.md`) on real PSX prices before B3, to see what the risk bands and the stock filters
 do. Script: `backend/scripts/advisor_calibration.py` (documented in its header; tests on synthetic fixtures in
-`backend/tests/test_advisor_calibration.py`). Decision: **D45** in `../decisions.md`.
+`backend/tests/test_advisor_calibration.py`). Decision: **D45** in `../decisions.md`. **Update (task B2c, D46): the percentile filter rule and a
+market-residual sector proxy are now implemented and re-measured: section 9.** Sections 1 to 8 describe the B2b run with B2's code.
 
 **How it was run.** `python scripts/advisor_calibration.py --database --json <scratch file>` from `trader/backend`, once, on 2026-12-09.
 It made **one** read-only query on the central database through the existing reader settings (Mizan's `DbPrices.warm`, a `SELECT` on
@@ -185,7 +186,7 @@ balanced): (c) minimum variance 21.6 / 18.3 fits moderate (above conservative); 
 (conservative in `risk.py`) scales a daily-rebalanced portfolio's volatility by 0.8, so (c) with that reserve would be about 17.3 %, inside the
 conservative band.
 
-**Stock filters (proposed, NOT implemented).** The current filters exclude more than half the universe (up to 100 %), so the proposal is a
+**Stock filters (proposed here, NOT implemented in B2b; implemented in B2c, section 9).** The current filters exclude more than half the universe (up to 100 %), so the proposal is a
 percentile rule within the scoring universe at as_of: Stability keeps the stocks whose `vol_250` is in the lowest third / half / two thirds
 of the scored universe at conservative / moderate / aggressive; Preserve does the same with `max_drawdown_1y`. The thresholds this would give:
 
@@ -209,3 +210,108 @@ picks the percentile rule or another one.
 - Survivorship (today's KSE-100 at every date); rolling windows overlap (one every 21 days, 250 long), so the 108 windows are not independent.
 - The sector proxy's single large group (section 4) is unresolved; the cluster settings were not changed.
 - Team to confirm: the D45 bands (still starting values), the percentile filter rule, the proxy method.
+
+## 9. Task B2c (2026-12-09): percentile stock filters and the market-residual proxy, implemented and re-measured (D46)
+
+**What changed in the code** (commit `de743ed`, decided by Shahzeb; details in `advisor-scorecard.md` sections 5 to 7 and 9):
+- `goal_filter` (`app/advisor/goals.py`): Stability keeps the stocks whose `vol_250` is in the lowest third / half / two thirds of the scoring
+  universe at as_of (conservative / moderate / aggressive), Preserve the same on `max_drawdown_1y`. Rule: the stock's percentile on the metric
+  within the scored stocks (100 = lowest, the scorecard's own formula; ties count half) must be at least 100 x (1 - share). With n distinct values
+  the stock at ascending position i (0-based) passes exactly when i <= share x (n - 1): of 100 stocks, 34 / 50 / 67 pass. The shares are the setting
+  `ADVISOR_FILTER_KEEP_SHARE` (validated: both goals, all three levels, 0 < share <= 1, a riskier level never keeps fewer). The universe's
+  distribution is built once per as_of in the `ScoreBook` (`filter_universe`); the filters no longer read the portfolio bands.
+- Sector proxy (`app/advisor/sector_proxy.py`): each day, the equal-weight mean return of the scored stocks is subtracted from every stock's return;
+  the residuals are correlated (same 250-day window, same 120-day overlap rule) and clustered by the same deterministic average linkage at
+  `ADVISOR_CLUSTER_MIN_CORR` 0.5. New cap: no group may hold more than `ADVISOR_CLUSTER_MAX_SHARE` = 0.2 of the scored stocks (floor, so 20 of
+  100). If one would, the threshold is raised in steps of `ADVISOR_CLUSTER_CAP_STEP` = 0.01 until none does; the threshold used is recorded
+  (`SectorProxy.used_corr`, and `sector_proxy_threshold` in each scorecard item). Why 0.2: it is above the largest sector-like family the
+  company names suggest (14 of the 100 names in `data/kse100_names.json` contain "Bank", 10 contain "Cement"), so the cap should only stop a
+  market-wide group, not a real one. Team to confirm.
+
+**How it was run.** `python scripts/advisor_calibration.py --database --no-ic --json <scratch file>` from `trader/backend`, once, on 2026-12-09,
+after the code commit. **One** read-only query on `evidence.prices` through the existing reader settings, as in B2b (the query's duration was not
+kept: the printout was cut to its last lines). Nothing was written to any database; the JSON stayed in a scratch folder outside the repo. No IC was
+computed (`--no-ic`) and nothing was chosen from returns. Bands: the D45 defaults. Same candidates (100 KSE-100 stocks; debatable: the 25 of
+`universe.json`), same three dates. Scorebook build 0.45 to 0.50 s per date (now including the proxy's residuals and the cap check).
+
+### 9.1 Filters under the percentile rule
+
+| | conservative | moderate | aggressive |
+|---|---|---|---|
+| Stability or Preserve, scored stocks passing (each date, each goal) | 34 of 100 | 50 of 100 | 67 of 100 |
+| Stability cut-off, `vol_250` %, 2026-12-08 / 10-12 / 06-30 | 33.73 / 34.26 / 36.70 | 39.13 / 40.49 / 41.97 | 43.51 / 45.20 / 45.79 |
+| Preserve cut-off, `max_drawdown_1y` %, same dates | 29.77 / 30.56 / 30.70 | 34.39 / 34.34 / 35.33 | 39.46 / 38.46 / 39.61 |
+
+(The cut-off is the value at the share's linear quantile, shown in each filter reason; the decision uses the percentile.) No stock was "cannot
+be checked". The 25 debatable stocks, passing (counted on their percentile within the 100, not within the 25):
+
+| Goal | 2026-12-08 (cons / mod / aggr) | 2026-10-12 | 2026-06-30 |
+|---|---|---|---|
+| stability | 10 / 16 / 19 | 9 / 17 / 20 | 10 / 18 / 19 |
+| preserve | 10 / 17 / 22 | 11 / 17 / 21 | 11 / 18 / 22 |
+| income (filter skipped: no dividend record), growth, balanced (no filter) | 25 / 25 / 25 | 25 / 25 / 25 | 25 / 25 / 25 |
+
+**At least 9 debatable stocks pass every goal at every level and date**, so the "fewer than 3" case did not occur and no fallback is needed
+on this data. (B2: Stability 0 / 0 / 1 and Preserve 2 / 11 / 24.) The debatable stocks are calmer than the universe: 9 to 11 of the 25 (36 to 44 %)
+are in the universe's lowest third. If a future universe ever leaves fewer than 3, the proposal (not implemented) is: widen the share one level at a
+time (a third -> a half -> two thirds) for that question only and say so in the trace; if still fewer than 3, drop the filter and rank by the goal's
+fit score alone, with the reason shown.
+
+### 9.2 Sector proxy on residual returns (a PROXY, not sectors)
+
+| | 2026-12-08 | 2026-10-12 | 2026-06-30 |
+|---|---|---|---|
+| Groups (B2's raw method in brackets) | 89 (35) | 90 (36) | 94 (53) |
+| Largest sizes | 5, 4, 3, 2, 2 (62, 2, 2, 2, 2) | 5, 4, 2, 2, 2 (63, 2, 2, 1, 1) | 3, 2, 2, 2, 2 (26, 12, 6, 3, 2) |
+| Stocks in a group of 2 or more | 16 (70) | 15 (67) | 11 (55) |
+| Singletons | 84 (30) | 85 (33) | 89 (45) |
+| Threshold used (cap 20 stocks) | 0.50, cap not reached | 0.50, cap not reached | 0.50, cap not reached |
+| Pairwise residual correlation, min / p10 / p50 / p90 / max | -0.48 / -0.18 / -0.01 / 0.17 / 0.89 | -0.46 / -0.17 / -0.01 / 0.16 / 0.87 | -0.38 / -0.14 / -0.02 / 0.13 / 0.87 |
+| Pairwise raw correlation, same | -0.07 / 0.21 / 0.45 / 0.63 / 0.93 | -0.03 / 0.22 / 0.44 / 0.62 / 0.92 | -0.04 / 0.17 / 0.38 / 0.53 / 0.91 |
+
+Five largest groups (names from `data/kse100_names.json`; a proxy, not a sector claim):
+- **2026-12-08:** P1 (5) CHCC, DGKC, FCCL, KOHC, MLCF (Cherat, D.G. Khan, Fauji, Kohat, Maple Leaf Cement); P2 (4) COLG, DCR, NESTLE, POL;
+  P3 (3) NCPL, NML, NPL (Nishat Chunian Power, Nishat Mills, Nishat Power); P4 ATRL, CNERGY (Attock Refinery, Cnergyico); P5 OGDC, PPL.
+- **2026-10-12:** P1 (5) COLG, DCR, JDWS, NESTLE, UPFL; P2 (4) CHCC, DGKC, FCCL, MLCF; P3 ATRL, CNERGY; P4 NCPL, NPL; P5 OGDC, PPL.
+- **2026-06-30:** P1 (3) DGKC, FCCL, MLCF; P2 COLG, DCR; P3 GAL, GHNI (Ghandhara Automobiles, Ghandhara Industries); P4 NCPL, NPL; P5 OGDC, PPL.
+
+Stability across the dates (on the 100 stocks scored at both): 2026-12-08 vs 2026-10-12 adjusted Rand index **0.60** (same-group pairs 21 and 19,
+12 in both, Jaccard 0.43); 2026-12-08 vs 2026-06-30 **0.43** (21 and 7 pairs, 6 in both, Jaccard 0.27); 2026-10-12 vs 2026-06-30 0.46 (Jaccard
+0.30). B2's raw method gave 0.92 and 0.22. Pairs in all three dates: DGKC-FCCL-MLCF, OGDC-PPL, NCPL-NPL, COLG-DCR. (With so few grouped
+pairs, these indices rest on few pairs.)
+
+Sensitivity (information only; nothing was chosen from it): residual clustering with the cap, groups / stocks in groups of 2+ / largest three:
+
+| Threshold | 2026-12-08 | 2026-10-12 | 2026-06-30 |
+|---|---|---|---|
+| 0.3 | 70 / 44 / 10, 6, 3 | 70 / 45 / 10, 6, 3 | 70 / 45 / 7, 6, 4 |
+| 0.4 | 81 / 27 / 8, 6, 3 | 81 / 28 / 7, 6, 3 | 85 / 23 / 6, 4, 3 |
+| 0.5 (configured) | 89 / 16 / 5, 4, 3 | 90 / 15 / 5, 4, 2 | 94 / 11 / 3, 2, 2 |
+| 0.6 | 94 / 10 / 3, 3, 2 | 95 / 9 / 3, 2, 2 | 98 / 4 / 2, 2, 1 |
+
+**What this says.**
+- The market-wide group is gone: the largest group is 3 to 5 stocks, and the cap (20) was never needed on this data (it is a guard).
+- What remains is sector-like and repeats across dates: cement makers, the two large exploration companies, two refineries, the Nishat group
+  companies. The banks, which formed a 12-stock group in B2's raw clustering at 2026-06-30, do **not** form a group at 0.5 on residuals.
+- At 0.5 the proxy now groups only 11 to 16 of 100 stocks, because residual correlations are much lower than raw ones (median about 0;
+  90th percentile 0.13 to 0.17). So B3's rule "at most one or two stocks per group" would bind on few stocks: it guards against concentration in
+  cement or E&P, not in banks. B3 can also use the per-level pairwise limit that already exists (`max_correlation` 0.6 / 0.7 / 0.8 in
+  `app/portfolio/risk.py`).
+- P2 at 2026-12-08 (COLG, DCR, NESTLE, POL) and P1 at 2026-10-12 hold the calmest stocks of the universe (all four are in the top 5 Preserve
+  scores of section 5). A likely reason, not tested: subtracting the equal-weight mean assumes every stock moves one-for-one with the market, so stocks that
+  move less than the market share a leftover negative market component and look correlated with each other.
+
+**Proposals (not implemented; team to choose, from correlation and risk only):**
+1. A lower `ADVISOR_CLUSTER_MIN_CORR` for the residual method: at 0.3, 44 to 45 stocks are in groups and the largest is 7 to 10 (under the cap).
+   The setting can be changed without code. It was left at 0.5 because the prompt kept the method's threshold, and choosing it would need a rule
+   fixed in advance, for example a significance level of the residual correlation.
+2. Remove the market by regression (each stock's residual after its own beta to the equal-weight market) instead of subtraction. This would
+   address the low-volatility group above. It needs a code change.
+3. Real sector tags (PSX sector field), which would make the proxy unnecessary.
+
+### 9.3 Not done / limits of this run
+- One run, one machine, one data set, in-sample; no model; nothing written to any database; per-stock numbers not kept (only the aggregates in
+  the scratch JSON, not committed). Survivorship as before (today's KSE-100 at every date).
+- The reference portfolios and the band rule were recomputed by the same script: the numbers match section 3 and the D45 bands exactly. No
+  IC this time.
+- The duration of the database query was not recorded (see "How it was run").

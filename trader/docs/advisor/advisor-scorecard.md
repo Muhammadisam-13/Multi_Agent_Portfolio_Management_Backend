@@ -76,14 +76,21 @@ the repo's label: adjusted by an inferred factor, or left out), `no_prices`.
 
 | Goal | Configured weights (plan v1 section 2, v2) | Used today (renormalised over risk, liquidity, trend) | Filter |
 |---|---|---|---|
-| preserve | risk 40, liquidity 20, quality 20, income 20 | risk 0.667, liquidity 0.333 | excludes a stock whose `max_drawdown_1y` is above the level's band (`drawdown_high`) |
+| preserve | risk 40, liquidity 20, quality 20, income 20 | risk 0.667, liquidity 0.333 | keeps the lowest third / half / two thirds of the scoring universe by `max_drawdown_1y` (D46) |
 | income | income 40, quality 25, risk 20, liquidity 15 | risk 0.571, liquidity 0.429 | needs a dividend record: **skipped** (no data), said in `skipped_filters` |
 | growth | trend 30, quality 30, value 15, risk 15, liquidity 10 | trend 0.545, risk 0.273, liquidity 0.182 | none |
-| stability | risk 50, liquidity 25, trend 25 | as configured | excludes a stock whose `vol_250` is above the stability cap (section 6) |
+| stability | risk 50, liquidity 25, trend 25 | as configured | keeps the lowest third / half / two thirds of the scoring universe by `vol_250` (D46) |
 | balanced | equal (1 each) over risk, liquidity, trend, income, quality, value | 1/3 each | none |
 
 "Balanced: equal weights" in the plan named no family list; the six families above were chosen (team to confirm). A filter whose metric is
 missing excludes the stock with "cannot be checked". `rank()` puts stocks that pass first, then by overall score, then by ticker.
+
+**Filter rule (task B2c, D46; until then the filters compared one stock with the portfolio band, which excluded 89 to 100 % of the KSE-100).**
+The shares kept are the setting `ADVISOR_FILTER_KEEP_SHARE` (conservative 1/3, moderate 1/2, aggressive 2/3 for both goals; team to confirm). A
+stock passes when its percentile on the metric within the scored stocks at as_of (100 = lowest; the formula of section 4, ties count half) is at
+least 100 x (1 - share): of 100 distinct values, 34 / 50 / 67 pass. The universe's sorted values are built once per as_of
+(`ScoreBook.filter_universe`), so a goal or level change still recomputes nothing. The reason names the percentile, the universe size, the share
+and the cut-off value at that share's quantile. Measured on real prices: `advisor-calibration.md` section 9.
 
 ## 6. Risk levels and bands (setting `ADVISOR_RISK_BANDS`, team to confirm)
 
@@ -104,18 +111,30 @@ recalibrated on real prices to conservative 12-17.5 / 8-17.5, moderate 17.5-23.5
 (either is enough); **below** if both are below their lower edges; otherwise **fits**. Edges count as inside. For the goal stability the
 upper volatility edge is the stability cap.
 
-**Caveat (measured 2026-12-09 in `advisor-calibration.md`: Stability excludes 89 to 100 % of the KSE-100 at every level; team to decide before B3 uses the filters):** the stability and preserve filters compare a single stock's own volatility or drawdown
-with a portfolio band, as the plan says. One stock usually swings more than a diversified portfolio, so on real PSX data these filters may
+**Caveat, resolved by D46 (task B2c): the stock filters no longer use the bands (section 5).** The text below is kept as the B2 record. (Measured
+2026-12-09 in `advisor-calibration.md`: Stability excluded 89 to 100 % of the KSE-100 at every level.) The stability and preserve filters compared a
+single stock's own volatility or drawdown with a portfolio band, as the plan says. One stock usually swings more than a diversified portfolio, so on real PSX data these filters may
 exclude many stocks, especially at conservative. Not measured (no real data in B2); measure on `demo-v5` before relying on them.
 
-## 7. Sector proxy (`sector_proxy.py`)
+## 7. Sector proxy (`sector_proxy.py`; changed in task B2c, D46)
 
-Pairwise Pearson correlation of the clean daily returns over each stock's last 250 return days up to as_of, on common days; fewer than
-`ADVISOR_CLUSTER_MIN_OVERLAP` (120) common days, or a constant series, counts as 0. Average-linkage agglomerative clustering merges the two groups
-with the highest average correlation while it is >= `ADVISOR_CLUSTER_MIN_CORR` (0.5, team to confirm). Ties are broken by the groups' first
-ticker, so it is fully deterministic. The plan said "seeded", but this method has no random start, so no seed is needed. Labels P1, P2 ... by size, then by first
-ticker. Every label shown reads "Pn (proxy: a correlation group from 1-year daily returns, not a sector)". Returns dated after as_of are refused
-(AssertionError); a test changes every price after as_of and gets the same groups.
+Clean daily returns over each stock's last 250 return days up to as_of. **Market move removed (D46):** each day the equal-weight mean return of the
+scored stocks that have a return that day is subtracted from every stock's return (the mean includes the stock itself; meant for a broad
+universe). Pairwise Pearson correlation of these residuals on common days; fewer than `ADVISOR_CLUSTER_MIN_OVERLAP` (120) common days, or a
+constant series, counts as 0. Average-linkage agglomerative clustering merges the two groups with the highest average correlation while it is >=
+`ADVISOR_CLUSTER_MIN_CORR` (0.5, team to confirm). Ties are broken by the groups' first ticker, so it is fully deterministic. The plan said
+"seeded", but this method has no random start, so no seed is needed.
+
+**Size cap (D46):** no group may hold more than `ADVISOR_CLUSTER_MAX_SHARE` (0.2) of the scored stocks (floor of share x n, at least 1). If one
+would, the threshold is raised to min_corr + k x `ADVISOR_CLUSTER_CAP_STEP` (0.01), k = 1, 2 ..., until none does. The merge order does not
+depend on the threshold, so it is computed once and each threshold is a prefix of it (a test checks this equals re-clustering at that threshold).
+The threshold used is `SectorProxy.used_corr` and `sector_proxy_threshold` in each scorecard item. Above the highest merge average nothing merges,
+so the loop always ends.
+
+Labels P1, P2 ... by size, then by first ticker. Every label shown reads "Pn (proxy: a correlation group from 1-year daily returns with the
+market's move removed, not a sector)". Returns dated after as_of are refused (AssertionError); a test changes every price after as_of and gets the
+same groups. Before D46 the proxy used raw returns with no cap and put 62 of 100 stocks in one group at 2026-12-08; on residuals the largest group
+is 3 to 5 stocks and only 11 to 16 of 100 are grouped at 0.5 (`advisor-calibration.md` section 9.2, with proposals).
 
 ## 8. Scorecard items and where they are kept
 
@@ -133,7 +152,9 @@ explanation check reads them from the book (simplest) or whether they are persis
 ## 9. Settings added (all starting values, team to confirm)
 
 `ADVISOR_GOAL_WEIGHTS` and `ADVISOR_RISK_BANDS` (JSON; defaults in `config.py`, validated: exactly the five goals and three levels, known families,
-weights >= 0, at least one scored family per goal, low <= high), `ADVISOR_STABILITY_BAND_POINT` 0.5, `ADVISOR_CLUSTER_MIN_CORR` 0.5,
+weights >= 0, at least one scored family per goal, low <= high), `ADVISOR_FILTER_KEEP_SHARE` (JSON, D46: stability and preserve x three levels,
+0 < share <= 1, non-decreasing with risk), `ADVISOR_STABILITY_BAND_POINT` 0.5 (now only narrows the portfolio band of a stability question),
+`ADVISOR_CLUSTER_MAX_SHARE` 0.2 and `ADVISOR_CLUSTER_CAP_STEP` 0.01 (D46), `ADVISOR_CLUSTER_MIN_CORR` 0.5,
 `ADVISOR_CLUSTER_MIN_OVERLAP` 120, `ADVISOR_LOW_VOLUME_FRACTION` 0.2, `ADVISOR_STALE_DAYS` 5, `ADVISOR_GAP_DAYS` 10.
 Also chosen in code: 1 year = 250 trading days, 1 month = 21, annualisation sqrt(250), VaR/CVaR one-day at 95 %.
 
@@ -159,8 +180,13 @@ identical book), item id, date, source and numbers, no recomputation on goal or 
 stock above a volatile one of equal traded value, goal filters, the 100-stock time, no debate or model imports.
 `tests/test_advisor_goals_bands.py` (16): name mapping, limits from `risk.py`, band labels (6 cases), stability cap, band order, invalid inputs,
 settings override and validation, the plan's weights, renormalised weights, the filters.
-`tests/test_advisor_sector_proxy.py` (6): two correlated blocks plus a loner, determinism, threshold, overlap, returns after as_of refused, no
-future leakage through the scorebook. `tests/test_advisor_ic.py` (5): month ends, Spearman by hand, IC on a fixture (n per month, as_of cut), the CLI.
+`tests/test_advisor_sector_proxy.py` (12): two correlated blocks plus a loner, determinism, threshold, overlap, returns after as_of refused, no
+future leakage through the scorebook; B2c: a strong market factor plus two real clusters splits into those two (raw returns give one group of 30),
+the daily mean subtraction by hand, the cap raises the threshold to the first step that meets it (equal to re-clustering there), the cap ends in
+singletons when it must, determinism under three input orders, the scorebook records the threshold.
+`tests/test_advisor_filters.py` (13, B2c): each level on universes of 30, 31 and 100 (10/15/20, 11/16/21, 34/50/67 pass), each goal, a debatable
+subset counted within the whole universe (and on a scorebook), the filter percentile equals the scorebook's, ties, the cut-off and reason, the
+setting and its validation, no dependence on the portfolio bands. `tests/test_advisor_ic.py` (5): month ends, Spearman by hand, IC on a fixture (n per month, as_of cut), the CLI.
 
 ## 12. Left out of B2
 

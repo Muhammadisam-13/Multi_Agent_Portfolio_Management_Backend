@@ -510,3 +510,24 @@ snapshot manifests were written under the old single entry and were not rebuilt 
   changed. (3) No goal weight, threshold or band was changed because of the IC (mean monthly IC 0.06 to 0.07 over 109 months, today's KSE-100 at every
   date, so survivorship applies).
 - **Not checked:** one read-only run on one data set, in-sample; no model; the debatable-stock filter counts were measured with the B2 bands only.
+
+## D46. Stock filters as a percentile within the scoring universe; sector proxy on market-residual returns with a size cap (task B2c, 2026-12-09; decided by Shahzeb, values team to confirm)
+- **Decision (filters):** the Stability and Preserve stock filters keep the stocks whose `vol_250` (Stability) or `max_drawdown_1y` (Preserve) is in
+  the lowest third / half / two thirds of the scoring universe at as_of, for conservative / moderate / aggressive (setting `ADVISOR_FILTER_KEEP_SHARE`).
+  A stock passes when its percentile within the scored stocks (100 = lowest, the scorecard's formula) is at least 100 x (1 - share). The filters no
+  longer compare one stock with a portfolio band. The bands (D45) still label portfolios.
+- **Decision (proxy):** correlation groups are built from 1-year daily returns minus the scoring universe's equal-weight return that day. The rest
+  of B2's method is unchanged: average linkage, threshold 0.5, 120-day overlap, deterministic, labelled a proxy. New cap: no group above
+  `ADVISOR_CLUSTER_MAX_SHARE` = 0.2 of the scored stocks. If one would be larger, the threshold is raised in `ADVISOR_CLUSTER_CAP_STEP` = 0.01 steps
+  until none is, and the threshold used is recorded.
+- **Reason:** both are calibrated to the universe's own distribution (risk and correlation), never to returns or the IC. On real prices the old
+  filters excluded 89 to 100 % (Stability), and raw correlation put 62 of 100 stocks in one group (D45, `docs/advisor/advisor-calibration.md`).
+  The 0.2 cap sits above the largest name-based family in the list (14 "Bank" names of 100), so it should stop only a market-wide group.
+- **Measured once, read-only (`advisor-calibration.md` section 9):** 34 / 50 / 67 of 100 pass at each level and date. Of the 25 debatable, at least 9
+  pass every goal at every level and date (Stability 10 / 16 / 19 and Preserve 10 / 17 / 22 at 2026-12-08), so no fallback was needed. The proxy
+  has 89 to 94 groups: the largest has 3 to 5 stocks and the cap was never reached. Only 11 to 16 stocks are grouped at 0.5, and the banks are
+  not grouped. The adjusted Rand index between dates is 0.60 over 2 months and 0.43 over 5.
+- **Open (proposals, not implemented):** a lower residual threshold (0.3 groups 44 to 45 stocks, largest 7 to 10), or removing the market by
+  regression on each stock's beta (one group holds the calmest stocks, probably a leftover market component), or real sector tags. Fallback if a
+  future universe leaves fewer than 3 debatable stocks for a filtered goal: widen the share one level for that question, then drop the filter,
+  both shown in the trace.
