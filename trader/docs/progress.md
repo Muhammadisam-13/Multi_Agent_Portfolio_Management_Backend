@@ -2,6 +2,50 @@
 
 ## Handoff
 
+- **Advisor B3b: `POST /advise/starter` with debates and a checked explanation; D49 step 0 (2026-12-09, `feature/advisor`).** Decision **D49**
+  in `docs/decisions.md`; route and fields in **`docs/advisor/advisor-starter-api.md`**; rules in `docs/advisor/advisor-starter.md`.
+  - Current prompt: B3b. Step 0 (D49): P2 default, the band rule at every level, the warm-up. Steps 1-5: route as a job, debates (stored first,
+    at most 3 new at L1), swaps, checked explanation with a template fallback, Flutter fixtures, tests, docs.
+  - Done (commits `a2ee3fb` P2 default, `ad122d3` retry / not recommended / promotion for every goal, `c5146f5` route + debates + explanation +
+    warm-up, `aa960a3` check script `--warm`, `389c4a3` `left_plan` + Flutter recorder):
+    - **P2 default:** `ADVISOR_STARTER_WEIGHTS` = min_variance / min_variance / inverse_vol. The blend stays an option. Ordering test on both
+      methods with strict xfails (P2 seed 99 at 500k / 1m / 5m; blend seed 23 at 5m).
+    - **Band retry:** a plan above its band is retried with the same picks scaled to 95 % of the band's upper edges (the rest in cash). If it is
+      still above, `recommended=False` with a plain warning, and the safer plan is promoted if it fits the requested band (every goal now).
+      **Interpretation** of "tighter volatility target", for the team to confirm.
+    - **Warm-up:** `AdvisorData.warm` runs in a thread at trader API startup. A failure only shows in `GET /advise/status`. Synthetic, real shape
+      (100 x 2,479 days): first plan 2.86 s cold, 0.15 s after a 3.11 s warm-up. **Not measured on real data.**
+    - **Route:** `POST /advise/starter` gives the code plan at once plus a job (own worker, in memory). `GET /advise/jobs/{id}`. The job:
+      - uses stored runs first (`/suggest`'s rule) and at most `ADVISOR_STARTER_MAX_NEW_DEBATES` = 3 new ones, at L1 over 5 days;
+      - rebuilds with the views; swaps go down, contested, abstain or composite under 0.4; replacements are debated in the next round under the
+        same cap;
+      - lists the debated and not-debated picks with reasons, the swaps, and `left_plan` (code picks that left without a swap);
+      - on a quota stop, the job fails and the advice is kept.
+    - **Explanation:** one model call on a fact sheet, checked by code (ids, dates and numbers on the sheet, at the reply's precision; banned
+      wording; length). Otherwise the template, which passes the same check. `explanation_source` = model / template.
+    - **Flutter fixtures:** `python -m tests.record_flutter_samples --advisor <folder>` uses the real service on a synthetic Mizan snapshot
+      (`tests/advisor_fixtures.py`) with a scripted fake model. 10 files were written to the Flutter repo's `test/fixtures/advisor/`. Nothing
+      was committed there; its own uncommitted plugin / pubspec changes were left alone.
+  - Tests: `python -m pytest` in `trader/backend`: **1,380 passed, 7 skipped, 4 xfailed**; root: **550 passed, 2 skipped** (both run before each
+    commit). New: `tests/test_advisor_starter_api.py` (36), `tests/test_advisor_explain.py` (16), D49 tests in `test_advisor_starter_d48.py`.
+  - Not done / not checked:
+    - Nothing ran on real prices, the database or a real model: no read was allowed in this task. So the retry, the promotion and the
+      warm-up time on real data are unknown, and so is the explanation's wording on a real model.
+    - Jobs live in memory (a restart forgets them).
+    - The Flutter app does not read the new fixtures yet.
+  - Files touched:
+    - `backend/app/advisor/{starter.py, starter_schemas.py, data.py, explain.py (new), starter_service.py (new)}`;
+    - `backend/app/api/advisor.py` (new), `backend/app/main.py`, `backend/app/portfolio/jobs.py`, `backend/app/core/config.py`,
+      `backend/.env.example`;
+    - `backend/scripts/advisor_starter_check.py`;
+    - `backend/tests/{test_advisor_starter_api.py, test_advisor_explain.py (new), test_advisor_starter.py, test_advisor_starter_d48.py,
+      test_advisor_starter_check.py, advisor_fixtures.py, record_flutter_samples.py}`;
+    - `docs/decisions.md`, `docs/advisor/{advisor-starter-api.md (new), advisor-starter.md}`, this file, `docs/ai_usage_log.md`,
+      `../docs/status.md`, `../docs/ai_usage_log.md`.
+  - **Exact next step:** prompt **B4**: `POST /advise/stock` (Q2 analysis as an advisor, `advisor-build-plan.md` B4). Before or with it:
+    - one read-only run of the starter route on `demo-v5` and the database (retry and promotion on real prices, warm-up time);
+    - the team confirms the D49 interpretations.
+
 - **Advisor D48: Shahzeb's decisions on the starter, then a second read-only run on real prices (2026-12-09, `feature/advisor`).** Decision
   **D48** in `docs/decisions.md`; results before / after in **`docs/advisor/advisor-starter-real.md` section 7**; rules in
   `docs/advisor/advisor-starter.md`.

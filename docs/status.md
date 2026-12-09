@@ -213,6 +213,24 @@ database. Tests (fakes only): Mizan 550 passed, 2 skipped; `trader/backend` 1,26
 - **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,308 passed, 7 skipped, 1 xfailed.
 - **Results:** `trader/docs/advisor/advisor-starter-real.md` section 7.
 
+**Advisor B3b and D49 (2026-12-09, branch `feature/advisor`): the starter route, code and fakes only.** D49 in `trader/docs/decisions.md`; route
+in `trader/docs/advisor/advisor-starter-api.md`.
+- **Step 0 (D49, confirmed by Shahzeb).**
+  - P2 is the default weighting again (minimum variance at conservative and moderate, inverse volatility at aggressive); the blend is an option.
+  - A plan above its band, at any level, is retried once with the same picks scaled to 95 % of the band's edges, the rest in cash. If it is still
+    above, it is marked not recommended with a plain warning, and the safer plan is shown if it fits the requested band.
+  - The newest as_of is warmed in the background when the trader API starts.
+- **Route.** `POST /advise/starter` answers from code at once and returns a job. `GET /advise/jobs/{id}` gives the status and the advice.
+  - The job uses stored debate runs first (`/suggest`'s reuse rule), then at most 3 new debates at L1.
+  - It builds the plan again with the views. Picks that go down, are contested, abstain or are under 0.4 are swapped, with reasons. The advice
+    lists debated and not-debated picks, and the code picks that left without a swap.
+  - It writes one explanation, checked by code (numbers, dates, ids, wording), with a template fallback (`explanation_source`).
+- **Flutter fixtures.** Recorded from the real service on a synthetic snapshot with a scripted fake model; written to the Flutter repo's
+  `test/fixtures/advisor/` (not committed there).
+- **Measured (synthetic, real shape, 100 x 2,479 days):** first plan 2.86 s cold, 0.15 s after a 3.11 s warm-up.
+- **Not checked:** anything on real prices, the database or a real model (no read was allowed); the warm-up time on real data.
+- **Tests (fakes only):** Mizan 550 passed, 2 skipped; `trader/backend` 1,380 passed, 7 skipped, 4 xfailed.
+
 **RAG plan.** `docs/rag-plan.md` was written on 2026-10-20, before FaithfulTrader and D23; its vector-database and "index only on the GPU box" parts
 are under review. The three-way post-mid split is D22.
 

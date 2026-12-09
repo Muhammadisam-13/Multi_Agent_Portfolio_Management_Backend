@@ -1,8 +1,9 @@
 # Advisor starter portfolio: the rules as code (advisor build plan B3a, 2026-12-09)
 
-Pure code: no model call, no route, no debate run. B3b adds the route `POST /advise/starter`, the debates of the picks (stored runs first) and
-the checked explanation. Decisions: **D47**, then **D48** (minimum position after weighting, weighting by level, conservative 8 stocks,
-uninvested-cash note, one `AsOfView` per as_of, band swap) in `../decisions.md`. The tests use **synthetic prices only**; two read-only runs on
+Pure code: no model call, no route, no debate run. B3b (done 2026-12-09, **`advisor-starter-api.md`**) adds the route `POST /advise/starter`,
+the debates of the picks (stored runs first) and the checked explanation. Decisions: **D47**, then **D48** (minimum position after weighting,
+weighting by level, conservative 8 stocks, uninvested-cash note, one `AsOfView` per as_of, band swap), then **D49** (P2 by default, the band
+retry and "not recommended" at every level, the band swap for every goal, the warm-up) in `../decisions.md`. The tests use **synthetic prices only**; two read-only runs on
 `demo-v5` and the central database are in `advisor-starter-real.md`. No real model. Every value marked **team to confirm** is a starting value chosen in this task, stored as a setting, never tuned on outcomes.
 
 ## 1. Files
@@ -79,14 +80,15 @@ Examples with the defaults: PKR 30,000 moderate -> 1 stock; 60,000 -> 2; 80,000 
 
 **Rule 4, weights, cash, lots.** `R4_CASH_RESERVE`: the level's reserve (20 / 10 / 5 %) is never invested. `R4_WEIGHTS`: inside the invested part, with the
 cap `max_weight / (1 - reserve)`, on the joint daily returns of the picks (up to 250 days to as_of), by the level's method in
-`ADVISOR_STARTER_WEIGHTS` (D48):
-- **blend** (the default at every level): `ADVISOR_STARTER_MV_SHARE` of minimum variance (1.0 / 0.5 / 0.0 at conservative / moderate /
+`ADVISOR_STARTER_WEIGHTS` (D48, default changed by D49):
+- **min_variance at conservative and moderate, inverse_vol at aggressive** (P2, the default since D49).
+- **blend** (the D48 default, now an option): `ADVISOR_STARTER_MV_SHARE` of minimum variance (1.0 / 0.5 / 0.0 at conservative / moderate /
   aggressive) plus the rest in **fit-score-tilted near-equal weights** (in proportion to each pick's goal fit score, capped; a fit score is not a
   return forecast). Both parts respect the cap, so the blend does too.
 - **min_variance**: long-only minimum variance. The covariance is **unstable** with fewer than 120 joint returns or a condition number above
   `ADVISOR_STARTER_MAX_COV_CONDITION` = 1e6; then **inverse volatility**, projected onto the capped weights (equal weights if even that has too few
   returns). The blend's minimum-variance part uses the same fallback.
-- **inverse_vol**: inverse volatility alone (P2 as first decided for aggressive; restorable by the setting).
+- **inverse_vol**: inverse volatility alone (the aggressive default since D49).
 
 One pick: its cap. `R4_WEIGHT_CAP`: if n x `max_weight` is below or equal to the investable share (conservative: 8 x 10 % = 80 %), every pick sits
 at the cap. Anything not placed stays in cash, shown as `unallocated_by_caps_pkr` and `unallocated_pct`. When it is above 0, the plan's **first
@@ -121,7 +123,11 @@ bootstrap (blocks of `SIM_BLOCK_DAYS` = 5, seed `SIM_SEED`, `ADVISOR_STARTER_SIM
 at the end, capital-gains tax not included: 10th to 90th percentile (the 80 % range), median, mean and the share of draws with a loss. **The
 history used is 250 days, so 1-3 and 3+ years simulate one year and the note says so.** `R7_VARIANTS`: the same function at one level safer and
 one riskier (no safer variant at conservative, no riskier at aggressive, said in `variant_notes`); variants have no variants of their own.
-`R7_BAND_SWAP` (D48 P6, goals stability and preserve only): when the plan is above its band, the plan one level safer is built. If its risk
+`R7_VOL_RETRY` (D49, every level and goal): a plan above its band is built once more with the same picks scaled to aim at
+`ADVISOR_STARTER_VOL_RETRY_SHARE` = 95 % of the band's upper edges (drawdown solved on the plan's own path); the rest is held in cash
+(`cash.held_for_volatility_pkr`, a note, `vol_retry`). Not used if a scaled position falls under the minimum position or the plan is still above.
+`R7_NOT_RECOMMENDED` (D49): still above after the retry: `recommended = False`, `not_recommended_reason` and a plain first note.
+`R7_BAND_SWAP` (D48 P6; since D49 every goal, for a plan that is not recommended): the plan one level safer is built. If it is recommended and its risk
 **fits the requested level's band**, it is the plan shown: `band_swap` records both levels, both risks and the reason, the reason is the first note
 and a trace entry, and the variants are one level each side of the plan shown (the requested plan is the riskier variant). Otherwise the plan keeps
 its honest "above" label, and the trace names the safer plan's risk and label (or that no safer level exists).
@@ -147,9 +153,11 @@ with variants): no recomputation.
 | `ADVISOR_STARTER_SIM_DRAWS` | 2,000 | R7_OUTCOMES (memory grows with draws x days x stocks: about 160 MB at 250 days and 10 stocks; the builder's `SIM_DRAWS` 10,000 is for 1 to 5 days) |
 | `ADVISOR_STARTER_HORIZON_DAYS` | 125 / 250 / 250 | R7_OUTCOMES (validated: the three horizons, 1 to 750 days) |
 | `ADVISOR_STARTER_NOT_DEBATED_SHOWN` | 10 | scored_not_debated |
-| `ADVISOR_STARTER_WEIGHTS` (D48) | blend / blend / blend | R4_WEIGHTS (validated: the three levels, each blend, min_variance or inverse_vol) |
+| `ADVISOR_STARTER_WEIGHTS` (D48, D49) | min_variance / min_variance / inverse_vol | R4_WEIGHTS (validated: the three levels, each blend, min_variance or inverse_vol) |
 | `ADVISOR_STARTER_MV_SHARE` (D48) | 1.0 / 0.5 / 0.0 | R4_WEIGHTS, the blend's share of minimum variance (validated: 0 to 1) |
 | `ADVISOR_STARTER_MAX_STOCKS` (D48) | conservative 8 | R3 (starter-only override of `risk.py`'s `max_stocks`; levels not listed keep it) |
+| `ADVISOR_STARTER_VOL_RETRY`, `_VOL_RETRY_SHARE` (D49) | true, 0.95 | R7_VOL_RETRY |
+| Route settings (D49) | | `ADVISOR_WARM_ON_START`, `ADVISOR_WARM_WAIT_S`, `ADVISOR_STARTER_MAX_NEW_DEBATES`, `_DEBATE_LEVEL`, `_DEBATE_HORIZON_DAYS`, `ADVISOR_EXPLAIN_MAX_WORDS`: `advisor-starter-api.md` section 6 |
 
 Also chosen in code: a tie at 0.1 points (rule 5), unknown correlation = skip, caps never relaxed, `hold` passes rule 6.
 
@@ -176,10 +184,13 @@ no scorebook or percentile recomputation across levels and goals; request valida
 validation; an empty plan when nothing passes; the calibration script and the starter share `weights.py`; no debate, model, faithfulness or
 evidence-store import.
 
-## 7. Left out / for B3b
+## 7. Left out
 
-- No route, job, debate run, explanation or Flutter fixture (B3b). B3b decides how debate views are built from `DebateSummary` (final direction,
-  contested, composite, abstained from the final prediction).
+- B3b is done: route, job, debates, explanation and Flutter fixtures (`advisor-starter-api.md`). Debate views come from the run's final
+  (faithfulness-checked) prediction, `is_contested` and the faithfulness composite (`starter_service.view_from`).
+- D49 tests: `test_advisor_starter_d48.py` (P2 and the blend on the ordering grid, the retry for 5 goals, drawdown on the plan's path, retry under
+  the minimum position not used, promotion for every goal, honest "above", no retry for a plan that fits). The warm-up: 2.86 s -> 0.15 s for the
+  first plan on 100 synthetic stocks x 2,479 days (D49).
 - Run twice, read-only, on `demo-v5` and the database at 2026-12-08: `advisor-starter-real.md` (before D48: sections 1-6; after: section 7).
   Open from those runs: the blend or P2 alone (7.2), the first-call time (7.5), the four bonus / split breaks (7.6).
 - Bootstrap beyond one year is not simulated (the history used is one year). Capital-gains tax not modelled. Lot size is one assumed value for

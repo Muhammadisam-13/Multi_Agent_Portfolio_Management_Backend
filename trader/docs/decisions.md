@@ -600,3 +600,59 @@ file.
   - Time per plan with variants: 0.13 to 0.88 s after the first call; **10.38 s for the first call at an as_of** (indicators). The 3 s target
     is not met for that first call.
 - **Not checked:** other dates, debate views, the band swap on real prices, the cause of the breaks.
+
+## D49. Starter portfolio: P2 by default, the band retry at every level, the warm-up, and the route with debates and a checked explanation (advisor build plan B3b, 2026-12-09; step 0 confirmed by Shahzeb, values team to confirm)
+Step 0 was decided by Shahzeb in the B3b prompt. The route, debate and explanation rules are the prompt's; the interpretations made while building
+are marked **interpretation, team to confirm**. API: `docs/advisor/advisor-starter-api.md`.
+- **P2 is the default weighting again.** `ADVISOR_STARTER_WEIGHTS` = minimum variance at conservative and moderate, inverse volatility at aggressive.
+  The blend of D48 stays an option (`blend` per level, with `ADVISOR_STARTER_MV_SHARE`). Reason: on real prices (`advisor-starter-real.md`
+  7.2) P2 kept the levels ordered and all three plans fitted their bands, while the blend put moderate 0.52 points above its band.
+  - The ordering test is kept and now runs both methods on its fixed grid (seeds 7, 23, 99 x 4 amounts, balanced). The known failures are strict
+    xfails with their reason: P2 at seed 99 and PKR 500k / 1m / 5m (conservative above moderate), the blend at seed 23 and PKR 5m. The test reads
+    the plan before the retry below, because the retry changes the volatility on purpose.
+- **"Above its band" at every level and for every goal.** A plan above its band is built once more with the same picks scaled down to aim at
+  `ADVISOR_STARTER_VOL_RETRY_SHARE` = 95 % of the band's upper edges. Volatility scales exactly; the drawdown scale is found by bisection on the
+  plan's own daily path, so compounding is included. The rest is held in cash and shown: the first note after the uninvested-cash note,
+  `cash.held_for_volatility_pkr`, `vol_retry` and the trace rule `R7_VOL_RETRY`.
+  - **Interpretation, team to confirm:** "retry with a tighter volatility target" was read as "the same picks, smaller weights, more cash". It was
+    not read as a new pick search.
+  - The retry is not used when a scaled position would fall under the minimum position. It is also not used if the scaled plan is still above
+    its band. Either way the plan gets `recommended = False`, a plain first note ("Not recommended: this ... plan ... is above its risk band ...
+    It is riskier than the level you chose; ...") and the trace rule `R7_NOT_RECOMMENDED`.
+  - The safer variant is then promoted (`band_swap`, D48 P6, now for every goal) when it is recommended and fits **the band the user asked for**.
+    Otherwise the plan stays "above" and not recommended, and the trace says what was tried.
+  - The retry can be turned off (`ADVISOR_STARTER_VOL_RETRY`). On the realistic synthetic fixture (seed 7, PKR 1m), the conservative and moderate
+    plans of all five goals were above (by drawdown) and all fit after the retry. Example: preserve at moderate went from 14.73 % volatility and
+    36.15 % drawdown to 10.01 % and 26.12 %. **Not run on real prices.**
+- **Warm-up at startup.** In a background thread, the trader API computes the newest as_of's scorebook and the indicators of every scored
+  stock (`AdvisorData.warm`). It can be turned off with `ADVISOR_WARM_ON_START`.
+  - A failure is logged and recorded in `GET /advise/status`. The API starts anyway; the first request then does the work itself.
+  - `POST /advise/starter` waits for a running warm-up for at most `ADVISOR_WARM_WAIT_S` = 120 s.
+  - Measured on synthetic prices of the real shape (100 stocks x 2,479 days, dev laptop, `advisor_starter_check.py --synthetic 100 --days 2479
+    [--warm]`): the first plan with variants took **2.86 s without the warm-up**. The warm-up took 3.11 s, and **the first plan after it took
+    0.15 s**; the others took 0.12 to 0.58 s. **Not measured on real prices**: no database read was allowed in this task. D48 measured the cold
+    first call there at 10.38 s.
+- **Route.** `POST /advise/starter` builds the plan from code with no debate views and answers at once with it and a job id.
+  `GET /advise/jobs/{id}` gives the status, the stage and the advice. The job runs on the advisor's own worker (one job at a time, apart from
+  `/suggest`'s). The same request while one is running gets the running job (`reused: running`). Jobs and advice live in memory.
+- **Debates.**
+  - Stored runs come first, with `/suggest`'s reuse rule: the same as_of, horizon and level, the same `bundle_hash` for the current evidence,
+    no question, and current templates.
+  - Then at most `ADVISOR_STARTER_MAX_NEW_DEBATES` = 3 new debates, at `ADVISOR_STARTER_DEBATE_LEVEL` = L1, over
+    `ADVISOR_STARTER_DEBATE_HORIZON_DAYS` = 5.
+  - **Interpretation:** 5 is the longest horizon a debate supports. `debate_note` says that a debate checks the evidence now, not the user's
+    horizon.
+  - Then `build_starter` runs again with the views. A stock that goes down, is contested, abstains or has a composite under 0.4 is swapped for the
+    next candidate (rule 6, unchanged).
+  - **Interpretation:** a replacement that entered the plan is debated in the next round, under the same cap.
+  - The advice lists every debate (stored / new / none, with the run id or the reason there is none), the debated picks, the picks not yet
+    debated with their reason, and every swap with its reason. It also lists, in `left_plan`, **every pick of the code plan that left the final
+    plan without a swap**. That list was added in this task: after a swap the weights change, so the minimum-position rule can choose other
+    stocks.
+  - A model that stops (quota, for example) fails the job, but the advice built so far is kept and returned.
+- **Explanation.** One model call (`ADVISOR_EXPLAIN_MAX_WORDS` = 120) on a fact sheet built from the plan.
+  - Code checks the reply: no banned wording; no id, date or number that is not on the sheet; a number may be a sheet number rounded to the
+    reply's own precision; at most 1.25 x the word limit. A failed call or a failed check falls back to a template built from the plan, which
+    passes the same check (tested for every kind of plan). `explanation_source` says `model` or `template`, and `explanation_detail` says why.
+  - **Interpretation:** with `LLM_PROVIDER=fake` no explanation call is made and the template is used.
+- **Not checked:** any of this on real prices or a real model; the retry and the promotion on real prices; the warm-up time on real data.
