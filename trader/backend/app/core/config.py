@@ -211,10 +211,13 @@ class Settings(BaseSettings):
         "balanced": {"risk": 1, "liquidity": 1, "trend": 1, "income": 1, "quality": 1, "value": 1},
     })
     # Risk band of a PORTFOLIO per level, annual % (volatility from daily returns x sqrt(250); worst drawdown over the last year).
+    # Calibrated 2026-12-09 (D45, docs/advisor/advisor-calibration.md): the 5th to 95th percentile of the rolling 250-day volatility and drawdown
+    # of four reference portfolios on evidence.prices to 2026-12-08, split into thirds (risk only, never returns). B2's values were 8-16 / 8-20,
+    # 12-22 / 15-30, 18-32 / 25-45. Still team to confirm.
     advisor_risk_bands: dict[str, dict[str, float]] = Field(default_factory=lambda: {
-        "conservative": {"vol_low": 8.0, "vol_high": 16.0, "drawdown_low": 8.0, "drawdown_high": 20.0},
-        "moderate": {"vol_low": 12.0, "vol_high": 22.0, "drawdown_low": 15.0, "drawdown_high": 30.0},
-        "aggressive": {"vol_low": 18.0, "vol_high": 32.0, "drawdown_low": 25.0, "drawdown_high": 45.0},
+        "conservative": {"vol_low": 12.0, "vol_high": 17.5, "drawdown_low": 8.0, "drawdown_high": 17.5},
+        "moderate": {"vol_low": 17.5, "vol_high": 23.5, "drawdown_low": 17.5, "drawdown_high": 27.5},
+        "aggressive": {"vol_low": 23.5, "vol_high": 29.0, "drawdown_low": 27.5, "drawdown_high": 37.5},
     })
     advisor_stability_band_point: float = Field(0.5, ge=0, le=1)   # Stability caps volatility at vol_low + this x (vol_high - vol_low)
     advisor_cluster_min_corr: float = Field(0.5, ge=-1, le=1)      # sector proxy: groups merge while their average 1-year return correlation is >= this

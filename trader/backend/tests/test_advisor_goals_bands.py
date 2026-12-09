@@ -9,9 +9,25 @@ from app.core.config import Settings
 from app.portfolio.risk import params_for
 
 
+# The label and filter tests below use B2's starting bands, pinned here, so they test the logic whatever the defaults are (D45 changed the defaults).
+B2_BANDS = {"conservative": {"vol_low": 8.0, "vol_high": 16.0, "drawdown_low": 8.0, "drawdown_high": 20.0},
+            "moderate": {"vol_low": 12.0, "vol_high": 22.0, "drawdown_low": 15.0, "drawdown_high": 30.0},
+            "aggressive": {"vol_low": 18.0, "vol_high": 32.0, "drawdown_low": 25.0, "drawdown_high": 45.0}}
+
+
 @pytest.fixture
 def s():
-    return Settings(_env_file=None)
+    return Settings(_env_file=None, advisor_risk_bands=B2_BANDS)
+
+
+def test_default_bands_are_the_d45_calibration():
+    b = Settings(_env_file=None).advisor_risk_bands
+    assert b["conservative"] == {"vol_low": 12.0, "vol_high": 17.5, "drawdown_low": 8.0, "drawdown_high": 17.5}
+    assert b["moderate"] == {"vol_low": 17.5, "vol_high": 23.5, "drawdown_low": 17.5, "drawdown_high": 27.5}
+    assert b["aggressive"] == {"vol_low": 23.5, "vol_high": 29.0, "drawdown_low": 27.5, "drawdown_high": 37.5}
+    d = Settings(_env_file=None)
+    c, m, a = (band_for(x, "balanced", d) for x in ("Conservative", "Balanced", "Growth"))
+    assert c.vol_high <= m.vol_high <= a.vol_high and c.drawdown_high <= m.drawdown_high <= a.drawdown_high
 
 
 def test_one_function_maps_app_names_to_backend_levels():
