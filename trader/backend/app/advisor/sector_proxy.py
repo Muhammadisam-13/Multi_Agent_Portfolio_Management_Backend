@@ -11,7 +11,7 @@ Method (docs/advisor/advisor-scorecard.md section 7, docs/advisor/advisor-calibr
 * Pairwise Pearson correlation of these residuals on the days both stocks have one; a pair with fewer than ADVISOR_CLUSTER_MIN_OVERLAP common
   days, or with a constant series, counts as correlation 0 (unknown is not "similar").
 * Average-linkage agglomerative clustering, as in B2: start with one group per stock; repeatedly merge the two groups with the highest AVERAGE
-  pairwise correlation, while that average is >= the threshold (ADVISOR_CLUSTER_MIN_CORR, 0.5). Ties are broken by the groups' first ticker
+  pairwise correlation, while that average is >= the threshold (ADVISOR_CLUSTER_MIN_CORR, 0.3 since the D46 follow-up; 0.5 before). Ties are broken by the groups' first ticker
   (alphabetical), so the result is fully deterministic: no random start, so no seed is needed.
 * Size cap (D46): no group may hold more than ADVISOR_CLUSTER_MAX_SHARE of the stocks (floor of share x n, at least 1). If one would, the
   threshold is raised in steps of ADVISOR_CLUSTER_CAP_STEP (min_corr + k x step) until none does; the threshold used is recorded in

@@ -303,6 +303,7 @@ Sensitivity (information only; nothing was chosen from it): residual clustering 
 
 **Proposals (not implemented; team to choose, from correlation and risk only):**
 1. A lower `ADVISOR_CLUSTER_MIN_CORR` for the residual method: at 0.3, 44 to 45 stocks are in groups and the largest is 7 to 10 (under the cap).
+   **Adopted 2026-12-09 as a settings change (D46 follow-up): the default is now 0.3. Not re-measured; the row above is the only run at 0.3.**
    The setting can be changed without code. It was left at 0.5 because the prompt kept the method's threshold, and choosing it would need a rule
    fixed in advance, for example a significance level of the residual correlation.
 2. Remove the market by regression (each stock's residual after its own beta to the equal-weight market) instead of subtraction. This would

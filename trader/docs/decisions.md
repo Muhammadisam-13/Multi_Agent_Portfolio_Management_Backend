@@ -531,3 +531,7 @@ snapshot manifests were written under the old single entry and were not rebuilt 
   regression on each stock's beta (one group holds the calmest stocks, probably a leftover market component), or real sector tags. Fallback if a
   future universe leaves fewer than 3 debatable stocks for a filtered goal: widen the share one level for that question, then drop the filter,
   both shown in the trace.
+- **Follow-up (2026-12-09, Shahzeb, before B3a; settings only):** `ADVISOR_CLUSTER_MIN_CORR` default 0.5 -> **0.3** (proposal 1 of
+  `docs/advisor/advisor-calibration.md` section 9.2). The proxy method (residuals, average linkage, 120-day overlap, 0.2 size cap with 0.01 steps)
+  is unchanged. In the B2c sensitivity table, 0.3 grouped 44 to 45 of 100 stocks with the largest group 7 to 10 (cap not reached); that table is
+  the only measurement at 0.3: no new run was made for this change. Team to confirm.

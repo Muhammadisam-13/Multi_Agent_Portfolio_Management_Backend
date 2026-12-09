@@ -227,7 +227,7 @@ class Settings(BaseSettings):
         "preserve": {"conservative": 1 / 3, "moderate": 1 / 2, "aggressive": 2 / 3},
     })
     # Sector proxy (D46): correlation of 1-year daily returns after removing the market's move (the equal-weight return of the scoring universe).
-    advisor_cluster_min_corr: float = Field(0.5, ge=-1, le=1)      # sector proxy: groups merge while their average residual correlation is >= this
+    advisor_cluster_min_corr: float = Field(0.3, ge=-1, le=1)      # sector proxy: groups merge while their average residual correlation is >= this (0.5 until D46 follow-up, 2026-12-09)
     advisor_cluster_max_share: float = Field(0.2, gt=0, le=1)      # no proxy group may hold more than this share of the scored stocks
     advisor_cluster_cap_step: float = Field(0.01, gt=0, le=0.5)    # if a group would be larger, the threshold is raised in these steps until none is
     advisor_cluster_min_overlap: int = Field(120, ge=2)            # fewer common return days than this: the pair counts as uncorrelated

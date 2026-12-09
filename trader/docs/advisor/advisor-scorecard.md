@@ -122,7 +122,7 @@ Clean daily returns over each stock's last 250 return days up to as_of. **Market
 scored stocks that have a return that day is subtracted from every stock's return (the mean includes the stock itself; meant for a broad
 universe). Pairwise Pearson correlation of these residuals on common days; fewer than `ADVISOR_CLUSTER_MIN_OVERLAP` (120) common days, or a
 constant series, counts as 0. Average-linkage agglomerative clustering merges the two groups with the highest average correlation while it is >=
-`ADVISOR_CLUSTER_MIN_CORR` (0.5, team to confirm). Ties are broken by the groups' first ticker, so it is fully deterministic. The plan said
+`ADVISOR_CLUSTER_MIN_CORR` (0.3 since the D46 follow-up of 2026-12-09, 0.5 before; team to confirm). Ties are broken by the groups' first ticker, so it is fully deterministic. The plan said
 "seeded", but this method has no random start, so no seed is needed.
 
 **Size cap (D46):** no group may hold more than `ADVISOR_CLUSTER_MAX_SHARE` (0.2) of the scored stocks (floor of share x n, at least 1). If one
@@ -154,7 +154,7 @@ explanation check reads them from the book (simplest) or whether they are persis
 `ADVISOR_GOAL_WEIGHTS` and `ADVISOR_RISK_BANDS` (JSON; defaults in `config.py`, validated: exactly the five goals and three levels, known families,
 weights >= 0, at least one scored family per goal, low <= high), `ADVISOR_FILTER_KEEP_SHARE` (JSON, D46: stability and preserve x three levels,
 0 < share <= 1, non-decreasing with risk), `ADVISOR_STABILITY_BAND_POINT` 0.5 (now only narrows the portfolio band of a stability question),
-`ADVISOR_CLUSTER_MAX_SHARE` 0.2 and `ADVISOR_CLUSTER_CAP_STEP` 0.01 (D46), `ADVISOR_CLUSTER_MIN_CORR` 0.5,
+`ADVISOR_CLUSTER_MAX_SHARE` 0.2 and `ADVISOR_CLUSTER_CAP_STEP` 0.01 (D46), `ADVISOR_CLUSTER_MIN_CORR` 0.3 (D46 follow-up; was 0.5),
 `ADVISOR_CLUSTER_MIN_OVERLAP` 120, `ADVISOR_LOW_VOLUME_FRACTION` 0.2, `ADVISOR_STALE_DAYS` 5, `ADVISOR_GAP_DAYS` 10.
 Also chosen in code: 1 year = 250 trading days, 1 month = 21, annualisation sqrt(250), VaR/CVaR one-day at 95 %.
 
