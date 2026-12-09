@@ -113,41 +113,58 @@ def test_too_small_names_the_weighting_method_and_the_amount(data):
 
 # --- P2: weighting per level; planned volatility is ordered by level -----------------------------------------------------------------------
 # P2 as first decided (minimum variance, minimum variance, inverse volatility) ordered the levels on this fixture until P3 gave conservative 8
-# stocks, all at the 10 % cap; then conservative came out riskier than moderate (e.g. seed 99: 15.12 / 14.94 / 17.61). D48's fallback is the
-# default since: a blend with 100 / 50 / 0 % minimum variance and the rest in fit-score-tilted near-equal weights.
+# stocks, all at the 10 % cap; then conservative came out riskier than moderate (e.g. seed 99: 15.12 / 14.94 / 17.61). D48 made a blend the
+# default for that reason. D49 (Shahzeb, 2026-12-09) made P2 the default again, because on REAL prices (2026-12-08) P2 kept the levels ordered and
+# all three plans in their bands, while the blend put moderate 0.52 points above its band. The blend stays an option and is tested below too.
+BLEND = {"conservative": "blend", "moderate": "blend", "aggressive": "blend"}
+BLEND_S = Settings(_env_file=None, advisor_starter_weights=BLEND)
+
+
 def test_weighting_method_per_level(data):
     m = {lv: build_starter(rreq(risk_level=lv), data, variants=False).weights_method for lv in LEVELS}
     assert m["conservative"].startswith("every pick at the 10% weight cap")          # 8 x 10 % = the 80 % investable: the cap decides
+    assert m["moderate"].startswith("minimum variance on ")
+    assert m["aggressive"].startswith("inverse volatility (the aggressive level's method, D48)")
+    wide = rdata(Settings(_env_file=None, advisor_starter_max_stocks={"conservative": 12}))
+    mod = build_starter(rreq(risk_level="conservative", amount_pkr=1_000_000), wide, variants=False)
+    assert mod.weights_method.startswith("minimum variance on ")                      # with room to choose, conservative is minimum variance
+
+
+def test_the_blend_is_still_an_option(data):
+    d = rdata(BLEND_S)
+    m = {lv: build_starter(rreq(risk_level=lv), d, variants=False).weights_method for lv in ("moderate", "aggressive")}
     assert m["moderate"].startswith("blend (D48): 50% minimum variance on ") and "50% fit-score-tilted near-equal weights" in m["moderate"]
     assert m["aggressive"].startswith("fit-score-tilted near-equal weights") and "0 % minimum variance, D48" in m["aggressive"]
-    mod = build_starter(rreq(risk_level="conservative", amount_pkr=1_000_000), rdata(Settings(_env_file=None, advisor_starter_max_stocks={
-        "conservative": 12})), variants=False)
-    assert "100 % minimum variance, D48" in mod.weights_method                       # with room to choose, conservative is pure minimum variance
 
 
-def _ordered_case(seed, amount, xfail=None):
+def _ordered_case(method, seed, amount, xfail=None):
     marks = [pytest.mark.xfail(strict=True, reason=xfail)] if xfail else []
-    return pytest.param(seed, amount, marks=marks, id=f"seed{seed}-{amount}")
+    return pytest.param(method, seed, amount, marks=marks, id=f"{method}-seed{seed}-{amount}")
 
 
-# the grid was fixed before the blend was tried; its one failure is a near tie, kept visible as a strict xfail rather than dropped
-@pytest.mark.parametrize("seed, amount", [_ordered_case(sd, a, "near tie under the blend: moderate 15.10 % vs aggressive 15.08 % (D48)"
-                                                        if (sd, a) == (23, 5_000_000) else None)
-                                          for sd in (7, 23, 99) for a in (100_000, 500_000, 1_000_000, 5_000_000)])
-def test_planned_volatility_is_ordered_conservative_moderate_aggressive(seed, amount):
-    d = _DATA.get(seed) or _DATA.setdefault(seed, rdata(seed=seed))
+# The grid was fixed before either method was chosen; its known failures stay visible as strict xfails rather than dropped.
+P2_KNOWN = "known failure of P2 on this fixture (D48, kept by D49): conservative's 8 picks at the 10 % cap are riskier than moderate's minimum variance"
+KNOWN = {("p2", 99, 500_000): P2_KNOWN, ("p2", 99, 1_000_000): P2_KNOWN, ("p2", 99, 5_000_000): P2_KNOWN,
+         ("blend", 23, 5_000_000): "near tie under the blend: moderate 15.10 % vs aggressive 15.08 % (D48)"}
+
+
+@pytest.mark.parametrize("method, seed, amount", [_ordered_case(m, sd, a, KNOWN.get((m, sd, a)))
+                                                  for m in ("p2", "blend") for sd in (7, 23, 99) for a in (100_000, 500_000, 1_000_000, 5_000_000)])
+def test_planned_volatility_is_ordered_conservative_moderate_aggressive(method, seed, amount):
+    key = (method, seed)
+    d = _DATA.get(key) or _DATA.setdefault(key, rdata(BLEND_S if method == "blend" else None, seed=seed))
     vols = [build_starter(rreq(amount_pkr=amount, risk_level=lv), d, variants=False).risk.volatility_pct for lv in ("conservative", "moderate", "aggressive")]
     assert vols[0] <= vols[1] <= vols[2], vols
 
 
-_DATA: dict[int, AdvisorData] = {}
+_DATA: dict[tuple, AdvisorData] = {}
 
 
-def test_weight_settings_are_validated_and_can_restore_p2():
+def test_weight_settings_are_validated_and_the_blend_can_be_restored():
     from pydantic import ValidationError
 
     s = Settings(_env_file=None)
-    assert s.advisor_starter_weights == {k: "blend" for k in LEVELS}
+    assert s.advisor_starter_weights == {"conservative": "min_variance", "moderate": "min_variance", "aggressive": "inverse_vol"}   # D49
     assert s.advisor_starter_mv_share == {"conservative": 1.0, "moderate": 0.5, "aggressive": 0.0}
     for bad in ({"conservative": "blend", "moderate": "blend"}, {"conservative": "blend", "moderate": "equal", "aggressive": "blend"}):
         with pytest.raises(ValidationError, match="ADVISOR_STARTER_WEIGHTS"):
@@ -155,18 +172,15 @@ def test_weight_settings_are_validated_and_can_restore_p2():
     for bad in ({"conservative": 1.0, "moderate": 0.5}, {"conservative": 1.2, "moderate": 0.5, "aggressive": 0.0}):
         with pytest.raises(ValidationError, match="ADVISOR_STARTER_MV_SHARE"):
             Settings(_env_file=None, advisor_starter_mv_share=bad)
-    p2 = Settings(_env_file=None, advisor_starter_weights={"conservative": "min_variance", "moderate": "min_variance", "aggressive": "inverse_vol"})
-    d = rdata(p2)
-    assert build_starter(rreq(risk_level="moderate"), d, variants=False).weights_method.startswith("minimum variance")
-    assert build_starter(rreq(risk_level="aggressive"), d, variants=False).weights_method.startswith(
-        "inverse volatility (the aggressive level's method, D48)")
+    d = rdata(BLEND_S)
+    assert build_starter(rreq(risk_level="moderate"), d, variants=False).weights_method.startswith("blend (D48)")
 
 
 def test_blend_is_the_mix_of_its_two_parts_and_respects_the_cap(data):
     from app.advisor.starter import _Planner
 
     r = rreq(risk_level="moderate")
-    pl = _Planner(r, "moderate", data, {}, data.settings, data.scorebook(END), data.as_of_view(END))
+    pl = _Planner(r, "moderate", data, {}, BLEND_S, data.scorebook(END), data.as_of_view(END))
     taken = [f"R{i:02d}" for i in range(8)]
     scores = {t: 40.0 + 3 * i for i, t in enumerate(taken)}
     ret = data.as_of_view(END).daily_returns(taken, 250)

@@ -42,10 +42,12 @@ def test_summary_counts_add_up(data):
 
 
 def test_p2_comparison_and_break_report(data):
-    cmp_ = compare_p2_first(data, date(2026, 12, 8))
+    cmp_ = compare_p2_first(data, date(2026, 12, 8))                              # D49: P2 is the default, so the blend is the comparison
     assert [r["risk_level"] for r in cmp_] == list(LEVELS) and not any(r["variants"] for r in cmp_)
-    assert cmp_[2]["weights_method"].startswith("inverse volatility (the aggressive level's method")
-    assert data.settings.advisor_starter_weights["aggressive"] == "blend"          # the data's own settings are untouched
+    assert "0 % minimum variance, D48" in cmp_[2]["weights_method"]
+    p2 = compare_p2_first(data, date(2026, 12, 8), {"conservative": "min_variance", "moderate": "min_variance", "aggressive": "inverse_vol"})
+    assert p2[2]["weights_method"].startswith("inverse volatility (the aggressive level's method")
+    assert data.settings.advisor_starter_weights["aggressive"] == "inverse_vol"    # the data's own settings are untouched
     t = sorted(data.universe.tickers())[0]
     rep = break_report(data, [t, "NOPE"], date(2026, 12, 8))
     assert rep["NOPE"] == {"error": "no prices"}
@@ -60,7 +62,7 @@ def test_run_all_and_main_print_numbers_only(data, capsys, tmp_path):
     assert main(["--synthetic", "30", "--days", "300", "--json", str(out)]) == 0
     text = capsys.readouterr().out
     assert "synthetic fixture" in text and "postgres" not in text.lower() and out.exists()
-    assert "time per plan (with variants): first" in text and "P2's first setting" in text
+    assert "time per plan (with variants): first" in text and "D48's blend" in text
 
 
 def test_break_report_finds_an_injected_split_and_the_item_near_it():

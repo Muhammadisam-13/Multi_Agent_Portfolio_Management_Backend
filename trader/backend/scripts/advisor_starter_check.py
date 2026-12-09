@@ -18,6 +18,7 @@ band swap (P6), the time of the first call (it computes the indicators) apart fr
 balanced under P2's first setting (minimum variance, minimum variance, inverse volatility) on the same data in memory, and (P4) the suspected
 bonus / split breaks of named tickers in the last HISTORY_LOOKBACK_DAYS trading days with the snapshot's items of the same ticker dated within
 --match-days of each break (type, date and the first words of the text, printed to the console only, never written to the docs).
+D49 made P2's first setting the default; the comparison now runs the OTHER setting (D48's blend when the data's settings are P2, P2 otherwise).
 
 Data (one of):
     python scripts/advisor_starter_check.py --database [--snapshot demo-v5] [--json out.json]
@@ -61,6 +62,7 @@ EXTRA_GOALS = ("growth", "income", "stability", "preserve")        # at PKR 1,00
 EXTRA_AMOUNTS = (500_000, 10_000_000)                             # D48: balanced, moderate
 BREAK_TICKERS = ("POL", "AKBL", "BAFL", "NBP")                    # D48 P4: removed by the bonus / split screen in the B3a2 run
 P2_FIRST = {"conservative": "min_variance", "moderate": "min_variance", "aggressive": "inverse_vol"}
+BLEND = {"conservative": "blend", "moderate": "blend", "aggressive": "blend"}          # D48's fallback, an option since D49
 BASE = dict(goal="balanced", horizon="1_3y", experience="beginner")
 REMOVAL_RULES = ("R1_UNIVERSE",) + SCREEN_RULES + ("R1_GOAL_FILTER",)
 SKIP_RULES = ("R2_CORRELATION", "R2_GROUP_CAP", "R4_MIN_POSITION", "R4_LOTS")
@@ -139,10 +141,15 @@ def run_all(data: AdvisorData, reqs: list[StarterRequest], settings: Settings | 
     return out
 
 
-def compare_p2_first(data: AdvisorData, as_of: date) -> list[dict]:
-    """The three levels at PKR 1,000,000 balanced under P2's first setting (aggressive inverse volatility, the others minimum variance), on the
-    same data in memory (no new read). The scorebook and the indicators are shared; only the weighting differs."""
-    s = data.settings.model_copy(update={"advisor_starter_weights": dict(P2_FIRST)})
+def other_weights(data: AdvisorData) -> dict[str, str]:
+    """The weighting to compare with (D49): the blend when the data's settings are P2 (the default since D49), P2 otherwise."""
+    return dict(BLEND) if data.settings.advisor_starter_weights == P2_FIRST else dict(P2_FIRST)
+
+
+def compare_p2_first(data: AdvisorData, as_of: date, weights: dict[str, str] | None = None) -> list[dict]:
+    """The three levels at PKR 1,000,000 balanced under another weighting (default `other_weights`: D48's blend since D49 made P2 the
+    default), on the same data in memory (no new read). The scorebook and the indicators are shared; only the weighting differs."""
+    s = data.settings.model_copy(update={"advisor_starter_weights": weights or other_weights(data)})
     reqs = [StarterRequest(amount_pkr=1_000_000, risk_level=lv, as_of=as_of, **BASE) for lv in LEVELS]
     return run_all(data, reqs, settings=s, variants=False)
 
@@ -318,7 +325,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\ntime per plan (with variants): first {secs[0]:.2f} s (computes the indicators), others {min(secs[1:]):.2f} to {max(secs[1:]):.2f} s "
           f"(mean {sum(secs[1:]) / len(secs[1:]):.2f} s)")
     cmp_ = compare_p2_first(data, a.as_of)
-    print("\nP2's first setting (aggressive inverse volatility), PKR 1,000,000 balanced, no variants:")
+    other = "D48's blend" if other_weights(data) == BLEND else "P2's first setting (aggressive inverse volatility)"
+    print(f"\n{other}, PKR 1,000,000 balanced, no variants:")
     for r in cmp_:
         k = r["risk"] or {}
         print(f"  {r['risk_level']:<12} picks {len(r['picks'])} vol {k.get('vol_pct')} % dd {k.get('drawdown_pct')} % {k.get('band')} "

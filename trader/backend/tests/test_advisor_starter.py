@@ -268,13 +268,14 @@ MV_ONLY = {"advisor_starter_weights": {"conservative": "min_variance", "moderate
 
 
 def test_weights_are_minimum_variance_with_inverse_volatility_fallback():
-    # D48 made the blend the default (moderate: 50 % minimum variance); this checks the minimum-variance method itself and its fallback
+    # D49: minimum variance is the default at moderate again; this checks the method itself, its fallback, and that the blend option keeps it
     p = build_starter(req(), make_data(Settings(_env_file=None, **MV_ONLY)), variants=False)
     assert p.weights_method.startswith("minimum variance")
     s2 = Settings(_env_file=None, advisor_starter_max_cov_condition=1.0001, **MV_ONLY)
     q = build_starter(req(), make_data(s2), variants=False)
     assert q.weights_method.startswith("inverse volatility (fallback: the covariance is unstable")
-    b = build_starter(req(), make_data(Settings(_env_file=None, advisor_starter_max_cov_condition=1.0001)), variants=False)
+    blend = {"advisor_starter_weights": {"conservative": "blend", "moderate": "blend", "aggressive": "blend"}}
+    b = build_starter(req(), make_data(Settings(_env_file=None, advisor_starter_max_cov_condition=1.0001, **blend)), variants=False)
     assert "50% inverse volatility (fallback: the covariance is unstable" in b.weights_method      # the blend keeps the fallback
     assert sum(x.target_weight for x in q.picks) == pytest.approx(1 - LEVELS["moderate"].cash_reserve, abs=1e-5)
 
